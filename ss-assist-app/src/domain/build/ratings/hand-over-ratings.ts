@@ -52,6 +52,12 @@ export type RatingsHandOver = {
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
 
+const isNotEqual = ({ now }: RatingReview["examples"][number]) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL);
+
+// The part of a review that the hand over uses. The prices of the examples change when the person only moves to another row, so it has only
+// the examples that block.
+export const handedReview = ({ read, spec, places, open, notBuilt, iptRate, examples }: RatingsHandOver["review"]): RatingsHandOver["review"] => ({ read, spec, places, open, notBuilt, iptRate, examples: examples.filter(isNotEqual) });
+
 // The lines of the tax item that name fees, such as "taxable premium and taxable fees".
 const feeWords = ({ items }: RatingSpec): string[] =>
   items.filter(({ basis }) => basis === "tax").flatMap(({ source }) => source.text.split("\n").filter((line) => /\bfees?\b/i.test(line)).map((line) => line.replace(/^[\s|]+|[\s|]+$/g, "")));
@@ -88,7 +94,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
     ...unread,
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
     ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
-    ...some(examples.filter(({ now }) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL)).map(({ label }) => label), TEXT.notEqual),
+    ...some(examples.filter(isNotEqual).map(({ label }) => label), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
   ];
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);

@@ -1,4 +1,4 @@
-import { EXAMPLE_IPT_RATE, type ExampleView, type PriceView } from "../../domain/build/ratings/review";
+import { EXAMPLE_IPT_RATE, NOT_EQUAL, type ExampleView, type PriceView } from "../../domain/build/ratings/review";
 import { ROW_CASE } from "../../jobs/build/useRatingEdits";
 import { absentText, priceText, pounds, RATING_TEXT, signedPounds } from "./rating-editor-words";
 
@@ -58,7 +58,7 @@ export function RatingPrices({ examples, usesDefaultIpt, hasChanges, absent, say
           </thead>
           <tbody>
             {examples.map((one) => (
-              <tr key={one.id}>
+              <tr key={one.id} {...(one.now.kind === "unknown" && one.now.reasons.includes(NOT_EQUAL) ? { "data-rating-problem": "", tabIndex: -1 } : {})}>
                 <th scope="row">{nameOf(one)}</th>
                 <td className="export-table__number">{priceText(one.before)}</td>
                 <td data-column="now" className="export-table__number">

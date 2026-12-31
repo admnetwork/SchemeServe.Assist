@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
+import { handedReview, ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -41,8 +41,7 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const units = useMemo(() => (read === undefined ? [] : readUnits(read, set)), [read, set]);
   const job = useRatingEdits({ read: found, set, owner: sections });
   // The review also has the example prices, and they change when the person only moves to another row. The bundle must not change then.
-  const { read: source, spec, places, open, notBuilt, iptRate } = job.review;
-  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, iptRate }), [source, spec, places, open, notBuilt, iptRate]));
+  const review = useSameContent(useMemo(() => handedReview(job.review), [job.review]));
   const { settings } = job;
   // This is the one call of ratingsPart.
   const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units }, { withoutRatings }), [read, review, settings, units, withoutRatings]);
@@ -71,7 +70,7 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
   return (
     <>
       <section className="export-card" aria-labelledby={id} data-ratings="">
-        <h2 ref={heading} id={id} className="export-card__title" tabIndex={-1}>
+        <h2 ref={heading} id={id} data-rating-problem={isDone ? undefined : ""} className="export-card__title" tabIndex={-1}>
           {RATING_READ_TEXT.title}
         </h2>
         <p className="compare__note">{RATING_READ_TEXT.lead}</p>

@@ -363,7 +363,7 @@ type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: r
 // When only the rules or only the rates block the import, the problem is in that part. If not, it is the first item that blocks.
 function problemOf(reasons: readonly string[], { rules, ratings }: { rules: readonly string[]; ratings: readonly string[] }): string {
   const isAll = (part: readonly string[]) => reasons.length > 0 && reasons.every((text) => part.includes(text));
-  return isAll(rules) ? "[data-rules]" : isAll(ratings) ? "[data-ratings] h2" : "[data-problem]";
+  return isAll(rules) ? "[data-rules]" : isAll(ratings) ? "[data-rating-problem]" : "[data-problem]";
 }
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
