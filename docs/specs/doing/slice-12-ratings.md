@@ -63,6 +63,10 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 | Generator source | The rating section of a specification document. Nic checks the first drafts. |
 | Part B: the write | Assist posts the First Premium rating of a built scheme (2026-12-30). |
 | Part B: adjustment and renewal | They come as files that the person uploads, until R21 is done. Nic starts R21 as soon as he can (2026-12-30). |
+| Part B: IPT | IPT on the premium only is the default, "allow the user to switch" (Nic, 2026-12-31). |
+| Part B: the covers of a loading | The default of question 7 is reasonable, "allow the user to do whatever schemeserve allowd them to do" (Nic, 2026-12-31). |
+| Part B: an unclear price | Assist uses a default, shows the effect in pounds, and does not stop (Nic, 2026-12-31). |
+| Part B: change a rating | The person can change most of a rating (Nic, 2026-12-31). How is still open: question 12. |
 
 ## Core facts
 
@@ -270,7 +274,8 @@ Core uses the build of 2026-11-02 (`SchemeServe.QuoteApi/SchemeServe.QuoteApi.cs
 | A fixed amount comes from `SetFee`. It clears the rate. | `Answer.SetFee` | A flat premium and a policy fee use it. |
 | Loadings on a property run in order, each one on the result of the one before. | `MultiRowDataRowRiskGroupModel.CalculateDiscounts` | 25% and then 10% give 37.5%, not 35%. |
 | `SetMinNet` needs a loading with the name `AutoLoad_Total_Main` or one of two equal names. `SetRiskGroupMinNet` needs `AutoLoad_<group name>`. | `Endorsement.SetMinimumNetPremium` | The question set must have these loadings before the rating can use them. |
-| IPT is the net premium x the IPT rate / 100. The policy fee is not in it. | `Endorsement.UpdateTotals` | IPT on a fee needs a formula. See open question 9. |
+| IPT is the net premium x the IPT rate / 100. The policy fee is not in it. | `Endorsement.UpdateTotals` | IPT on a fee needs a formula. See "The switches". |
+| `SetMinNet` also raises a premium of zero. | `Endorsement.SetMinimumNetPremium` | The minimum has the condition that the net premium is 0.01 or more. See "A case with no price". |
 | A new case takes the policy fee and the IPT rate from the scheme. Then the rating can change them. | `QA/BLL/CaseRecordCreationService.cs:688-698` | The rating sets the fee, IPT, and the insurer commission. So Part B needs no write of rates, and [R22](../../core-issues/r22-rate-write-for-administrators.md) does not stop it. |
 | The main risk groups use one rating, with risk group 0. Each add-on group uses its own rating. | `Rating.SetCheapestRates`, `RA/BLL/RatingTranslationService.cs:19` | One file for each insurer covers all main groups. An add-on cover needs one more. |
 | The engine leaves out an insurer with no rating or a price of zero, unless it is the default insurer of the group. | `Rating.SetCheapestRates` | `Main` must have the insurer as its default insurer. |
@@ -342,6 +347,32 @@ A cell has one of four states: built, refer (slice 18), needs a decision, or not
 8. **Hand over.** The built bundle holds the ratings as Part A records. The import maps the insurer and the risk group ids after Publish, because the ids do not exist before it.
 9. **Write.** After `Confirm`, the import posts the First Premium rating and reads it back. The Adjustment and Renewal ratings go in the rating files of Part A, until [R21](../../core-issues/r21-rating-post-deletes-other-ratings.md) is done.
 
+### The switches
+
+Nic wants each default to have a switch, if SchemeServe can do the other answer (2026-12-31). SchemeServe can do these three. `settings.ts` has the defaults.
+
+| Switch | Default | The other answer in SchemeServe | Limit |
+|---|---|---|---|
+| The covers of a loading | Buildings and contents. An alarm discount changes contents only. | Each loading has its own covers. An item can also name its covers. | None found. |
+| Two loadings | Multiply: each loading is a rate. | Add: each loading is an amount from `SetFee`, such as `[MP_BuildingsSICalc_Result]*25/100`. Each amount uses the premium before the loadings. | Each loading is on the property, also a loading for claims. |
+| IPT | On the premium: IPT is a rate. | On the premium and the policy fee: IPT is an amount from `SetFee`, after the fee. | The person must give the IPT rate. IPT is then an amount. So a change of the premium or the fee by hand on a case does not change it. |
+
+The two price calculations and the hand prices agree for each switch. An agent also ran the forms of the formulas in the formula library of the engine (2026-12-31). Nobody tested them on dev.
+The formula library reads 0.1 as a binary number, which is not exact. So code writes a rate as whole numbers: 7.5% is `75/1000`.
+
+The renewal switch of question 10 waits for Task 26. Nobody proved that a rating can read the expiring premium.
+
+### A case with no price
+
+A property that only refers has no rate. `SetMinNet` raises a premium of zero, so its net premium was the policy minimum of 250.00.
+The rating can prevent that. The minimum now has the condition `Result:TotalPremiumNet` from 0.01, and the reset puts the loading of the minimum at 0.
+
+SchemeServe can still show the policy fee, and IPT on it, for such a case. So the review shows a state and not an amount (`price-state.ts`):
+
+- **No price:** "Refers, no price." The review shows no amount.
+- **A part of the price:** one property refers and another one has a premium. The review names the part that the price leaves out.
+- **A price:** the review also says when a loading refers.
+
 ### Live post, not a draft
 
 The First Premium rating goes through `POST /ratings`. For a new scheme this is right:
@@ -364,7 +395,7 @@ There are three checks. Each one can find a fault that the others miss.
 The calculator needs only the part of the engine that the builder uses:
 
 - Conditions on the policy and on a property, and ranges.
-- `SetCover`, `SetRate`, `SetFee`, and the two minimums.
+- `SetCover`, `SetRate`, `SetFee`, and `SetMinNet`.
 - Loadings in order, group totals, IPT, and the fee.
 - Rounding of a half away from zero.
 
@@ -578,10 +609,11 @@ ORDER BY ActionName, n;
 5. Answered (2026-12-30): the invented specification of E4 is the reference for Part B. Question 11 asks who approves its key.
 6. Can the client move wait for Part A, or does it use the ss-query route in the meantime? That route only downloads. A person changes the ids and uploads each file by hand.
 
-For Part B, only Nic or an underwriter can answer these. The first path (buildings and contents) waits for none of them.
+For Part B, only Nic or an underwriter can answer these. Nic answered 7 to 10 on 2026-12-31, as each one says. Questions 11 and 12 are open.
 
-7. Which covers does each loading of 6.7 change, and what are "theft-exposed covers"? Recommendation: each loading changes buildings and contents, and the alarm discounts change contents only. The review asks the person for each specification.
-8. Do two loadings multiply or add? Recommendation: multiply, as SchemeServe does.
-9. Must IPT also apply to the policy fee? Recommendation: no. SchemeServe calculates IPT on the premium only, and the specification does not say which fees are taxable. The person gives the IPT rate.
-10. Is the 5% at renewal on the expiring premium, or on the new price? Recommendation: price the renewal with the current rates, and then add 5%. SchemeServe can do this with a loading.
-11. Who approves the rating key and its pass marks? Recommendation: Ben or James, before the first scored run.
+7. Which covers does each loading of 6.7 change, and what are "theft-exposed covers"? Recommendation: each loading changes buildings and contents, and the alarm discounts change contents only. Answered (Nic, 2026-12-31): the default is reasonable, "allow the user to do whatever schemeserve allowd them to do".
+8. Do two loadings multiply or add? Recommendation: multiply, as SchemeServe does. Nic did not object to this default (2026-12-31). The person can switch to add.
+9. Must IPT also apply to the policy fee? Recommendation: no. SchemeServe calculates IPT on the premium only, and the specification does not say which fees are taxable. The person gives the IPT rate. Answered (Nic, 2026-12-31): IPT on the premium only is the default, "allow the user to switch".
+10. Is the 5% at renewal on the expiring premium, or on the new price? Recommendation: price the renewal with the current rates, and then add 5%. SchemeServe can do this with a loading. The same rule applies (2026-12-31): the default is the current rates and then 5%, with a switch if SchemeServe can do the other one. This is the decision of the manager from Nic's rule, not Nic's words.
+11. Who approves the rating key and its pass marks? Recommendation: Ben or James, before the first scored run. Open.
+12. How does the person change a rating: in the review, by a CSV file that the person downloads, edits, and loads back, or both? Open with Nic. Do not build it before he answers.

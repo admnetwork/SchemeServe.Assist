@@ -481,7 +481,9 @@ The set has the names `BuildingsSICalc` and `ContentsSICalc`, and the loadings o
 **Estimated scope:** M.
 
 Status: built (2026-12-31). It also builds the loadings on a property and on the policy, which were a part of Task 22.
-It refuses a fixed premium, loadings that add, and IPT on the fee. `settings.ts` has one value for each open question.
+It refuses a fixed premium. `settings.ts` has the default of each question.
+The switches are built too (2026-12-31): loadings that add, IPT on the fee, and the covers of each loading. The spec has them in "The switches".
+The policy minimum runs only when there is a premium, so a case that only refers does not cost 250.00.
 
 #### Task 18: The price calculator
 
@@ -500,6 +502,7 @@ It refuses a fixed premium, loadings that add, and IPT on the fee. `settings.ts`
 
 Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its source, and nobody tested one on dev.
 `test/rating-key.ts` has the hand prices of T1, T2, T4, and T8. They are a draft, and nobody approved them.
+Each other answer to questions 7, 8, and 9 has a hand price too, and the built rating gives it. `price-state.ts` gives the words for a case with no price.
 
 #### Task 19: Read the rating items with the model
 
@@ -524,6 +527,8 @@ Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its sour
 - [ ] A changed value shows the value of the specification beside it.
 - [ ] A "Refer" cell shows the rule of slice 18 that covers it, or says that no rule does.
 - [ ] The price has the label "calculated by Assist".
+- [ ] A case with no price shows "Refers, no price." and no amount. `price-state.ts` gives the state.
+- [ ] Each default that the specification does not decide shows its effect in pounds, and it has a switch. It does not stop the person.
 - [ ] A click that drops work asks first.
 
 **Dependencies:** Tasks 18 and 19. The link to a rule needs slice 18 Task 15.
@@ -562,10 +567,11 @@ Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its sour
 - [ ] "Two claims or a total of 10,000 to 25,000" gives the loading one time, also when both are true.
 - [ ] A loading of 25% and a loading of 10% follow the answer to question 8 of the spec.
 - [ ] A case with no answer for the factor gets no loading.
-- [ ] The person chooses the covers of each loading. There is no silent default.
+- [ ] The person can change the covers of each loading. The review shows the default and its effect in pounds, so no default is silent.
 - [ ] The two calculations agree for each loading and for two loadings together.
 
 **Dependencies:** Checkpoint "The first price".
+**Built before this task (2026-12-31):** the loadings and the switches, in Tasks 16 to 18.
 **Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
 **Estimated scope:** M.
 
@@ -579,7 +585,7 @@ Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its sour
 - [ ] A test fails when a cell of the key does not exist in the specification.
 - [ ] Three runs are in `docs/model-results.md`, and the worst one passes the marks.
 
-**Dependencies:** Tasks 19 and 22, and the answers to questions 7 to 11 of the spec.
+**Dependencies:** Tasks 19 and 22, and the answer to question 11 of the spec.
 **Files likely touched:** `eval/e4/rating-key.ts`, `eval/e4/rating-score.ts` (new), `eval/e4/README.md`, tests.
 **Estimated scope:** M.
 
@@ -627,7 +633,7 @@ Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its sour
 
 **Acceptance criteria:**
 - [ ] The Adjustment rating has the same tables as First Premium, with a fee of 25.
-- [ ] The Renewal rating has a fee of 50 and the uplift that Nic chose.
+- [ ] The Renewal rating has a fee of 50. It uses the current rates and then 5%, with a switch if SchemeServe can use the expiring premium (question 10).
 - [ ] The import does not post them while R21 is open. The result tells the person to upload them after the First Premium post.
 - [ ] Each file reads back to the same rating with the CSV reader of Part A.
 
@@ -664,4 +670,4 @@ Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its sour
 
 - Query R5 is answered for the first target scheme on labs. The spec records the counts.
 - Does the admin upload delete a rating of another record type? Nic checks the first upload after the First Premium post.
-- Part B: questions 7 to 11 of the spec. Phase 6 waits for none of them.
+- Part B: questions 11 and 12 of the spec. Question 12, the change of a rating, stops a part of Task 20.
