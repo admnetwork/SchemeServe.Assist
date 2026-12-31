@@ -33,6 +33,7 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
+import { openWork } from "../../domain/build/documents/review";
 import type { RulesCalls } from "./RulesReview";
 import { DocumentsReview } from "./DocumentsReview";
 import { SpecRules, useEditsActivity, useHandedOver, useRulesActivity, useSpecRules, type EditsActivity } from "./SpecRules";
@@ -71,6 +72,8 @@ export const SPEC_BUILD_TEXT = {
   ready: "Nothing blocks the import.",
   againLater: (count: number) => `${plural(count, "section needs", "sections need")} one more call. Go on with the build to make ${count === 1 ? "it" : "them"}.`,
   can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
+  documents: (count: number) => `${plural(count, "decision about the documents is", "decisions about the documents are")} open. ${count === 1 ? "It does" : "They do"} not block the import.`,
+  toDocuments: "Go to the documents",
   toProblem: (count: number) => (count === 1 ? "Go to the problem" : "Go to the first problem"),
   toSuggestions: "Go to the suggestions",
   longCall: (minutes: number, title?: string) => `The longest call${title === undefined ? "" : `, for the section "${title}",`} has run for ${plural(minutes, "minute", "minutes")}.`,
@@ -257,7 +260,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // One of the two readings runs at a time, because they share the line that shows what the model does.
   const canRead = (other: unknown) => ({ ...ruled, isReady: ruled.isReady && other === undefined });
   // The build as it goes to the bundle, with the rules, the rating, and the documents. The status, the last step, and the view of the set use it.
-  const { build: handedOver, documents, ratings, ruleOf } = useHandedOver(result, spec.base, ruled, rules);
+  const { build: handedOver, documents, ratings, ruleOf, reasons: partReasons } = useHandedOver(result, spec.base, ruled, rules);
   // With no rules, the bundle has the documents, but not the times that the person chose for them.
   const documentActions = useEditsActivity({ content: documents.review, count: documents.count, isWhole: !ruled.withoutRules || !documents.hasTimes }, handed.actions, onDocuments);
   const [unsentRatings, setUnsentRatings] = useState(0);
@@ -276,7 +279,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
   return (
     <div ref={top} className="build-steps">
-      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo(problemOf(state?.reasons ?? [], partReasons))} openDocuments={openWork(documents.review).decisions.length} onDocuments={() => goTo("[data-documents]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
       <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -343,7 +346,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : countOfWarnings(handedOver.set, ruled.review.withWarnings.added, pageId))} />
           <SpecRules rules={canRead(ratings.reading.work)} calls={handed.calls} progress={progress} />
           <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
-          <DocumentsReview review={documents} download={actions.download} />
+          <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
           <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} withoutRatings={{ chosen: ratings.withoutRatings, onChange: ratings.chooseWithoutRatings }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
         </>
       )}
@@ -355,10 +358,16 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void; openDocuments: number; onDocuments: () => void };
+
+// When only the rules or only the rates block the import, the problem is in that part. If not, it is the first item that blocks.
+function problemOf(reasons: readonly string[], { rules, ratings }: { rules: readonly string[]; ratings: readonly string[] }): string {
+  const isAll = (part: readonly string[]) => reasons.length > 0 && reasons.every((text) => part.includes(text));
+  return isAll(rules) ? "[data-rules]" : isAll(ratings) ? "[data-ratings] h2" : "[data-problem]";
+}
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain, openDocuments, onDocuments }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
   const canGoTo = build !== undefined && !off;
@@ -382,6 +391,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
             statusText(spec, counts, reasons)
           )}
         </div>
+        {canGoTo && openDocuments > 0 && <p className="compare__note">{SPEC_BUILD_TEXT.documents(openDocuments)}</p>}
         {work !== undefined && <p className="compare__note">{SPEC_BUILD_TEXT.keepOpen}</p>}
         {work !== undefined && <LongestCall calls={spec.openCalls} onAgain={onCallAgain} />}
         <div className="export-row">
@@ -403,6 +413,11 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
           {canGoTo && hasToDecide && (
             <button type="button" className="small-button" onClick={onDecide}>
               {CORRECTION_TEXT.toDecide(spec.notCheckedCounts.decide)}
+            </button>
+          )}
+          {canGoTo && openDocuments > 0 && (
+            <button type="button" className="small-button" onClick={onDocuments}>
+              {SPEC_BUILD_TEXT.toDocuments}
             </button>
           )}
           {canGoTo && openSuggestions(spec) > 0 && (

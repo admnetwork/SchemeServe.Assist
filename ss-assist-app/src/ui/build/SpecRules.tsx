@@ -56,7 +56,9 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   return { review, sections, set, suggested, insurers, isReady: !off && !canGoOn && corrections !== undefined && hasBuilt, withoutRules, chooseWithoutRules };
 }
 
-type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; documents: DocumentsState; ratings: SpecRatingsState; ruleOf: RuleOfCell | undefined };
+const NO_REASONS: readonly string[] = [];
+
+type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; documents: DocumentsState; ratings: SpecRatingsState; ruleOf: RuleOfCell | undefined; reasons: { rules: readonly string[]; ratings: readonly string[] } };
 
 // The build with the parts that go in its bundle, and the review of its ratings and its documents. The review of the rules reads the set of
 // the result, and never this one. The rates can use each question of the warnings, and the documents print the charges of the rating too. So
@@ -65,10 +67,10 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   // With no rules, a change of the review changes nothing in the bundle.
   const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
   const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules }), [items, open, units, accepted, toMake, withoutRules]);
-  const ruledSet = useSetAfter(result, base, ofRules);
+  const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
   const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls });
   const parts = useMemo(() => ({ ...ofRules, ratings: ratings.part }), [ofRules, ratings.part]);
-  const set = useSetAfter(result, base, parts);
+  const { set, reasons: allReasons } = useAfter(result, base, parts);
   const documents = useDocumentsReview({ set, sections });
   const { review: reviewed, set: reviewedSet } = documents;
   const build = useMemo(
@@ -85,11 +87,15 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
       return rule?.isOpen ? RATING_READ_TEXT.open(rule.text) : rule?.text;
     };
   }, [isRead, ruledSet, items]);
-  return { build, documents, ratings, ruleOf };
+  // The reasons that each part gives, so that the status can go to the part that blocks.
+  const reasons = useMemo(() => ({ rules: ofRulesReasons, ratings: allReasons.filter((text) => !ofRulesReasons.includes(text)) }), [ofRulesReasons, allReasons]);
+  return { build, documents, ratings, ruleOf, reasons };
 }
 
-function useSetAfter(result: SpecResult | undefined, base: QuestionSet, parts: Parameters<typeof withParts>[1]): QuestionSet {
-  return useSameContent(useMemo(() => (result === undefined ? base : withParts(result.build, parts).set), [result, base, parts]));
+// The set after some of the parts, and the reasons of these parts that block the import.
+function useAfter(result: SpecResult | undefined, base: QuestionSet, parts: Parameters<typeof withParts>[1]): { set: QuestionSet; reasons: readonly string[] } {
+  const { set, added } = useMemo(() => (result === undefined ? { set: base, added: undefined } : withParts(result.build, parts)), [result, base, parts]);
+  return { set: useSameContent(set), reasons: useSameContent(added?.reasons ?? NO_REASONS) };
 }
 
 // If a download or an import has this content. A download has it until the content changes. An import has it when it is whole, so the activity

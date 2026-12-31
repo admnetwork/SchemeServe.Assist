@@ -76,7 +76,7 @@ function PartEditor({ kind, part, questions, changeDocument, onAdd }: PartProps)
 }
 
 // When SchemeServe makes the document. The words of the specification are beside the choice, with who receives the document and why.
-function TimesField({ kind, state: { review, base, changeDocument } }: { kind: DocumentKind; state: DocumentsState }) {
+function TimesField({ kind, state: { review, base, changeDocument }, withoutRules }: { kind: DocumentKind; state: DocumentsState; withoutRules: boolean }) {
   const id = useId();
   const { statuses, recordType } = review.documents[kind].times;
   const defaults = base.documents[kind].times;
@@ -89,7 +89,7 @@ function TimesField({ kind, state: { review, base, changeDocument } }: { kind: D
     });
   return (
     <fieldset className="document-times">
-      <legend className="field__label">When SchemeServe makes this document</legend>
+      <legend className="field__label">{withoutRules ? "Times of this document" : "When SchemeServe makes this document"}</legend>
       <div className="export-row">
         {STATUS_CHOICES.map((status) => (
           <label key={status} className="document-part__check">
@@ -123,16 +123,18 @@ function TimesField({ kind, state: { review, base, changeDocument } }: { kind: D
         <p key={item.id} className="compare__note">{`The specification says: ${sentence(textOf(item.unit))}`}</p>
       ))}
       <p className="compare__note">
-        {statuses.length === 0
-          ? "SchemeServe does not make this document by itself. A person can add it to a case."
-          : "A rule makes the document. It sends no email. Another rule that sends an email with documents at the same status can send this document too. SchemeServe makes no document while a case has a referral or no insurer."}
-        {statuses.some((status) => WITH_REFERRAL.has(status)) && ` ${DOCUMENTS_HAND_OVER_TEXT.also}`}
+        {withoutRules
+          ? "You chose to import with no rules, so no rule makes this document and these times have no effect. A person can add the document to a case."
+          : statuses.length === 0
+            ? "SchemeServe does not make this document by itself. A person can add it to a case."
+            : "A rule makes the document. It sends no email. Another rule that sends an email with documents at the same status can send this document too. SchemeServe makes no document while a case has a referral or no insurer."}
+        {!withoutRules && statuses.some((status) => WITH_REFERRAL.has(status)) && ` ${DOCUMENTS_HAND_OVER_TEXT.also}`}
       </p>
     </fieldset>
   );
 }
 
-export function DocumentCard({ kind, state, download }: { kind: DocumentKind; state: DocumentsState; download: Download }) {
+export function DocumentCard({ kind, state, withoutRules, download }: { kind: DocumentKind; state: DocumentsState; withoutRules: boolean; download: Download }) {
   const id = useId();
   const { set, review, base, changeDocument } = state;
   const { layout, isOut, parts, empty } = review.documents[kind];
@@ -168,7 +170,7 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
             </label>
             <TextLine id={`${id}-name`} value={layout.title} onText={(text) => changeDocument(kind, (before) => ({ ...before, title: text.trim() === "" || text === base.documents[kind].layout.title ? undefined : text }))} />
           </div>
-          <TimesField kind={kind} state={state} />
+          <TimesField kind={kind} state={state} withoutRules={withoutRules} />
           <p className="compare__note">The document prints no logo and no standard header.</p>
           <div className="export-row">
             {switches.map(({ part, label, note }) => (

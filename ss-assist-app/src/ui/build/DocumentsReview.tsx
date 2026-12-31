@@ -8,7 +8,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { DocumentCard } from "./DocumentCard";
-import { ItemRow, WordingRow } from "./DocumentDecisions";
+import { ItemRow, timesLead, WordingRow } from "./DocumentDecisions";
 import { DOCUMENT_NAMES, listOf, REASON_TEXT, sentence, textOf } from "./documents-text";
 import type { DocumentsState } from "./useDocumentsReview";
 
@@ -17,7 +17,8 @@ import type { DocumentsState } from "./useDocumentsReview";
 
 const lineOf = ({ document, group, text }: RequestedItem) => `${DOCUMENT_NAMES[document]}${group === null || group === text ? "" : `, ${group}`}: ${text}`;
 
-export function DocumentsReview({ review: state, download = downloadFile }: { review: DocumentsState; download?: Download }) {
+// withoutRules: the person chose to import with no rules, so no rule makes a document and its times have no effect.
+export function DocumentsReview({ review: state, withoutRules = false, download = downloadFile }: { review: DocumentsState; withoutRules?: boolean; download?: Download }) {
   const { review, base, itemChoices, count, changeDocument, changeItem, reset } = state;
   const { items, wordings, questions, mentions, intros, counts, documents } = review;
   const leaving = useLeave();
@@ -40,11 +41,11 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
   const asked = counts.needsDecision - toDecide.length;
   const matchText = plural(openMatches, "match to check", "matches to check");
 
-  const itemRow = (isDecision: boolean) => (item: RequestedItem) => <ItemRow key={item.id} item={item} wasOpen={isDecision} choice={itemChoices[item.id]} questions={questions} onItem={changeItem} />;
+  const itemRow = (isDecision: boolean) => (item: RequestedItem) => <ItemRow key={item.id} item={item} wasOpen={isDecision} choice={itemChoices[item.id]} questions={questions} withoutRules={withoutRules} onItem={changeItem} />;
   return (
     <section className="export-card documents-review" aria-labelledby={id}>
       <div className="export-card__head">
-        <h2 ref={heading} id={id} className="export-card__title" tabIndex={-1}>
+        <h2 ref={heading} id={id} data-documents="" className="export-card__title" tabIndex={-1}>
           Documents
         </h2>
         <span role="status" className="compare__note">{`${decisionText}, ${textText}, and ${matchText}.`}</span>
@@ -66,6 +67,7 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
       <p className="compare__note">
         {`The specification asks for ${counts.total} items: ${counts.built - counts.uncertain} built, ${counts.uncertain} built with a match to check, ${toDecide.length} with a decision, ${asked} with a text to write, ${counts.notBuilt} not built.`}
       </p>
+      <p className="compare__note">The decisions and the texts here do not block the import. The document prints "Wording needed" in the place of a text that you did not write.</p>
       {decisions.length > 0 && (
         <>
           <h3 className="export-card__title">{decisionText}</h3>
@@ -77,7 +79,6 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
       {wordings.length > 0 && (
         <>
           <h3 className="export-card__title">{textText}</h3>
-          <p className="compare__note">The document prints "Wording needed" in the place of a text that you did not write.</p>
           <ul className="mapping-list" aria-label="Texts to write">
             {wordings.map((wording) => (
               <WordingRow key={`${wording.document}/${wording.key}`} wording={wording} onDocument={changeDocument} />
@@ -94,8 +95,8 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
           </ul>
         </>
       )}
-      <DocumentCard kind="statement" state={state} download={download} />
-      <DocumentCard kind="schedule" state={state} download={download} />
+      <DocumentCard kind="statement" state={state} withoutRules={withoutRules} download={download} />
+      <DocumentCard kind="schedule" state={state} withoutRules={withoutRules} download={download} />
       {notBuilt.length > 0 && (
         <Disclosure label={`the ${plural(notBuilt.length, "item", "items")} that Assist did not build`}>
           {() => (
@@ -112,7 +113,7 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
           {() => (
             <ul className="document-list">
               {built.map((item) => (
-                <li key={item.id}>{`${sentence(lineOf(item))} ${item.kind === "production" ? "SchemeServe makes the document at" : "In the document"}: ${sentence(listOf(item.by))}`}</li>
+                <li key={item.id}>{`${sentence(lineOf(item))} ${item.kind === "production" ? timesLead(withoutRules) : "In the document"}: ${sentence(listOf(item.by))}`}</li>
               ))}
             </ul>
           )}

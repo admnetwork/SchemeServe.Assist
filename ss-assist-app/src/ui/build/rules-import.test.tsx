@@ -387,12 +387,17 @@ it("ends the changes of the documents after a download with no rules, but not a 
   };
   fireEvent.change(documentCard("Statement of Fact").getByLabelText("Name of the document"), { target: { value: "Facts" } });
   expect(asked()).toMatch(/document/);
+  const times = () => fireEvent.click(documentCard("Statement of Fact").getByRole("checkbox", { name: "Lapsed" }));
+  times();
   await save();
-  await waitFor(() => expect(asked()).not.toMatch(/document/));
-  fireEvent.click(documentCard("Statement of Fact").getByRole("checkbox", { name: "Referred" }));
-  await save();
-  await new Promise((done) => setTimeout(done, 100));
+  await screen.findByText(/^Assist saved /);
   expect(asked()).toMatch(/document/);
+  // With the times of the start again, the zip has all of the changes, so the page asks nothing.
+  times();
+  await save();
+  await screen.findByText(/^Assist saved /);
+  loadOther();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 }, 60_000);
 
 // The person accepts a suggested question after the review of the rules. The preview then shows what the file of the import has.
