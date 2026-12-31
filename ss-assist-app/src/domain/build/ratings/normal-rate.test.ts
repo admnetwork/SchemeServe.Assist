@@ -116,3 +116,68 @@ describe("The other items with a normal rate", () => {
     expect(spec.items.some(({ basis }) => basis === "fee")).toBe(false);
   });
 });
+
+// The model gives the other text as an item of its own, with no number.
+describe("An item for another case with no number", () => {
+  const START = { "Policy fee": "- A policy", Commission: "- Commission", "Renewal uplift": "- A renewal", "Smallest premium": "- The smallest", Breakdown: "- Breakdown" } as const;
+  const PLAIN = { "Policy fee": "- A policy has a fee of £30", Commission: "- Commission is 20% of the premium", "Renewal uplift": "- A renewal has an uplift of 5%", "Smallest premium": "- The smallest premium of a policy is £100", Breakdown: "- Breakdown costs £48 for the policy" } as const;
+  type Label = keyof typeof START;
+  const withOther = (label: Label, text: string, isFirst: boolean, result: "not-decided" | "refer") =>
+    garage(set, null, { [START[label]]: isFirst ? `- ${text}\n${PLAIN[label]}` : `${PLAIN[label]}\n- ${text}` }, (reply, id) => ({
+      ...reply,
+      items: reply.items.flatMap((item) => {
+        if (item.label !== label) return [item];
+        const other: Item = { ...item, label: "Other", cells: [{ ...item.cells[0]!, unitId: id(`- ${text}`), label: "Other", result, value: null, reason: result === "refer" ? null : open.reason }] };
+        return isFirst ? [other, item] : [item, other];
+      }),
+    }));
+  const linesOf = (read: ReturnType<typeof garage>, label: string) => review(read).open.flatMap((one) => (one.label === label ? [one.reason] : (one.texts ?? []).filter((text) => text.label === label).map(({ note = "" }) => note)));
+
+  it.each([
+    ["Policy fee", "The fee for a taxi firm is to be agreed", "£30"],
+    ["Commission", "The commission for a taxi firm is to be agreed", "20%"],
+    ["Renewal uplift", "The uplift for a taxi firm is to be agreed", "5%"],
+    ["Smallest premium", "The minimum for a taxi firm is to be agreed", "£100"],
+    ["Breakdown", "The breakdown premium for a taxi firm is to be agreed", "£48"],
+  ] as const)("goes with the number, in each order: %s", (label, text, value) => {
+    for (const isFirst of [true, false]) {
+      for (const result of ["not-decided", "refer"] as const) {
+        const read = withOther(label, text, isFirst, result);
+        expect(valuesOf(read, label)).toEqual([value.replace(/[£%]/, "")]);
+        const lines = linesOf(read, label);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(`The rating uses ${value} for each case.`);
+        expect(lines[0]).toContain(`"${text}"`);
+        expect(lines[0]!.includes("no rule")).toBe(result === "refer");
+      }
+    }
+  });
+
+  it.each(["The policy fee is to be agreed", "The specification gives no number for the policy fee yet"])("goes when it says nothing more: %s", (text) => {
+    for (const isFirst of [true, false]) {
+      const read = withOther("Policy fee", text, isFirst, "not-decided");
+      expect(valuesOf(read, "Policy fee")).toEqual(["30"]);
+      expect(linesOf(read, "Policy fee")).toEqual([]);
+    }
+  });
+
+  it("does not go with another loading", () => {
+    const read = garage(set, null, { "- Previous": "- Previous claims: 10% loading\n- Special deal: the loading is to be agreed" }, (reply, id) => ({ ...reply, items: reply.items.flatMap((item) => (item.label !== "Previous claims" ? [item] : [item, { ...item, label: "Special deal", factors: [{ question: "DealYN", fact: "Deal" }], cells: ["Yes", "No"].map((answer) => ({ ...item.cells[0]!, unitId: id("- Special"), label: answer, when: [answers(answer)], ...open, value: null })) }])) }));
+    expect(valuesOf(read, "Special deal")).toEqual(["refer", "refer"]);
+  });
+
+  it("has a line of its own beside two rates that are not built", () => {
+    const text = "The commission for a taxi firm is to be agreed";
+    const read = garage(set, null, { "- Commission": `- Commission is 20% of the premium, or 15% when a deal applies\n- ${text}` }, (reply, id) => ({ ...reply, items: reply.items.flatMap((item) => (item.label !== "Commission" ? [item] : [normal(item, "DealYN", { result: "number", value: "15", reason: null }), { ...item, cells: [{ ...item.cells[0]!, unitId: id(`- ${text}`), ...open, value: null }] }])) }));
+    expect(read.spec.notBuilt!.filter(({ label }) => label === "Commission").map(({ source }) => source)).toContain(`- ${text}`);
+  });
+});
+
+describe("The words about the number that the rating uses", () => {
+  it("name the number and the case that has it", () => {
+    const special = withItem("Commission", (item) => ({ ...normal(item), cells: normal(item).cells.map((cell, index) => ({ ...cell, label: index === 0 ? "Special" : "Others" })) }));
+    expect(review(special).open.find(({ label }) => label === "Commission")!.reason).toContain('The rating uses 20% (given for "Special") for each case.');
+    const fee = withItem("Policy fee", (item) => normal(item));
+    expect(review(fee).open.flatMap(({ texts }) => texts ?? [])[0]!.note).toContain('The rating uses £30 (given for "No deal") for each case.');
+  });
+});
