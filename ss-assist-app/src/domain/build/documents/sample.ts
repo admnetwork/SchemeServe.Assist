@@ -4,7 +4,7 @@ import type { RowValue } from "./layout";
 import type { CaseItem } from "./tokens";
 
 // Made-up answers for the preview of a document: one client, two properties, and one row in each other table. No value is of a client. The
-// preview shows a new policy, so nothing that prints on an adjustment only is in it.
+// amounts of an adjustment are the same as those of a new policy.
 
 export const SAMPLE_ROWS = 2;
 

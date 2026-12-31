@@ -1,4 +1,5 @@
 import { useId, useRef } from "react";
+import type { SpecUnit } from "../../domain/build/rules/units";
 import { subjectOf, type RequestedItem } from "../../domain/build/documents/requested";
 import { downloadFile, type Download } from "../../jobs/download";
 import { dropQuestion } from "../../jobs/leave";
@@ -14,11 +15,12 @@ import type { DocumentsState } from "./useDocumentsReview";
 // The review of the Statement of Fact and the Policy Schedule of a build. The decisions come first, then the matches to check. The rest is
 // closed. Assist gives a default for each part, and the person can change it.
 
+const textOf = (unit: SpecUnit) => `${unit.sectionTitle}: ${unit.cells.length > 0 ? unit.cells.map((cell, index) => (cell === "" ? "" : unit.header[index] ? `${unit.header[index]}: ${cell}` : cell)).filter((cell) => cell !== "").join("; ") : unit.text}`;
 const lineOf = ({ document, group, text }: RequestedItem) => `${DOCUMENT_NAMES[document]}${group === null || group === text ? "" : `, ${group}`}: ${text}`;
 
 export function DocumentsReview({ review: state, download = downloadFile }: { review: DocumentsState; download?: Download }) {
   const { review, base, itemChoices, count, changeDocument, changeItem, reset } = state;
-  const { items, wordings, questions, mentions, counts, documents } = review;
+  const { items, wordings, questions, mentions, intros, counts, documents } = review;
   const leaving = useLeave();
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -27,7 +29,7 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
   const own = items.filter((item) => !documents[item.document].isOut && subjectOf(item) === null);
   const wasOpen = (item: RequestedItem) => before.get(item.id)?.state === "needs-decision" || item.state === "needs-decision";
   const decisions = own.filter(wasOpen);
-  const matches = own.filter((item) => !wasOpen(item) && (before.get(item.id)?.isCertain === false || !item.isCertain || itemChoices[item.id]?.use !== undefined));
+  const matches = own.filter((item) => !wasOpen(item) && (before.get(item.id)?.isCertain === false || !item.isCertain || itemChoices[item.id]?.use !== undefined || itemChoices[item.id]?.isOut === true));
   const rows = new Set([...decisions, ...matches].map((item) => item.id));
   const built = items.filter((item) => item.state === "built" && !rows.has(item.id));
   const notBuilt = items.filter((item) => item.state === "not-built" && !rows.has(item.id));
@@ -109,7 +111,21 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
               <p className="compare__note">Assist did not use these texts of the specification.</p>
               <ul className="document-list">
                 {mentions.map((unit) => (
-                  <li key={unit.id}>{`${unit.sectionTitle}: ${unit.cells.length > 0 ? unit.cells.filter((cell) => cell !== "").join(", ") : unit.text}`}</li>
+                  <li key={unit.id}>{textOf(unit)}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Disclosure>
+      )}
+      {intros.length > 0 && (
+        <Disclosure label={`the ${plural(intros.length, "introduction", "introductions")}`}>
+          {() => (
+            <>
+              <p className="compare__note">These texts come before a list. Assist gives a state to the items of the list only.</p>
+              <ul className="document-list">
+                {intros.map((unit) => (
+                  <li key={unit.id}>{textOf(unit)}</li>
                 ))}
               </ul>
             </>

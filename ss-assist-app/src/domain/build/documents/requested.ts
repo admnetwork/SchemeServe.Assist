@@ -1,6 +1,6 @@
 import { specUnits, type SpecUnit } from "../rules/units";
 import type { SpecSection } from "../spec-sections";
-import type { DocumentLayout, Row } from "./layout";
+import { blockKey, rowKey, sectionKeys, type DocumentLayout } from "./layout";
 import { LIMITS, SPECIAL_EXCESSES, STANDARD_EXCESSES, type ScheduleNeeds } from "./policy-schedule";
 import { RELIANCE_SUBJECT } from "./statement-of-fact";
 import type { CaseItem } from "./tokens";
@@ -38,8 +38,9 @@ export type DocumentRequests = { items: DocumentRequest[]; intros: SpecUnit[]; m
 export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "left-out" | "rules";
 export type RequestState = "built" | "needs-decision" | "not-built";
 // by has the labels in the document that answer the item. isCertain is false when only some words of a label are the same, so the
-// person must look at by.
-export type RequestedItem = DocumentRequest & { state: RequestState; reason: RequestReason | null; by: string[]; isCertain: boolean };
+// person must look at by. missing names each part of the item that the document does not have, for the reason "part-only". parts has the
+// key of each part of the layout that by names.
+export type RequestedItem = DocumentRequest & { state: RequestState; reason: RequestReason | null; by: string[]; isCertain: boolean; missing: string[]; parts: string[] };
 
 const TITLES: Readonly<Record<DocumentKind, RegExp>> = { statement: /\bstatement of facts?\b|\bsof\b/i, schedule: /\bpolicy schedule\b/i };
 const KINDS = ["statement", "schedule"] as const satisfies readonly DocumentKind[];
@@ -175,25 +176,29 @@ const OWN_GROUP = new Set(wordsOf("policy heading header footer document insuran
 const CONDITION = /\s+(?:if shown|if applicable|where applicable|where shown)\s*$/i;
 const PROPERTIES = /^(?:each )?(?:insured )?property(?: schedule)?$/;
 
-type Printed = { label: string; item: CaseItem | null; table: string | null; isOff: boolean };
-type Found = { by: string[]; isOff: boolean; isCertain: boolean };
+type Printed = { key: string; label: string; item: CaseItem | null; table: string | null; isOff: boolean };
+type Found = { by: string[]; parts: string[]; isOff: boolean; isCertain: boolean; missing: string[] };
 
 function printedOf({ sections }: DocumentLayout): Printed[] {
-  return sections.flatMap(({ heading, blocks, isOff: sectionOff = false }) => blocks.flatMap((block): Printed[] => {
-    if (block.kind === "case") return [{ label: heading, item: block.item, table: null, isOff: sectionOff }];
-    if (block.kind === "table") return [{ label: block.heading, item: null, table: null, isOff: sectionOff }];
+  const keys = sectionKeys(sections);
+  return sections.flatMap(({ heading, blocks, isOff: sectionOff = false }, index) => blocks.flatMap((block): Printed[] => {
+    const section = keys[index] ?? "";
+    if (block.kind === "case") return [{ key: blockKey(section, block), label: heading, item: block.item, table: null, isOff: sectionOff || (block.isOff ?? false) }];
+    if (block.kind === "table") return [{ key: blockKey(section, block), label: block.heading, item: null, table: null, isOff: sectionOff || (block.isOff ?? false) }];
     if (block.kind !== "rows" && block.kind !== "each") return [];
     const table = block.kind === "each" ? block.table : null;
     // A row with a text is a standard excess. It is no proof that the document has the cover.
-    return block.rows.filter(({ value }) => value.kind !== "text").map(({ label, value, isOff = false }: Row) => ({ label, item: value.kind === "case" ? value.item : null, table, isOff: sectionOff || isOff }));
+    // The rows of the block of the endorsements say which row it is. They are no answer to an item.
+    if (block.kind === "each" && block.withEndorsements) return [];
+    return block.rows.filter(({ value }) => value.kind !== "text").map((row) => ({ key: rowKey(section, row), label: row.label, item: row.value.kind === "case" ? row.value.item : null, table, isOff: sectionOff || (row.isOff ?? false) }));
   }));
 }
 
 // A part that is on wins over one that is off.
-function foundIn(found: readonly Pick<Printed, "label" | "isOff">[], isCertain = true): Found | null {
+function foundIn(found: readonly Pick<Printed, "key" | "label" | "isOff">[], isCertain = true): Found | null {
   const on = found.filter(({ isOff }) => !isOff);
   const shown = on.length > 0 ? on : found;
-  return shown.length === 0 ? null : { by: [...new Set(shown.map(({ label }) => label))], isOff: on.length === 0, isCertain };
+  return shown.length === 0 ? null : { by: [...new Set(shown.map(({ label }) => label))], parts: shown.map(({ key }) => key), isOff: on.length === 0, isCertain, missing: [] };
 }
 
 function findPart(part: string, { kind, group }: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[]): Found | null {
@@ -203,9 +208,14 @@ function findPart(part: string, { kind, group }: DocumentRequest, layout: Docume
   const facts = CASE_BY_PHRASE.get(`${inGroup} ${plain(part)}`) ?? CASE_BY_PHRASE.get(plain(part));
   if (facts !== undefined) {
     const own = facts.map((fact) => printed.find(({ item }) => item === fact));
-    if (own.every((one) => one !== undefined)) return { by: own.map(({ label }) => label), isOff: own.every(({ isOff }) => isOff), isCertain: isOwn };
+    if (own.every((one) => one !== undefined)) {
+      // Each fact is necessary: "policy period" is the start and the end.
+      const all = foundIn(own, isOwn);
+      return all === null || all.isOff ? all : { ...all, missing: own.filter(({ isOff }) => isOff).map(({ label }) => label) };
+    }
   }
-  const headings = layout.sections.map(({ heading, isOff = false, blocks }) => ({ label: heading, isOff, blocks }));
+  const keys = sectionKeys(layout.sections);
+  const headings = layout.sections.map(({ heading, isOff = false, blocks }, index) => ({ key: keys[index] ?? "", label: heading, isOff, blocks }));
   if (PROPERTIES.test(plain(part))) return foundIn(headings.filter(({ blocks }) => blocks.some((block) => block.kind === "each" && !block.withEndorsements)));
 
   const answers = printed.filter(({ item, table }) => item === null && (kind !== "field" || table !== null));
@@ -219,18 +229,24 @@ function findPart(part: string, { kind, group }: DocumentRequest, layout: Docume
   return foundIn(first.length > 0 ? first : near, false) ?? foundIn(pages.filter(({ label }) => hasWords(label, words)), false);
 }
 
-type Outcome = Pick<RequestedItem, "state" | "reason" | "by" | "isCertain">;
-const built = (by: string[], isCertain = true): Outcome => ({ state: "built", reason: null, by, isCertain });
-const NO_MATCH: Outcome = { state: "needs-decision", reason: "no-match", by: [], isCertain: true };
-const outcomeOf = (found: Found | null): Outcome => (found === null ? NO_MATCH : found.isOff ? { state: "not-built", reason: "off", by: found.by, isCertain: found.isCertain } : built(found.by, found.isCertain));
+type Outcome = Pick<RequestedItem, "state" | "reason" | "by" | "isCertain" | "missing" | "parts">;
+const NO_MATCH: Outcome = { state: "needs-decision", reason: "no-match", by: [], isCertain: true, missing: [], parts: [] };
+function outcomeOf(found: Found | null): Outcome {
+  if (found === null) return NO_MATCH;
+  const { by, parts, isCertain, missing } = found;
+  if (found.isOff) return { state: "not-built", reason: "off", by, parts, isCertain, missing: [] };
+  return missing.length > 0 ? { state: "needs-decision", reason: "part-only", by, parts, isCertain: false, missing } : { state: "built", reason: null, by, parts, isCertain, missing };
+}
 
 // The state of a text that a person must write.
 function writtenOutcome(subject: string, { sections }: DocumentLayout): Outcome {
-  for (const { heading, isOff, blocks } of sections) {
+  const keys = sectionKeys(sections);
+  for (const [index, { heading, isOff, blocks }] of sections.entries()) {
     const block = blocks.find((one) => one.kind === "text" && one.subject === subject);
     if (block?.kind !== "text") continue;
-    if (isOff || block.isOff) return { state: "not-built", reason: "off", by: [heading], isCertain: true };
-    return block.needsWording ? { state: "needs-decision", reason: "wording", by: [heading], isCertain: true } : built([heading]);
+    const own = { by: [heading], parts: [keys[index] ?? ""], isCertain: true, missing: [] };
+    if (isOff || block.isOff) return { ...own, state: "not-built", reason: "off" };
+    return block.needsWording ? { ...own, state: "needs-decision", reason: "wording" } : { ...own, state: "built", reason: null };
   }
   return NO_MATCH;
 }
@@ -238,13 +254,23 @@ function writtenOutcome(subject: string, { sections }: DocumentLayout): Outcome 
 function matchedOutcome(item: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[]): Outcome {
   const text = item.text.replace(CONDITION, "");
   const whole = CASE_BY_PHRASE.has(plain(text)) ? [text] : divided(text, /,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/i);
-  const parts = whole.map((part) => findPart(part, item, layout, printed));
-  const found = parts.filter((part) => part !== null);
-  if (found.length === 0) return NO_MATCH;
+  const found = whole.map((part) => ({ part, found: findPart(part, item, layout, printed) }));
+  return outcomeOf(together(found));
+}
+
+// The parts of an item as one. A part that is off or that has no match is missing when another part is on.
+function together(all: readonly { part: string; found: Found | null }[]): Found | null {
+  const found = all.flatMap(({ found: one }) => (one === null ? [] : [one]));
+  if (found.length === 0) return null;
   const on = found.filter(({ isOff }) => !isOff);
-  const by = [...new Set((on.length > 0 ? on : found).flatMap((part) => part.by))];
-  if (on.length > 0 && on.length < parts.length) return { state: "needs-decision", reason: "part-only", by, isCertain: false };
-  return outcomeOf({ by, isOff: on.length === 0, isCertain: found.every(({ isCertain }) => isCertain) });
+  const shown = on.length > 0 ? on : found;
+  return {
+    by: [...new Set(shown.flatMap(({ by }) => by))],
+    parts: [...new Set(shown.flatMap(({ parts }) => parts))],
+    isOff: on.length === 0,
+    isCertain: found.every(({ isCertain }) => isCertain),
+    missing: all.flatMap(({ part, found: one }) => (one === null || one.isOff ? [part] : one.missing)),
+  };
 }
 
 // The words that say which standard excesses.
@@ -261,18 +287,17 @@ function excessOutcome({ text }: DocumentRequest, layout: DocumentLayout): Outco
 const ENDORSEMENT_WORDS = new Set(wordsOf("all any each every the of on for and endorsement endorsements policy property level applicable"));
 // The endorsements of the policy and those of each property are two blocks. A property table with no key column has no block.
 function endorsementOutcome({ text }: DocumentRequest, { sections }: DocumentLayout): Outcome {
-  const blocks = sections.flatMap(({ heading, blocks: own, isOff = false }) => own.map((block) => ({ block, label: heading, isOff })));
+  const keys = sectionKeys(sections);
+  const blocks = sections.flatMap(({ heading, blocks: own, isOff = false }, index) => own.flatMap((block) => (block.kind === "rows" ? [] : [{ block, key: blockKey(keys[index] ?? "", block), label: heading, isOff: isOff || (block.isOff ?? false) }])));
   const words = wordsOf(text);
   const ofRows = words.some((word) => ["property", "each", "location", "premise", "vehicle"].includes(word)) || /\bproperties\b/i.test(text);
   const ofPolicy = !ofRows || words.includes("policy") || words.includes("all");
   const wanted = [
-    ...(ofPolicy ? [foundIn(blocks.filter(({ block }) => block.kind === "case" && block.item === "policy-endorsements"))] : []),
-    ...(ofRows ? [foundIn(blocks.filter(({ block }) => block.kind === "each" && block.withEndorsements === true))] : []),
+    ...(ofPolicy ? [{ part: "The endorsements of the policy", found: foundIn(blocks.filter(({ block }) => block.kind === "case" && block.item === "policy-endorsements")) }] : []),
+    ...(ofRows ? [{ part: "The endorsements of each property", found: foundIn(blocks.filter(({ block }) => block.kind === "each" && block.withEndorsements === true)) }] : []),
   ];
-  const on = wanted.filter((one) => one !== null && !one.isOff).flatMap((one) => one?.by ?? []);
-  if (on.length > 0 && on.length < wanted.length) return { state: "needs-decision", reason: "part-only", by: [...new Set(on)], isCertain: false };
-  const [first = null] = wanted.filter((one) => one !== null);
-  return outcomeOf(first === null ? null : { ...first, isCertain: words.every((word) => ENDORSEMENT_WORDS.has(word)) });
+  const found = together(wanted);
+  return outcomeOf(found === null ? null : { ...found, isCertain: words.every((word) => ENDORSEMENT_WORDS.has(word)) });
 }
 
 // The subject of the text that a person must write for the item, or null when it asks for no such text.
@@ -296,9 +321,9 @@ export function subjectOf({ kind, text }: DocumentRequest): string | null {
 function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
   switch (item.kind) {
     case "production":
-      return { state: "not-built", reason: "rules", by: [], isCertain: true };
+      return { state: "not-built", reason: "rules", by: [], isCertain: true, missing: [], parts: [] };
     case "detail":
-      return { state: "needs-decision", reason: "not-used", by: [], isCertain: true };
+      return { state: "needs-decision", reason: "not-used", by: [], isCertain: true, missing: [], parts: [] };
     case "reliance":
     case "limit":
     case "special-excess":
@@ -318,8 +343,9 @@ function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
 }
 
 function excessRows({ sections }: DocumentLayout) {
-  return sections.flatMap(({ blocks, isOff: sectionOff = false }) => blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []))
-    .flatMap(({ label, value, isOff = false }) => (value.kind === "text" ? [{ label, text: value.text, isOff: sectionOff || isOff }] : [])));
+  const keys = sectionKeys(sections);
+  return sections.flatMap(({ blocks, isOff: sectionOff = false }, index) => blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []))
+    .flatMap((row) => (row.value.kind === "text" ? [{ key: rowKey(keys[index] ?? "", row), label: row.label, text: row.value.text, isOff: sectionOff || (row.isOff ?? false) }] : [])));
 }
 
 export const requestStates = (items: readonly DocumentRequest[], documents: Readonly<Record<DocumentKind, DocumentLayout>>): RequestedItem[] => items.map((item) => ({ ...item, ...stateOf(item, documents[item.document]) }));

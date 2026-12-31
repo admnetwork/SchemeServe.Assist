@@ -2,7 +2,8 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { RequestedItem } from "../../domain/build/documents/requested";
 import { likelyQuestions, type DocumentQuestion, type Wording } from "../../domain/build/documents/review";
-import { DOCUMENT_NAMES, listOf, REASON_TEXT, sentence } from "./documents-text";
+import { QuestionOptions, TextField } from "./DocumentFields";
+import { DOCUMENT_NAMES, REASON_TEXT, sentence, wholeList } from "./documents-text";
 import { withEntry, type DocumentsState } from "./useDocumentsReview";
 
 // The rows of the review that need the person: a text to write, an item with no match, and a match that is not certain. A row stays in its
@@ -42,51 +43,6 @@ export const Action = ({ label, of, isOpen, onClick }: { label: string; of: stri
   </button>
 );
 
-// A text that counts when the person leaves the field. The click on another control does that too, so no text is lost.
-function TextField({ name, value, onCommit, input }: { name: string; value: string; onCommit: (text: string) => void; input: React.Ref<HTMLTextAreaElement> }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <textarea
-      ref={input}
-      className="input document-text"
-      rows={3}
-      aria-label={`Text for the document: ${name}`}
-      placeholder="The words that the client reads"
-      value={draft ?? value}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (draft !== null && draft !== value) onCommit(draft);
-        setDraft(null);
-      }}
-    />
-  );
-}
-
-export function QuestionOptions({ likely = [], questions }: { likely?: readonly DocumentQuestion[]; questions: readonly DocumentQuestion[] }) {
-  const groups = new Map<string, DocumentQuestion[]>();
-  for (const question of questions) {
-    const label = question.table === null ? question.page : `${question.page}: ${question.table.heading}`;
-    groups.set(label, [...(groups.get(label) ?? []), question]);
-  }
-  const optionsOf = (of: readonly DocumentQuestion[]) =>
-    of.map(({ key, label }) => (
-      <option key={key} value={key}>
-        {label}
-      </option>
-    ));
-  return (
-    <>
-      <option value="">Choose a question</option>
-      {likely.length > 0 && <optgroup label="Likely">{optionsOf(likely)}</optgroup>}
-      {[...groups].map(([label, own]) => (
-        <optgroup key={label} label={label}>
-          {optionsOf(own)}
-        </optgroup>
-      ))}
-    </>
-  );
-}
-
 const placeOf = ({ document, group }: RequestedItem) => `${DOCUMENT_NAMES[document]}${group === null ? "" : `, ${group}`}.`;
 
 export function WordingRow({ wording, onDocument }: { wording: Wording; onDocument: DocumentsState["changeDocument"] }) {
@@ -114,7 +70,7 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
         )}
         <Action key="out" label={isOff ? "Put back" : "Leave out"} of={subject} onClick={() => onDocument(document, (before) => ({ ...before, off: withEntry(before.off, key, isOff ? undefined : true) }))} />
       </div>
-      {!isOff && (isOpen || text !== null) && <TextField name={subject} input={field} value={text ?? ""} onCommit={(next) => onDocument(document, (before) => ({ ...before, texts: withEntry(before.texts, subject, next.trim() === "" ? undefined : next) }))} />}
+      {!isOff && (isOpen || text !== null) && <TextField name={subject} input={field} value={text ?? ""} onText={(next) => onDocument(document, (before) => ({ ...before, texts: withEntry(before.texts, subject, next.trim() === "" ? undefined : next) }))} />}
     </ReviewRow>
   );
 }
@@ -129,7 +85,7 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
   const select = useRef<HTMLSelectElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const selectId = useId();
-  const isOut = use === "leave-out";
+  const isOut = choice.isOut === true;
   const isAccepted = use === "accept";
   const shows = isOut ? null : (form ?? (use === "pick" && picked.length > 0 ? "pick" : use === "write" && written !== "" ? "write" : null));
   const open = (which: "pick" | "write") => {
@@ -137,20 +93,20 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
     (which === "pick" ? select : field).current?.focus();
   };
   const change = (questionsNow: readonly string[]) => onItem(id, { use: questionsNow.length > 0 ? "pick" : undefined, questions: questionsNow });
-  // The way that the person used before "Leave out".
-  const before = picked.length > 0 ? "pick" : written !== "" ? "write" : undefined;
   const byKey = new Map(questions.map((question) => [question.key, question.label]));
   const row: State = isOut ? "out" : state === "needs-decision" ? "open" : state === "not-built" ? "out" : !isCertain ? "check" : isAccepted ? "correct" : "done";
-  const found = by.length === 0 ? null : `${isCertain ? "In the document" : "Assist matched it with"}: ${sentence(listOf(by))}`;
+  // Each label is here, because a wrong match can be the last one.
+  const found = by.length === 0 || use === "write" ? [] : [`${isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
+  const lacks = item.missing.length === 0 ? [] : [`The document does not have: ${sentence(wholeList(item.missing))}`];
   return (
-    <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...(isOut || use === "write" ? [] : found === null ? [] : [found])].join(" ")]}>
+    <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...found, ...lacks].join(" ")]}>
       <div className="export-row">
         {!isOut && (!wasOpen || by.length > 0) && use !== "pick" && use !== "write" && (
           <Action key="accept" label={isAccepted ? "Undo" : wasOpen ? "This is enough" : "Correct"} of={text} onClick={() => onItem(id, { use: isAccepted ? undefined : "accept" })} />
         )}
         {!isOut && <Action key="pick" label={wasOpen ? "Choose a question" : "Change"} of={text} isOpen={shows === "pick"} onClick={() => open("pick")} />}
         {!isOut && wasOpen && <Action key="write" label="Write the text" of={text} isOpen={shows === "write"} onClick={() => open("write")} />}
-        <Action key="out" label={isOut ? "Put back" : "Leave out"} of={text} onClick={() => onItem(id, { use: isOut ? before : "leave-out" })} />
+        <Action key="out" label={isOut ? "Put back" : "Leave out"} of={text} onClick={() => onItem(id, { isOut: !isOut })} />
       </div>
       {shows === "pick" && (
         <div className="document-pick">
@@ -185,7 +141,7 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
           />
         </div>
       )}
-      {shows === "write" && <TextField name={text} input={field} value={written} onCommit={(now) => onItem(id, { use: now.trim() === "" ? undefined : "write", text: now.trim() === "" ? undefined : now })} />}
+      {shows === "write" && <TextField name={text} input={field} value={written} onText={(now) => onItem(id, { use: now.trim() === "" ? undefined : "write", text: now.trim() === "" ? undefined : now })} />}
     </ReviewRow>
   );
 }

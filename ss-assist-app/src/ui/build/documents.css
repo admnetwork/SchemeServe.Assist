@@ -192,3 +192,23 @@
 .document-preview__page thead th {
   font-weight: 700;
 }
+
+.document-preview__views {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.document-preview__views [aria-pressed="true"] {
+  border-color: var(--check);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.document-preview__only {
+  display: block;
+  color: #6b4a00;
+  font-size: 11px;
+  font-weight: 700;
+}

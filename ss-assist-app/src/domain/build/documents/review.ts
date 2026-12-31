@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { SpecSection } from "../spec-sections";
 import type { SpecUnit } from "../rules/units";
-import { shownLayout, type Block, type DocumentLayout, type Row, type Section } from "./layout";
+import { answerKey, blockKey, rowKey, sectionKeys, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { policySchedule, SCHEDULE_SECTIONS } from "./policy-schedule";
 import { readRequests, requestCounts, requestStates, scheduleNeeds, subjectOf, WEAK, type DocumentKind, type DocumentRequest, type RequestCounts, type RequestedItem } from "./requested";
 import { statementOfFact, type LeftOutQuestion } from "./statement-of-fact";
@@ -20,9 +20,9 @@ export type DocumentChoices = {
   texts: Readonly<Record<string, string>>;
   added: readonly { section: string; question: string }[];
 };
-// questions and text stay when use changes, so the person loses nothing.
+// use, questions, and text stay when another one changes or when the item is out, so the person loses nothing.
 // - accept: the match of Assist is correct. - pick: the questions answer the item. - write: the text answers it.
-export type ItemChoice = { use?: "accept" | "pick" | "write" | "leave-out"; questions?: readonly string[]; text?: string };
+export type ItemChoice = { use?: "accept" | "pick" | "write"; questions?: readonly string[]; text?: string; isOut?: boolean };
 export type ReviewChoices = { documents: Readonly<Record<DocumentKind, DocumentChoices>>; items: Readonly<Record<string, ItemChoice>> };
 
 const NO_CHANGE: DocumentChoices = { off: {}, labels: {}, texts: {}, added: [] };
@@ -30,7 +30,7 @@ export const NO_CHOICES: ReviewChoices = { documents: { statement: NO_CHANGE, sc
 
 export function choiceCount({ documents, items }: ReviewChoices): number {
   const own = Object.values(documents).map(({ title, isOut, off, labels, texts, added }) => (title === undefined ? 0 : 1) + (isOut ? 1 : 0) + [off, labels, texts, added].reduce((sum, one) => sum + Object.keys(one).length, 0));
-  return own.reduce((sum, one) => sum + one, 0) + Object.values(items).filter(({ use, text }) => use !== undefined || text !== undefined).length;
+  return own.reduce((sum, one) => sum + one, 0) + Object.values(items).filter(({ use, text, isOut }) => use !== undefined || text !== undefined || isOut === true).length;
 }
 
 // A question that a document can print. table is the multi-page of a column. page is the title of its page.
@@ -44,10 +44,9 @@ export type DocumentDefaults = {
   leftOut: readonly LeftOutQuestion[];
   requests: readonly DocumentRequest[];
   mentions: readonly SpecUnit[];
+  intros: readonly SpecUnit[];
   questions: readonly DocumentQuestion[];
 };
-
-const answerKey = (table: string | null, name: string) => (table === null ? name : `${table}.${name}`);
 
 function questionsOf({ sections }: DocumentLayout): DocumentQuestion[] {
   return sections.flatMap(({ heading: page, blocks }) => blocks.flatMap((block): DocumentQuestion[] => {
@@ -59,36 +58,25 @@ function questionsOf({ sections }: DocumentLayout): DocumentQuestion[] {
 }
 
 export function documentDefaults(set: QuestionSet, sections: readonly SpecSection[]): DocumentDefaults {
-  const { items: requests, mentions } = readRequests(sections);
+  const { items: requests, mentions, intros } = readRequests(sections);
   const { layout: statement, leftOut } = statementOfFact(set);
   const { layout: schedule, empty } = policySchedule(set, scheduleNeeds(requests));
-  return { statement, schedule, empty, leftOut, requests, mentions, questions: questionsOf(statement) };
+  return { statement, schedule, empty, leftOut, requests, mentions, intros, questions: questionsOf(statement) };
 }
 
 // A part of a document that the person can change. label is the text of Assist, and shown is the text in the document.
-export type DocumentRow = { key: string; label: string; shown: string; isOff: boolean; isOffByDefault: boolean; inTable: string | null };
-export type DocumentPart = { key: string; heading: string; shown: string; isOff: boolean; isOffByDefault: boolean; rows: DocumentRow[] };
+// isAutoOff is the state with no switch of the person: the default of Assist, or an item that the person left out. A sentence is a fixed
+// text of Assist, and it has no label.
+type PartState = { key: string; shown: string; isOff: boolean; isOffByDefault: boolean; isAutoOff: boolean };
+export type DocumentRow = PartState & { kind: "row" | "table" | "endorsements" | "sentence"; label: string; onAdjustment: boolean };
+export type DocumentPart = PartState & { heading: string; rows: DocumentRow[] };
 export type ReviewedDocument = { layout: DocumentLayout; isOut: boolean; parts: DocumentPart[]; empty: string[] };
 // A text that a person must write. asks has the items of the specification that ask for it. text is null while there is none.
 export type Wording = { document: DocumentKind; key: string; subject: string; section: string; text: string | null; isOff: boolean; asks: RequestedItem[] };
-export type DocumentsReview = { documents: Record<DocumentKind, ReviewedDocument>; items: RequestedItem[]; counts: RequestCounts; wordings: Wording[]; questions: readonly DocumentQuestion[]; leftOut: readonly LeftOutQuestion[]; mentions: readonly SpecUnit[] };
+export type DocumentsReview = { documents: Record<DocumentKind, ReviewedDocument>; items: RequestedItem[]; counts: RequestCounts; wordings: Wording[]; questions: readonly DocumentQuestion[]; leftOut: readonly LeftOutQuestion[]; mentions: readonly SpecUnit[]; intros: readonly SpecUnit[] };
 
 const NEW_SECTION = "Other information";
 const given = (text: string | undefined) => (text === undefined || text.trim() === "" ? undefined : text.trim());
-
-// Two pages can have one title, so the key of a section has its number among them.
-function sectionKeys(sections: readonly Section[]): string[] {
-  const seen = new Map<string, number>();
-  return sections.map(({ heading }) => {
-    const count = (seen.get(heading) ?? 0) + 1;
-    seen.set(heading, count);
-    return `${heading}#${count}`;
-  });
-}
-function rowKey(section: string, { label, value }: Row): string {
-  return `${section}/${value.kind === "answer" ? answerKey(value.table, value.name) : value.kind === "case" ? value.item : `${label}: ${value.text}`}`;
-}
-const textKey = (block: Extract<Block, { kind: "text" }>) => `text:${block.subject ?? block.text}`;
 
 const hasQuestion = ({ blocks }: Section, key: string) => blocks.some((block) => (block.kind === "table" ? block.name === key : (block.kind === "rows" || (block.kind === "each" && !block.withEndorsements)) && block.rows.some(({ value }) => value.kind === "answer" && answerKey(value.table, value.name) === key)));
 
@@ -131,12 +119,13 @@ function sectionFor({ document, kind, group }: DocumentRequest, table: string | 
   return headings.find((heading) => hasWords(heading, words)) ?? NEW_SECTION;
 }
 
-const isPicked = ({ use, questions = [] }: ItemChoice) => use === "pick" && questions.length > 0;
-const writtenOf = ({ use, text }: ItemChoice) => (use === "write" ? given(text) : undefined);
+const isPicked = ({ use, questions = [], isOut }: ItemChoice) => !isOut && use === "pick" && questions.length > 0;
+const writtenOf = ({ use, text, isOut }: ItemChoice) => (!isOut && use === "write" ? given(text) : undefined);
+const writtenRow = (item: DocumentRequest, text: string): Row => ({ label: item.kind === "excess" ? (item.unit.cells[0] ?? item.text) : item.text, value: { kind: "text", text } });
 
 // The document with the questions, the texts, and the switches of the person. The labels are still those of Assist, because the items
 // match by them.
-function shapeOf(kind: DocumentKind, defaults: DocumentDefaults, { documents, items }: ReviewChoices): Section[] {
+function shapeOf(kind: DocumentKind, defaults: DocumentDefaults, { documents, items }: ReviewChoices, autoOff: ReadonlySet<string>): Section[] {
   const { off, texts, added } = documents[kind];
   const questions = new Map(defaults.questions.map((question) => [question.key, question]));
   let sections: Section[] = defaults[kind].sections;
@@ -147,43 +136,57 @@ function shapeOf(kind: DocumentKind, defaults: DocumentDefaults, { documents, it
   for (const item of defaults.requests.filter(({ document }) => document === kind)) {
     const choice = items[item.id] ?? {};
     const text = writtenOf(choice);
-    if (text !== undefined) sections = withSection(sections, sectionFor(item, null, sections), (one) => addRow(one, { label: item.kind === "excess" ? (item.unit.cells[0] ?? item.text) : item.text, value: { kind: "text", text } }));
+    if (text !== undefined) sections = withSection(sections, sectionFor(item, null, sections), (one) => addRow(one, writtenRow(item, text)));
     if (!isPicked(choice)) continue;
     for (const own of (choice.questions ?? []).flatMap((key) => questions.get(key) ?? [])) {
       if (!sections.some((section) => hasQuestion(section, own.key))) sections = withSection(sections, sectionFor(item, own.table?.name ?? null, sections), (one) => addQuestion(one, own));
     }
   }
   const keys = sectionKeys(sections);
+  const isOffAt = (key: string, own?: boolean) => off[key] ?? (autoOff.has(key) || own);
   return sections.map((section, index): Section => {
     const key = keys[index] ?? "";
-    const rowsOf = (rows: readonly Row[]) => rows.map((row): Row => ({ ...row, isOff: off[rowKey(key, row)] ?? row.isOff }));
+    const rowsOf = (rows: readonly Row[]) => rows.map((row): Row => ({ ...row, isOff: isOffAt(rowKey(key, row), row.isOff) }));
     return {
       ...section,
-      isOff: off[key] ?? section.isOff,
+      isOff: isOffAt(key, section.isOff),
       blocks: section.blocks.map((block): Block => {
         if (block.kind === "rows") return { ...block, rows: rowsOf(block.rows) };
-        if (block.kind === "each") return { ...block, rows: rowsOf(block.rows) };
-        if (block.kind !== "text") return block;
+        const isOff = isOffAt(blockKey(key, block), block.isOff);
+        if (block.kind === "each") return { ...block, isOff, rows: block.withEndorsements ? block.rows : rowsOf(block.rows) };
+        if (block.kind !== "text") return { ...block, isOff };
         const text = block.subject === undefined ? undefined : given(texts[block.subject]);
-        return { ...block, isOff: off[textKey(block)] ?? block.isOff, ...(text === undefined ? {} : { text, needsWording: false }) };
+        return { ...block, isOff, ...(text === undefined ? {} : { text, needsWording: false }) };
       }),
     };
   });
 }
 
-function partsOf(sections: readonly Section[], defaults: DocumentLayout, labels: DocumentChoices["labels"]): DocumentPart[] {
+// The parts of a section that have a switch. A notice is not here, because the decisions have it.
+function rowsOf(key: string, { blocks }: Section): (Omit<DocumentRow, keyof PartState> & { key: string; isOff: boolean })[] {
+  return blocks.flatMap((block): ReturnType<typeof rowsOf> => {
+    if (block.kind === "rows" || (block.kind === "each" && !block.withEndorsements)) {
+      return block.rows.map((row) => ({ key: rowKey(key, row), kind: "row", label: row.label, isOff: row.isOff ?? false, onAdjustment: row.onAdjustment ?? false }));
+    }
+    const common = { key: blockKey(key, block), isOff: block.isOff ?? false, onAdjustment: false };
+    if (block.kind === "each") return [{ ...common, kind: "endorsements", label: `Endorsements of each row: ${block.heading}` }];
+    if (block.kind === "table") return [{ ...common, kind: "table", label: block.heading }];
+    if (block.kind === "case") return block.item === "policy-endorsements" ? [{ ...common, kind: "endorsements", label: "Endorsements of the policy" }] : [];
+    return block.subject === undefined ? [{ ...common, kind: "sentence", label: block.text, onAdjustment: block.onAdjustment ?? false }] : [];
+  });
+}
+
+function partsOf(sections: readonly Section[], defaults: DocumentLayout, labels: DocumentChoices["labels"], autoOff: ReadonlySet<string>): DocumentPart[] {
   const keys = sectionKeys(sections);
   const defaultKeys = sectionKeys(defaults.sections);
-  const offByDefault = new Set(defaults.sections.flatMap(({ isOff, blocks }, index) => {
+  const offByDefault = new Set(defaults.sections.flatMap((section, index) => {
     const key = defaultKeys[index] ?? "";
-    return [...(isOff ? [key] : []), ...blocks.flatMap((block) => (block.kind === "rows" || block.kind === "each" ? block.rows.filter((row) => row.isOff).map((row) => rowKey(key, row)) : []))];
+    return [...(section.isOff ? [key] : []), ...rowsOf(key, section).filter(({ isOff }) => isOff).map((row) => row.key)];
   }));
-  const common = (key: string, own: string, isOff = false) => ({ key, shown: given(labels[key]) ?? own, isOff, isOffByDefault: offByDefault.has(key) });
-  return sections.map(({ heading, blocks, isOff }, index) => {
+  const stateOf = (key: string, own: string, isOff = false): PartState => ({ key, shown: given(labels[key]) ?? own, isOff, isOffByDefault: offByDefault.has(key), isAutoOff: autoOff.has(key) || offByDefault.has(key) });
+  return sections.map((section, index) => {
     const key = keys[index] ?? "";
-    // The key column of the block of the endorsements is no choice: SchemeServe finds the row by it.
-    const rows = blocks.flatMap((block) => (block.kind === "rows" || (block.kind === "each" && !block.withEndorsements) ? block.rows.map((row) => ({ ...common(rowKey(key, row), row.label, row.isOff), label: row.label, inTable: block.kind === "each" ? block.heading : null })) : []));
-    return { ...common(key, heading, isOff), heading, rows };
+    return { ...stateOf(key, section.heading, section.isOff), heading: section.heading, rows: rowsOf(key, section).map((row) => ({ ...row, ...stateOf(row.key, row.label, row.isOff) })) };
   });
 }
 
@@ -193,43 +196,82 @@ function renamed(title: string, sections: readonly Section[], labels: DocumentCh
     title,
     sections: sections.map((section, index) => {
       const key = keys[index] ?? "";
-      const rowsOf = (rows: readonly Row[]) => rows.map((row) => ({ ...row, label: given(labels[rowKey(key, row)]) ?? row.label }));
-      return { ...section, heading: given(labels[key]) ?? section.heading, blocks: section.blocks.map((block) => (block.kind === "rows" || block.kind === "each" ? { ...block, rows: rowsOf(block.rows) } : block)) };
+      const named = (rows: readonly Row[]) => rows.map((row) => ({ ...row, label: given(labels[rowKey(key, row)]) ?? row.label }));
+      return { ...section, heading: given(labels[key]) ?? section.heading, blocks: section.blocks.map((block): Block => {
+        if (block.kind === "rows" || block.kind === "each") return { ...block, rows: named(block.rows) };
+        return block.kind === "table" ? { ...block, heading: given(labels[blockKey(key, block)]) ?? block.heading } : block;
+      }) };
     }),
   };
 }
 
-export function reviewDocuments(defaults: DocumentDefaults, choices: ReviewChoices): DocumentsReview {
-  const shapes = { statement: shapeOf("statement", defaults, choices), schedule: shapeOf("schedule", defaults, choices) };
-  const layoutOf = (kind: DocumentKind): DocumentLayout => ({ title: defaults[kind].title, sections: shapes[kind] });
-  const shown = { statement: shownLayout(layoutOf("statement")).sections, schedule: shownLayout(layoutOf("schedule")).sections };
-  const questions = new Map(defaults.questions.map((question) => [question.key, question]));
+// The keys of the parts that the left-out items matched, and that no other item needs.
+function leftParts(items: readonly RequestedItem[], choices: ReviewChoices["items"], kind: DocumentKind): ReadonlySet<string> {
+  const own = items.filter(({ document }) => document === kind);
+  const isLeft = ({ id }: RequestedItem) => choices[id]?.isOut === true;
+  const needed = own.filter((item) => !isLeft(item) && item.state !== "not-built").flatMap(({ parts }) => parts);
+  return new Set(own.filter(isLeft).flatMap(({ parts }) => parts).filter((key) => !needed.some((other) => other === key || other.startsWith(`${key}/`))));
+}
+
+function itemsOf(defaults: DocumentDefaults, choices: ReviewChoices, shapes: Readonly<Record<DocumentKind, Section[]>>): RequestedItem[] {
+  const parts = { statement: partsOf(shapes.statement, defaults.statement, choices.documents.statement.labels, new Set()), schedule: partsOf(shapes.schedule, defaults.schedule, choices.documents.schedule.labels, new Set()) };
+  const questions = new Set(defaults.questions.map(({ key }) => key));
+  const all = (kind: DocumentKind) => parts[kind].flatMap((part) => [{ ...part, label: part.heading }, ...part.rows.map((row) => ({ ...row, isOff: row.isOff || part.isOff }))]);
+  const known = { statement: all("statement"), schedule: all("schedule") };
 
   const stateOf = (item: RequestedItem): RequestedItem => {
     const choice = choices.items[item.id] ?? {};
-    if (choices.documents[item.document].isOut || choice.use === "leave-out") return { ...item, state: "not-built", reason: "left-out", isCertain: true };
-    if (writtenOf(choice) !== undefined) return { ...item, state: "built", reason: null, by: ["Your text"], isCertain: true };
-    if (choice.use === "accept" && item.state !== "not-built" && item.by.length > 0) return { ...item, state: "built", reason: null, isCertain: true };
-    const picked = isPicked(choice) ? (choice.questions ?? []).flatMap((key) => questions.get(key) ?? []) : [];
-    if (picked.length === 0) return item;
-    const isOn = picked.every(({ key }) => shown[item.document].some((section) => hasQuestion(section, key)));
-    return { ...item, by: picked.map(({ label }) => label), isCertain: true, ...(isOn ? { state: "built", reason: null } : { state: "not-built", reason: "off" }) };
+    const own = known[item.document];
+    // The labels of the document, with the changes of the person.
+    const named = (keys: readonly string[]) => [...new Set(own.filter(({ key }) => keys.includes(key)).map(({ shown }) => shown))];
+    const answered = (keys: readonly string[], by: string[]): RequestedItem => {
+      const on = own.filter(({ key, isOff }) => !isOff && keys.includes(key));
+      return { ...item, parts: [...keys], by, isCertain: true, missing: [], ...(on.length === 0 ? { state: "not-built", reason: "off" } : { state: "built", reason: null }) };
+    };
+    if (choices.documents[item.document].isOut) return { ...item, state: "not-built", reason: "left-out", isCertain: true, by: [], missing: [] };
+    if (choice.isOut) return { ...item, state: "not-built", reason: "left-out", isCertain: true, missing: [], by: named(own.filter(({ key, isOff }) => !isOff && item.parts.includes(key)).map(({ key }) => key)) };
+    const text = writtenOf(choice);
+    if (text !== undefined) return answered(own.filter(({ key }) => key.endsWith(rowKey("", writtenRow(item, text)))).map(({ key }) => key), ["Your text"]);
+    const picked = isPicked(choice) ? (choice.questions ?? []).filter((key) => questions.has(key)) : [];
+    if (picked.length > 0) {
+      const places = picked.map((question) => own.filter(({ key }) => key.endsWith(`/${question}`)));
+      const keys = places.flat().map(({ key }) => key);
+      const missing = places.filter((place) => place.every(({ isOff }) => isOff)).flatMap((place) => place[0]?.shown ?? []);
+      const state = answered(keys, named(missing.length === picked.length ? keys : places.flat().filter(({ isOff }) => !isOff).map(({ key }) => key)));
+      return missing.length > 0 && state.state === "built" ? { ...state, state: "needs-decision", reason: "part-only", isCertain: false, missing } : state;
+    }
+    const shown = named(item.parts);
+    const by = shown.length > 0 ? shown : item.by;
+    if (choice.use === "accept" && item.state !== "not-built" && item.by.length > 0) return { ...item, by, state: "built", reason: null, isCertain: true };
+    return { ...item, by };
   };
-  const items = requestStates(defaults.requests, { statement: layoutOf("statement"), schedule: layoutOf("schedule") }).map(stateOf);
+  const layoutOf = (kind: DocumentKind): DocumentLayout => ({ title: defaults[kind].title, sections: shapes[kind] });
+  return requestStates(defaults.requests, { statement: layoutOf("statement"), schedule: layoutOf("schedule") }).map(stateOf);
+}
+
+export function reviewDocuments(defaults: DocumentDefaults, choices: ReviewChoices): DocumentsReview {
+  const shapesWith = (off: Readonly<Record<DocumentKind, ReadonlySet<string>>>) => ({ statement: shapeOf("statement", defaults, choices, off.statement), schedule: shapeOf("schedule", defaults, choices, off.schedule) });
+  const NONE = { statement: new Set<string>(), schedule: new Set<string>() };
+  const whole = shapesWith(NONE);
+  const isAnyOut = Object.values(choices.items).some(({ isOut }) => isOut === true);
+  const before = itemsOf(defaults, choices, whole);
+  const autoOff = isAnyOut ? { statement: leftParts(before, choices.items, "statement"), schedule: leftParts(before, choices.items, "schedule") } : NONE;
+  const shapes = isAnyOut ? shapesWith(autoOff) : whole;
+  const items = isAnyOut ? itemsOf(defaults, choices, shapes) : before;
 
   const documentOf = (kind: DocumentKind): ReviewedDocument => {
     const { title, isOut = false, labels } = choices.documents[kind];
     const headings = new Set(shapes[kind].map(({ heading }) => heading));
-    return { layout: renamed(given(title) ?? defaults[kind].title, shapes[kind], labels), isOut, parts: partsOf(shapes[kind], defaults[kind], labels), empty: kind === "statement" ? [] : defaults.empty.filter((heading) => !headings.has(heading)) };
+    return { layout: renamed(given(title) ?? defaults[kind].title, shapes[kind], labels), isOut, parts: partsOf(shapes[kind], defaults[kind], labels, autoOff[kind]), empty: kind === "statement" ? [] : defaults.empty.filter((heading) => !headings.has(heading)) };
   };
   const wordings = (["statement", "schedule"] as const).filter((kind) => !choices.documents[kind].isOut).flatMap((document) =>
     shapes[document].filter(({ isOff }) => !isOff).flatMap(({ heading, blocks }) => blocks.flatMap((block): Wording[] => {
       if (block.kind !== "text" || block.subject === undefined) return [];
       const { subject } = block;
-      return [{ document, key: textKey(block), subject, section: heading, text: block.needsWording ? null : block.text, isOff: block.isOff ?? false, asks: items.filter((item) => item.document === document && subjectOf(item) === subject) }];
+      return [{ document, key: blockKey("", block), subject, section: heading, text: block.needsWording ? null : block.text, isOff: block.isOff ?? false, asks: items.filter((item) => item.document === document && subjectOf(item) === subject) }];
     })),
   );
-  return { documents: { statement: documentOf("statement"), schedule: documentOf("schedule") }, items, counts: requestCounts(items), wordings, questions: defaults.questions, leftOut: defaults.leftOut, mentions: defaults.mentions };
+  return { documents: { statement: documentOf("statement"), schedule: documentOf("schedule") }, items, counts: requestCounts(items), wordings, questions: defaults.questions, leftOut: defaults.leftOut, mentions: defaults.mentions, intros: defaults.intros };
 }
 
 // The questions that share a word with the item, the best first. "Unoccupancy" and "unoccupied" share the start of a word.
