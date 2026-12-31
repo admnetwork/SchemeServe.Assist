@@ -5,7 +5,7 @@ import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
-import { ruleQuoteFinder } from "./row-quote";
+import { leftOutWords, ruleQuoteFinder } from "./row-quote";
 import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
 import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
 import { shownWhen } from "./shown-when";
@@ -104,6 +104,9 @@ function withAllRows(result: CheckedResult, words: string): CheckedResult {
   return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
 }
 
+// The words of a row that the quote does not have ask the person, as a part of the text that no condition tests.
+const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult => (text === null ? result : { ...result, untested: result.untested === null ? text : `${result.untested} ${text}` });
+
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
@@ -122,7 +125,7 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
       // The quote of a row can lack the words in quotation marks.
       const said = unit.text.slice(quote.start, quote.end);
       const doubtful = doubtfulNumbers({ ...one, quote: said }, set);
-      results.push({ given: one, result: withAllRows(checked.result, said), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+      results.push({ given: one, result: withLeftOut(withAllRows(checked.result, said), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
     }
     else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
       if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };

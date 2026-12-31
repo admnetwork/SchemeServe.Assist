@@ -1,3 +1,4 @@
+import { leftOutText } from "./row-quote";
 import { describe, expect, it } from "vitest";
 import { EAST, KENNEL_SPEC, OVER_20, OVER_50, given, kennelSections, replyFor } from "../../../../test/rule-match";
 import { kennelRuleSet, test } from "../../../../test/rule-result";
@@ -361,5 +362,16 @@ describe("a quote with no quoted words", () => {
   it.each(["| Region is far | 4 |", "| Region | 4 |", "| Region is | 5 |"])("is still a fault when other words are missing or different: %s", (quote) => {
     const faults = read(quote).wrong.flatMap((one) => one.faults.map(({ kind }) => kind));
     expect(faults).toEqual(["quote"]);
+  });
+
+  it("names the words outside the quotation marks that the model left out, and asks about them", () => {
+    const left = (row: string, quote: string) => {
+      const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n${row}\n`);
+      const { results } = unitOf(record(match, replyFor(input(match)!.units, { [row.slice(0, 8)]: [given(quote, { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })] })), row.slice(0, 8));
+      return results.map(({ result }) => [result.untested, result.untestedKinds]);
+    };
+    expect(left('| Region is "Far away" and not listed | 4 |', "| Region is | 4 |")).toEqual([[leftOutText(["and not listed"]), []]]);
+    expect(left('| Region is "Far away" | 4 |', "| Region is | 4 |")).toEqual([[null, []]]);
+    expect(left('| Region is "Far away", first or second | 4 |', "| Region is first or second | 4 |")).toEqual([[null, []]]);
   });
 });
