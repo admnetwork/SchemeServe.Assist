@@ -2,7 +2,7 @@ import type { QuestionSet } from "../../question-set/types";
 import { isLevel, NO_PRICE_RULE_TEXT, refersEachCase, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import type { ReferCellView } from "../rules/refer-cells";
 import { MAX_REASON_CHARS, type CheckedResult } from "../rules/result";
-import { shownWhen } from "../rules/shown-when";
+import { conditionsOf, showsForCover } from "../rules/cover-shown";
 import type { Cover, QuestionName, RatingItem, RatingSpec } from "./items";
 import { questionWords, ratedQuestions } from "./questions";
 
@@ -13,24 +13,11 @@ import { questionWords, ratedQuestions } from "./questions";
 
 type Input = { spec: RatingSpec; set: QuestionSet; rules: SpecReferrals | undefined; noPrice: readonly NoPriceView[]; without: readonly string[]; level: number | undefined };
 
-// The question, its table, and the page of the question.
-function holdersOf(question: QuestionName, table: string | undefined, set: QuestionSet): string[] {
-  const own = table ?? question;
-  return [...new Set([question, own]), ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).flatMap(({ questionPageId }) => questionPageId ?? [])];
-}
-
 // False only when the client must answer the question, and sees it in each case with the cover.
 function canBeEmpty(question: QuestionName, chosen: Cover["selectedBy"], set: QuestionSet): boolean {
-  const table = ratedQuestions(set).get(question)?.table;
-  const isOptional = ({ formName, required, columns }: QuestionSet["questionPages"][number]["questions"][number]) =>
-    table === undefined ? formName === question && required !== true : formName === table && columns.some((column) => `${table}_${column.formName}` === question && column.required !== true);
-  if (set.questionPages.some(({ questions }) => questions.some(isOptional))) return true;
-  const holders = holdersOf(question, table, set);
-  return shownWhen(set).some(({ name, action, anyOf }) => {
-    if (!holders.includes(name)) return false;
-    const showsWithCover = anyOf.some((all) => all.every((one) => one.question === chosen?.question && one.test === "is" && one.answer === chosen.answer));
-    return action === "hide" || !showsWithCover;
-  });
+  const isOptional = set.questionPages.some(({ questions }) => questions.some(({ formName, required, columns }) =>
+    (formName === question && required !== true) || columns.some((column) => `${formName ?? ""}_${column.formName ?? ""}` === question && column.required !== true)));
+  return isOptional || (chosen === undefined ? conditionsOf(set, question).length > 0 : !showsForCover(set, question, chosen));
 }
 
 // The number questions that the premium of each cover needs.
