@@ -69,6 +69,12 @@ describe("a condition with no number", () => {
     expect(inputs[1]!.units[1]!.earlier!.wrong[0]!.faults[0]).toMatch(/have: 30, 40\.$/);
   });
 
+  it("says that a number can be in words when the text has no digits", () => {
+    const text = "Refer over ten dogs";
+    const { inputs } = calls([{ "- Refer": [over("Dogs", text)] }], startMatch(specSections(listSpec(text))));
+    expect(inputs[1]!.units[0]!.earlier!.wrong[0]!.faults[0]).toMatch(/no digits.*in words.*Give it as a number\.$/);
+  });
+
   it("goes one more time in small calls when the second call has the same fault", () => {
     const { match, inputs } = calls([NO_NUMBER, NO_NUMBER, good]);
     expect(inputs.map(({ units }) => units.length)).toEqual([8, 8, MAX_LAST_UNITS, 8 - MAX_LAST_UNITS]);

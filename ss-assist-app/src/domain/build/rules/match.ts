@@ -29,7 +29,7 @@ export const MATCH_FAULT = {
   unreadable: "The model gave a result for this text that Assist cannot read.",
   wrong: "Assist does not use a result with a fault. Compare it with the text.",
   added: (questions: readonly string[]) => `The build has new questions: ${questions.join(", ")}. When one of them gives a fact in "untested", test it with a condition. Otherwise give the result again with no change.`,
-  numbers: (numbers: readonly string[]) => (numbers.length === 0 ? "The words of the quote have no number." : `The words of the quote have: ${numbers.join(", ")}.`),
+  numbers: (numbers: readonly string[]) => (numbers.length === 0 ? 'The words of the quote have no digits. A number can be in words there, such as "ten". Give it as a number.' : `The words of the quote have: ${numbers.join(", ")}.`),
   endorsement: (identifier: string) => `The text of the unit and the text above it have no endorsement "${identifier}".`,
 } as const;
 

@@ -43,6 +43,8 @@ export type RulesReview = Omit<Review, "items"> & {
   setLevel: (ids: readonly string[], level: number) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
+  // identifier is one of endorsementChoices of the item.
+  setEndorsement: (id: string, identifier: string) => void;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
   // sourceId takes out one covered rule only.
@@ -121,6 +123,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
+      setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
       divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
