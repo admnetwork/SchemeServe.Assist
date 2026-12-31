@@ -1,4 +1,5 @@
 import type { Basis, Cell, CellState, Match, RatingItem, RatingSpec } from "./items";
+import { withoutCovers } from "./slice-sums";
 import { PLAIN_NUMBER } from "./source-numbers";
 
 // The changes of a person to the rating items, slice 12 Part B Task 20. Spec: "The editor". The changes are a list apart from
@@ -7,6 +8,7 @@ import { PLAIN_NUMBER } from "./source-numbers";
 
 // The cell as the specification gives it, also after a change of its band. The row of the cell can move in a new read.
 export type CellRef = { label: string; when: Match[] };
+export type SumOf = "each" | "total";
 export type BandEnd = "from" | "to";
 // itemLabel: the name of the item, for the text of a change whose item is gone.
 export type RatingEdit = { itemLabel?: string } & (
@@ -19,6 +21,8 @@ export type RatingEdit = { itemLabel?: string } & (
   | { kind: "choice"; item: string; was: string | null; to: string | null }
   // What the rate of a band is on (slices.ts). null: the specification does not say it.
   | { kind: "bands"; item: string; was: "full" | "slices" | null; to: "full" | "slices" }
+  // What the limits of the slices are for (slice-sums.ts).
+  | { kind: "sum-of"; item: string; was: "each" | null; to: SumOf }
   | { kind: "leave-out"; item: string }
   // The person accepts what Assist does about an open question of the checks.
   // label: the row of the question, because two rows can have one reason.
@@ -69,6 +73,7 @@ function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | strin
   if (edit.kind === "covers") return item.basis === "loading" ? (item.covers ?? null) : undefined;
   if (edit.kind === "choice") return item.choice === undefined || (edit.to !== null && !item.cells.some(({ label }) => label === edit.to)) ? undefined : item.choice.used;
   if (edit.kind === "bands") return item.bands?.used;
+  if (edit.kind === "sum-of") return item.bands?.sum?.of;
   if (edit.kind === "leave-out" || edit.kind === "agree") return null;
   const cell = item.cells[cellIndex(item, edit.cell)];
   if (cell === undefined) return undefined;
@@ -148,6 +153,14 @@ export function changeBands(read: RatingSpec, edits: readonly RatingEdit[], item
   return bands === undefined ? [...edits] : place(read, edits, { kind: "bands", ...nameOf(read, itemId), was: bands.used, to }, bands.used === to);
 }
 
+// One answer can be for more than one item.
+export function changeSumOf(read: RatingSpec, edits: readonly RatingEdit[], itemIds: readonly string[], to: SumOf): RatingEdit[] {
+  return itemIds.reduce<RatingEdit[]>((all, id) => {
+    const sum = read.items.find((item) => item.id === id)?.bands?.sum;
+    return sum === undefined ? all : place(read, all, { kind: "sum-of", ...nameOf(read, id), was: sum.of, to }, sum.of === to);
+  }, [...edits]);
+}
+
 export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", ...nameOf(read, itemId) }, false) : [...edits]);
 export function agree(edits: readonly RatingEdit[], itemId: string, reason: string, label?: string): RatingEdit[] {
   const edit: RatingEdit = { kind: "agree", item: itemId, reason, ...(label === undefined ? {} : { label }) };
@@ -186,7 +199,7 @@ function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: 
 function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
   if (edit.kind === "result") return now !== null && typeof now === "object" && !Array.isArray(now) && same(ordered(now), ordered(edit.to));
   if (edit.kind === "band") return (now === null || typeof now === "string") && sameEnd(now, edit.to);
-  if (edit.kind === "choice" || edit.kind === "bands") return now === edit.to;
+  if (edit.kind === "choice" || edit.kind === "bands" || edit.kind === "sum-of") return now === edit.to;
   return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
 }
 
@@ -194,6 +207,7 @@ function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
 export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): AppliedEdits {
   const spec = structuredClone(read);
   const left = new Set<string>();
+  const totals = new Set<string>();
   const places = edits.flatMap((edit): EditPlace[] => {
     const key = placeOf(edit);
     const now = valueAt(read, edit);
@@ -208,6 +222,8 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     if (edit.kind === "covers") item.covers = [...edit.to];
     if (edit.kind === "choice" && item.choice !== undefined) item.choice = { fact: item.choice.fact, used: edit.to, byPerson: true };
     if (edit.kind === "bands" && item.bands !== undefined) item.bands = { ...item.bands, used: edit.to, byPerson: true };
+    if (edit.kind === "sum-of" && edit.to === "total") totals.add(edit.item);
+    if (edit.kind === "sum-of" && edit.to === "each" && item.bands?.sum !== undefined) item.bands = { ...item.bands, sum: { ...item.bands.sum, of: "each" } };
     if (edit.kind === "result" || edit.kind === "band") {
       // The rows of read and spec have the same order, so the row of the specification is the row of the change.
       const index = cellIndex(read.items[at], edit.cell);
@@ -219,6 +235,11 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     }
     return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
+  // A cover refers when its only price goes: the person left it out, or its limits are for the total.
+  const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
+  const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);
+  const removed = spec.items.filter((item) => isPrice(item) && (left.has(item.id) || totals.has(item.id)));
+  const names = new Set(removed.flatMap((item) => { const name = coverOf(item); return name === undefined || spec.items.some((other) => !removed.includes(other) && isPrice(other) && coverOf(other) === name) ? [] : [name]; }));
   if (left.size > 0) {
     // A price without the item names it.
     spec.notBuilt = [...(spec.notBuilt ?? []), ...spec.items.filter(({ id }) => left.has(id)).map(({ id, label }) => ({ label, reason: LEFT_OUT, item: id }))];
@@ -230,7 +251,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     if (open.length > 0) spec.noPrice = [...(spec.noPrice ?? []), ...open];
     spec.items = spec.items.filter(({ id }) => !left.has(id));
   }
-  return { spec, places };
+  return { spec: withoutCovers(spec, names, totals), places };
 }
 
 export type ReadText<T> = { ok: true; to: T } | { ok: false; message: string };

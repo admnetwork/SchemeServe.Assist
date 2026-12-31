@@ -41,3 +41,46 @@ it("asks what the rate of a band is on, and takes each answer", () => {
   fireEvent.click(screen.getByRole("button", { name: "Ask again what the rates of Tickets are on" }));
   expect(decisions().getByRole("button", { name: "Use the full sum" })).toBeTruthy();
 });
+
+// The limits of slices can be for each property or for the total of all properties, and the two answers give two prices.
+const slices = withTax(
+  school(
+    (items, id) =>
+      items.map((one) =>
+        one.label !== "Stables"
+          ? one
+          : rate("Stables", "rate-per-1000", "", "3.00", {
+              factors: [{ question: "Yard_StableSI", fact: "The value" }],
+              cells: [givenCell(id("- The stables"), "First", "3.00", [{ answers: null, from: null, to: "20000" }]), givenCell(id("- The stables"), "Above", "1.00", [{ answers: null, from: "20000.01", to: null }])],
+            }),
+      ),
+    undefined,
+    undefined,
+    undefined,
+    (text) => text.replace("- The stables: £2.00 for each £1,000 of the value", "- The stables: £3.00 for each £1,000 of the first £20,000, and £1.00 for each £1,000 above that"),
+  ).spec,
+);
+const Slices = () => <RatingEditor job={useRatingEdits({ read: slices, set })} />;
+
+it("asks what the limits of slices are for, and takes each answer back", () => {
+  render(<Slices />);
+  const question = /Are these limits for each property, or for the total of all properties\?/;
+  expect(decisions().getByText(question)).toBeTruthy();
+  fireEvent.click(decisions().getByRole("button", { name: "Each property" }));
+  expect(decisions().queryByText(question)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Ask again what the limits of Stables are for" }));
+  fireEvent.click(decisions().getByRole("button", { name: "The total of all properties" }));
+  expect(screen.queryByText(question)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Put Stables back" }));
+  expect(decisions().getByText(question)).toBeTruthy();
+});
+
+it.each([["the bands", Page, "Tickets", /only for the part in the band\?/], ["the limits", Slices, "Stables", /for the total of all properties\?/]] as const)("can refer each case with the cover for %s", (_, Own, name, question) => {
+  render(<Own />);
+  fireEvent.click(decisions().getByRole("button", { name: "Refer each case with this cover" }));
+  expect(screen.queryByText(question)).toBeNull();
+  expect(screen.getByRole("heading", { name: RATING_TEXT.referrals }).parentElement!.textContent).toContain(name);
+  expect(screen.queryByText(/No rate item gives the price/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: `Put ${name} back` }));
+  expect(decisions().getByText(question)).toBeTruthy();
+});

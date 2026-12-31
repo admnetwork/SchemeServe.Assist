@@ -12,7 +12,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { NoRateRows } from "./NoRateRows";
 import { BLOCKS, RatingDecisions } from "./RatingDecisions";
-import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, valueHead, valueText } from "./rating-editor-words";
+import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, valueHead, valueText, editValue } from "./rating-editor-words";
 import { RatingReferrals } from "./RatingReferrals";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
@@ -186,6 +186,7 @@ function BandUse({ job, item }: { job: RatingEdits; item: RatingItem }) {
   if (item.bands === undefined) return null;
   const { used } = item.bands;
   const place = job.review.places.find(({ edit }) => edit.kind === "bands" && edit.item === item.id);
+  const sumPlace = job.review.places.find(({ edit }) => edit.kind === "sum-of" && edit.item === item.id);
   const options = [["full", RATING_TEXT.onFull], ["slices", RATING_TEXT.onPart]] as const;
   return (
     <fieldset className="rating-switch rating-switch--row">
@@ -200,6 +201,14 @@ function BandUse({ job, item }: { job: RatingEdits; item: RatingItem }) {
           <span className="mapping-pill mapping-pill--quiet">{EDIT_TABLE_TEXT.changed}</span>
           <button type="button" className="small-button" onClick={() => job.undo(place.key)}>
             {place.edit.was === null ? `Ask again what the rates of ${item.label} are on` : `Go back to ${place.edit.was === "slices" ? RATING_TEXT.onPart : RATING_TEXT.onFull}`}
+          </button>
+        </>
+      )}
+      {sumPlace?.edit.kind === "sum-of" && (
+        <>
+          <span className="mapping-pill mapping-pill--quiet">{editValue(sumPlace.edit, sumPlace.edit.to)}</span>
+          <button type="button" className="small-button" onClick={() => job.undo(sumPlace.key)}>
+            Ask again what the limits of {item.label} are for
           </button>
         </>
       )}
@@ -317,7 +326,7 @@ export function Absent({ job }: { job: RatingEdits }) {
   const { places, notBuilt, noRow } = job.review;
   // Two items can have one label, so the id gives the change to undo.
   const lines = [
-    ...notBuilt.map((one) => ({ ...one, undo: places.find(({ edit }) => edit.kind === "leave-out" && edit.item === one.item)?.key })),
+    ...notBuilt.map((one) => ({ ...one, undo: places.find(({ edit }) => (edit.kind === "leave-out" || (edit.kind === "sum-of" && edit.to === "total")) && edit.item === one.item)?.key })),
     ...noRow.map(({ label, reason }) => ({ label, reason, source: undefined, undo: undefined })),
   ];
   const { notSent = [] } = job.review.spec;

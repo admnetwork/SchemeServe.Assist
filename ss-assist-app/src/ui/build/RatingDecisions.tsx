@@ -16,13 +16,8 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
   const itemOf = (id: string) => review.shown.items.find((item) => item.id === id);
   const crossed = review.places.filter(({ state }) => state !== "applied");
   const reasons = review.rating.ok || review.faults.length > 0 ? [] : review.rating.reasons;
-  // A fault of a cover has no table of its own. The item that the person left out can be the only rate of the cover.
+  // A fault of a cover has no table of its own.
   const covers = review.faults.filter(({ item }) => itemOf(item) === undefined);
-  const leftOutOf = (cover: string) =>
-    review.places.flatMap(({ key, edit }) => {
-      const item = edit.kind === "leave-out" ? itemOf(edit.item) : undefined;
-      return item?.target.kind === "cover" && item.target.cover === cover ? [{ key, label: item.label }] : [];
-    });
   const nameOf = (item: string, label: string) => {
     const place = itemOf(item)?.label;
     return place === undefined || place === label ? label : `${place}, ${label}`;
@@ -40,11 +35,6 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
         {covers.map(({ item, message }) => (
           <li key={`${item} ${message}`} {...BLOCKS}>
             <span>{job.say(message)}</span>
-            {leftOutOf(item).map(({ key, label }) => (
-              <button key={key} type="button" className="small-button" onClick={() => job.undo(key)}>
-                Put {label} back
-              </button>
-            ))}
           </li>
         ))}
         {job.refused.map(({ item, cell, label }) => (
@@ -100,7 +90,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, texts }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
@@ -165,7 +155,22 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                   </button>
                 </>
               )}
-              {kind === "check" && !bands && (
+              {sums && (
+                <>
+                  <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "each")}>
+                    {does}
+                  </button>
+                  <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "total")}>
+                    {RATING_TEXT.sumOfTotal}
+                  </button>
+                </>
+              )}
+              {(bands || sums) && (
+                <button type="button" className="small-button" onClick={() => (sums ?? [item]).forEach((id) => job.leaveOut(id))}>
+                  {RATING_TEXT.referCover}
+                </button>
+              )}
+              {kind === "check" && !bands && !sums && (
                 <button type="button" className="small-button" onClick={() => job.agree(item, reason, label)}>
                   {agreeText({ does }, itemOf(item)?.basis)}
                 </button>

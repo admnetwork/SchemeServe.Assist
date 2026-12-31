@@ -3,7 +3,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
-import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
+import type { BandRates, Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
@@ -15,6 +15,7 @@ import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referHigherNumbers } from "./higher-numbers";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { sumOf } from "./slice-sums";
 import { toCome } from "./to-come";
 import { withRowCount } from "./row-count";
 import { isProse, sentencesFor } from "./sentences";
@@ -305,12 +306,24 @@ export function readItem(source: GivenItem, all: ItemContext, id: string): ReadI
   return { ...own, given: source };
 }
 
+// What the text says about the sum of the bands, when it is a question of each property.
+function sumPlace(given: GivenItem, sum: string, { set, units }: ItemContext): Pick<BandRates, "sum"> {
+  const own = given.cells.flatMap(({ unitId, value }) => { const unit = units.get(unitId); return unit === undefined || value === null || Number(value) === 0 ? [] : [unit]; });
+  const [first] = own;
+  if (first === undefined) return {};
+  const inSection = [...units.values()].filter(({ sectionId }) => own.some((unit) => unit.sectionId === sectionId));
+  const section = [...own.map(({ sectionTitle }) => sectionTitle), ...inSection.flatMap(({ text, header, before = "" }) => [text, ...header, before])];
+  const found = sumOf(sum, given.cover ?? "", own.map(({ text, header }) => [sentencesFor(text, given) ?? text, ...header]), { id: first.sectionId, texts: section }, set);
+  return found === undefined ? {} : { sum: found };
+}
+
 function readGiven(given: GivenItem, { each, eachAsk, counted }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
   const sum = coverOf(context, given.cover ?? "")?.sumInsured;
-  const banded = NEEDS_SUM.includes(given.basis) && sum != null ? readBands(plain.given, sum, textsOf(context.units)) : undefined;
+  const read = NEEDS_SUM.includes(given.basis) && sum != null ? readBands(plain.given, sum, textsOf(context.units)) : undefined;
+  const banded = read === undefined || sum == null ? undefined : { ...read, bands: { ...read.bands, ...sumPlace(given, sum, context) } };
   const reasons = asideReasons(plain.given, each !== undefined, context, questions);
   const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
