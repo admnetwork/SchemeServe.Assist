@@ -4,7 +4,7 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, isOnAllRows, nameOf, placeOf, quotedOf, sameRow, untestedOf, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, isJoined, isOnAllRows, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -63,7 +63,7 @@ export const RulesReviewItem = memo(
       <div role="group" aria-label={label} data-rule={row.id} className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`}>
         <div className="mapping-row__head mapping-row__head--beside">
           <span className="mapping-row__name" data-rule-name="" tabIndex={-1}>
-            {nameOf(row)}
+            {titleOf(row)}
           </span>
           <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{RULES_TEXT.states[shown]}</span>
         </div>
@@ -107,6 +107,7 @@ export const RulesReviewItem = memo(
                 <li key={source.id}>
                   {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
                   {placeOf(source, source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
+                  {isJoined(row, source) && source.chosen !== null && <Note>{RULES_TEXT.joinedAt[source.chosen]}</Note>}
                   {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
                 </li>
               );

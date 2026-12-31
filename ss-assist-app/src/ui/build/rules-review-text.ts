@@ -182,6 +182,8 @@ export const RULES_TEXT = {
   accepted: "You accepted this.",
   actions: { refer: "Refer it", decline: "Decline it" },
   numberActions: { refer: "Accept the number, and refer it", decline: "Accept the number, and decline it" },
+  // The action put the text at a rule of another text.
+  joinedAt: { refer: "You chose to refer for this text. Assist put it at this rule, because the answers are the same.", decline: "You chose to decline for this text. Assist put it at this rule, because the answers are the same." },
   chose: { refer: "You chose to refer. The text gives no action.", decline: "You chose to decline. The text gives no action." },
   wasRead: "You read this text. Assist makes nothing more from it.",
   lostPair: "You kept the other rule.",
@@ -231,6 +233,7 @@ export const RULES_TEXT = {
 
   done: {
     accept: (name: string) => `Accepted: ${name}.`,
+    joined: (names: readonly string[]) => `${names.length === 1 ? "It is now one rule with another text" : `${names.length} texts are now at rules of other texts`}: ${names.join("; ")}.`,
     action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
     setBack: (name: string) => `You took back your answer: ${name}.`,

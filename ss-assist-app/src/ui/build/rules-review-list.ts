@@ -36,6 +36,15 @@ const plainWords = (text: string) => text.replace(/\s+/g, " ").trim();
 const MAX_NAME = 120;
 const short = (text: string) => (text.length > MAX_NAME ? `${text.slice(0, MAX_NAME)}…` : text);
 
+// The quoted words of the first text, with no cut.
+const wordsOfFirst = ({ sources: [source] }: Row) => (source === undefined || source.quote === null ? null : plainWords(source.unit.text.slice(source.quote.start, source.quote.end)));
+
+// The name of an item on the page. A long text has no cut there, because the person must read it.
+export function titleOf(row: Row): string {
+  const [name, words] = [nameOf(row), wordsOfFirst(row)];
+  return words !== null && short(words) === name ? words : name;
+}
+
 // The rule in words, or else the first words of the text.
 export function nameOf({ kind, words, rule, endorsement, refused, sources }: Row): string {
   const record = endorsement ?? refused;
@@ -115,7 +124,7 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   if (quote === null && row.kind !== "fault") return null;
   // The quote has no cut, because the person compares it with the rule. A whole text can be a table.
   const words = quote === null ? short(plainWords(unit.text)) : plainWords(unit.text.slice(quote.start, quote.end));
-  return words === nameOf(row) ? null : words;
+  return words === titleOf(row) ? null : words;
 }
 
 // The untested texts of the sources that are not covered, each one time, with the words that say what the text is.
@@ -135,6 +144,9 @@ export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): str
 }
 
 export const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
+
+// True for a text with no action that the choice of the person put at a rule of another text.
+export const isJoined = ({ sources }: Row, { chosen }: Pick<Row["sources"][number], "chosen">): boolean => chosen !== null && sources.some((other) => other.decides && other.chosen === null);
 
 // The place of a text, its level, and the number that Assist took from it.
 export const placeOf = ({ unit, reference, proposed }: ReviewSource, level: number | null): string =>

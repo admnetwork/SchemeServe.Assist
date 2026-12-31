@@ -27,7 +27,7 @@ const KINDS: Record<GroupKind, Words> = {
     name: "rules that need a fact",
   },
   "no-action": {
-    title: (count) => `${plural(count, "text", "texts")} ${count === 1 ? "names a risk and does" : "name a risk and do"} not say what to do. What must Assist do with ${count === 1 ? "it" : "them"}?`,
+    title: (count) => `${plural(count, "text", "texts")} ${count === 1 ? "does" : "do"} not say what to do. Is ${count === 1 ? "it" : "each one"} a rule?`,
     note: "Until you choose, each one shows as a referral. Read each text first. It can also be a note, and not a rule. If you leave a text out, SchemeServe does nothing about it, and the underwriter must check it by hand.",
     name: "texts with no action",
   },
@@ -111,10 +111,12 @@ export const GROUP_TEXT = {
   },
   // The members that a choice of an action does not change.
   noCondition: (count: number) => `Assist cannot build ${rules(count)}, because ${count === 1 ? "it has" : "they have"} no condition. ${count === 1 ? "It stays open until you leave it" : "They stay open until you leave them"} out.`,
-  noDecline: (count: number) => `“Decline” does not change ${rules(count)}, because no question tests a part of ${count === 1 ? "its text" : "their texts"}. Assist would then decline too many cases. ${count === 1 ? "It stays open, and you can decide about it alone" : "They stay open, and you can decide about each one alone"}.`,
-  tooMany: (count: number) => `“Refer” also builds ${rules(count)} where no question tests a part of the text. Assist can then refer too many cases. Compare the text with the rule.`,
+  notAll: (count: number) => `“Refer” and “Decline” do not change ${rules(count)}, because no question tests a part of ${count === 1 ? "its text" : "their texts"}. The rule would then apply to too many cases. To build ${count === 1 ? "it" : "one"}, use “Decide each rule”.`,
+  // No member can get an action, so the group has no button for it.
+  noneTestsAll: "No question tests a part of each text. To build one of these rules, use “Decide each rule”.",
   // A decline that goes out needs more care than a referral.
   declines: (count: number) => `${count} of these rules ${count === 1 ? "declines" : "decline"} a case. With no such rule, SchemeServe can give a price for that case.`,
+  lostDeclines: (count: number) => `You left out ${plural(count, "decline", "declines")}. SchemeServe can now give a price for such a case.`,
   // For a rule with no condition, because it has no rule in words.
   textAction: { refer: "The text asks for a referral.", decline: "The text declines the case.", "endorsement-trigger": "The text adds an endorsement.", none: "The text gives no action." },
   noSuggestion: "Assist has no suggested question for these rules. You can add a question and the rules in SchemeServe after the import. Or add the question to the specification, and load it again. A new load removes this build and your decisions.",
@@ -136,6 +138,10 @@ export const GROUP_TEXT = {
 
   select: {
     title: (count: number) => `${rules(count)} ${count === 1 ? "needs" : "need"} a fact that no question asks for`,
+    forSome: (count: number) => `Can one suggested question give the fact for some of these ${rules(count)}?`,
+    // These rules have conditions, so the person can also build them as they are.
+    partTitle: (count: number) => `${rules(count)} ${count === 1 ? "tests only a part of its text" : "test only a part of their text"}, and no question asks for the other part`,
+    part: "Assist has no suggested question for the other part. Build the rule without it, or leave it out. After the import, you can add the question and the rule in SchemeServe.",
     // A person cannot add a question to a build by hand.
     noSuggestion: (count: number) => `Assist has no suggested question for ${count === 1 ? "it" : "them"}. Leave ${count === 1 ? "the rule" : "the rules"} out, and add the question and ${count === 1 ? "the rule" : "the rules"} in SchemeServe after the import. Or add the question to the specification, and load it again. A new load removes this build and your decisions.`,
     note: "One question can give the fact for more than one rule. Select these rules, and choose the question.",

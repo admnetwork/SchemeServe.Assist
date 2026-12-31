@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, nameOf, PAGE_ROWS, placeOf, quotedOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { isBroken, PAGE_ROWS, placeOf, quotedOf, titleOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -70,7 +70,7 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
   return (
     <li className="rule-pair" aria-label={isOneText ? RULES_TEXT.sameText(items.length) : RULES_TEXT.pairTitle(items.length)}>
       {isOneText && first !== undefined && source !== undefined && (
-        <p className="rule-question">{`“${quotedOf(first, source) ?? nameOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+        <p className="rule-question">{`“${quotedOf(first, source) ?? titleOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
       )}
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (

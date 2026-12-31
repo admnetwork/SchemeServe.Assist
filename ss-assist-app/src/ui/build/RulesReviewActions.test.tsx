@@ -78,7 +78,7 @@ it("says at which rule a text is after the choice of its action", async () => {
 
 it("shows a long text with no rule one time, and does not cut it", async () => {
   const long = `Decline a kennel that is ${"very ".repeat(30)}old`;
-  await open(listSpec(long, "Decline B"), { "- Decline a": [missing(decline, long)], "- Decline B": [missing(decline, "Decline B")] });
+  await open(listSpec(long, "Decline B"), { "- Decline a": [{ ...missing(decline, long), reason: "Old", untested: "The age" }], "- Decline B": [missing(decline, "Decline B")] });
   const [line] = lines(/^2 rules need a fact/);
   expect(line!.split("Decline a kennel that is")).toHaveLength(2);
   expect(line).toContain(long);

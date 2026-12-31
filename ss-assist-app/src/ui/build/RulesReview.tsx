@@ -11,7 +11,7 @@ import { plainText } from "../plain-text";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
-import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
@@ -54,6 +54,7 @@ function suggestedTexts(suggestions: readonly Suggestion[], sections: readonly S
   });
 }
 
+const NO_TEXTS: ReadonlySet<string> = new Set();
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
 export function RulesReview({ sections, set, pictures, suggested, insurers, isReady, calls, progress }: Props) {
@@ -71,6 +72,9 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const rows = useMemo(() => items.filter(({ reason }) => reason !== "waiting"), [items]);
   const entries = useMemo(() => entriesOf(rows, pairs), [rows, pairs]);
   const labels = useMemo(() => namesOf(rows), [rows]);
+  // For the actions, so that they stay the same function.
+  const latestRows = useRef(rows);
+  useLayoutEffect(() => void (latestRows.current = rows));
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const [remembered, setRemembered] = useState(NO_GROUPS_SEEN);
   const running = match.work !== undefined;
@@ -105,6 +109,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const root = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const [said, setSaid] = useState("");
+  // The texts that got an action from the last choice.
+  const [acted, setActed] = useState<ReadonlySet<string>>(NO_TEXTS);
   // The question that the person added last. When it does not fit the build, Assist makes no call, and the status says so.
   const [added, setAdded] = useState<SuggestedText>();
   // The texts of the last question, until Assist read them again. Their new results are new items, and the control with the focus goes.
@@ -134,6 +140,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     focus.current = { sourceIds: sourceIdsOf(row), groupId, isMove: false };
     setSaid(words);
     setAdded(undefined);
+    setActed(NO_TEXTS);
     action();
   }, []);
   const goTo = (row: Row | undefined, groupId?: string) => {
@@ -203,6 +210,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       },
       setAction: (ids, action) => {
         make("build", ids);
+        setActed(new Set(latestRows.current.filter(({ id: rowId }) => ids.includes(rowId)).flatMap(sourceIdsOf)));
         setAction(ids, action);
       },
       leaveOut: (ids) => {
@@ -277,7 +285,9 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   // With no suggestion, the group of these rules says so.
   const inFact = new Set(suggestions.length > 0 ? [] : groups.filter(({ kind }) => kind === "missing-fact").flatMap(({ members }) => members.map(({ id: itemId }) => itemId)));
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
-  const statusWords = [lost ?? said, ...stateWords].filter((text) => text !== "").join(" ");
+  // Where the texts of the last choice of an action are, when this is a rule of another text.
+  const joinedAt = rows.filter((row) => row.sources.some((source) => acted.has(source.id) && isJoined(row, source))).map(({ id: rowId }) => labels.get(rowId) ?? "");
+  const statusWords = [lost ?? said, joinedAt.length === 0 ? "" : RULES_TEXT.done.joined(joinedAt), ...stateWords].filter((text) => text !== "").join(" ");
 
   return (
     <section ref={root} className="export-card" aria-labelledby={id}>
@@ -382,6 +392,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
                 const own = actsOn(group, choice);
                 const action = () => {
                   if (choice !== "add-question") make(typeof choice !== "string" ? "level" : choice === "keep-all" ? "pair" : "build", own.map((member) => member.id));
+                  if (choice === "refer-all" || choice === "decline-all") setActed(new Set(own.flatMap((member) => sourceIdsOf(byId.get(member.id)))));
                   review.chooseGroup(group, choice);
                 };
                 if (question === undefined) run(undefined, words, action, group.id);
