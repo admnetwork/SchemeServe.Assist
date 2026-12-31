@@ -3,6 +3,11 @@ import { fakeCore, type Row } from "../../../test/fake-core";
 import { json } from "../../../test/fake-fetch";
 import { TARGET } from "../../../test/import-plan";
 import { withSchemeId } from "../../domain/build/rules/record";
+import { specItems, specSet } from "../../../test/rating-items";
+import { buildRating } from "../../domain/build/ratings/build-rating";
+import { builtRatingRecord } from "../../domain/build/ratings/bundle-rating";
+import { prepareSet } from "../../domain/build/ratings/prepare-set";
+import type { QuestionSet } from "../../domain/question-set/types";
 import type { ApiResult } from "../../client/api";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import { planBatches, DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
@@ -12,7 +17,7 @@ import { buildManifest } from "../../domain/bundle/manifest";
 import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
-import type { BundleScheme } from "../../domain/bundle/types";
+import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 
@@ -37,8 +42,9 @@ function builtSet() {
   return { ...set, riskGroups: [{ ...main, id: MAIN, defaultInsurer: INSURER }, { ...main, id: BUILDINGS, name: "Buildings", position: 1, defaultInsurer: INSURER }] };
 }
 
-async function builtBundle() {
-  const { records } = questionSetRecords(builtSet());
+type Source = { set: QuestionSet; groupIds: number[]; rating: { record: BundleRecord; entry: ManifestRating } };
+
+function handMade(): Source {
   const rating = ratingRecord(
     {
       ratingId: RATING,
@@ -59,20 +65,36 @@ async function builtBundle() {
   );
   if (!rating.ok) throw new Error("no rating record");
   // A built bundle names its scheme by its bundle id (bundle/origin.ts), as each built rule does.
-  const ratingUnit = withSchemeId(rating.record, "b-built-ratings");
+  return { set: builtSet(), groupIds: [MAIN, BUILDINGS], rating: { record: withSchemeId(rating.record, "b-built-ratings"), entry: rating.entry } };
+}
+
+// The set and the rating as the build makes them from the rating items (Tasks 16 and 17).
+function fromItems(): Source {
+  const spec = specItems();
+  const prepared = prepareSet(specSet(), spec);
+  if (!prepared.ok) throw new Error(prepared.reason);
+  const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
+  if (!built.ok) throw new Error(built.reasons.join(" "));
+  const rating = builtRatingRecord(built.built.body, prepared.prepared, { bundleId: "b-built-ratings", builtAt: "2026-12-30T10:00:00.000Z" });
+  if (!rating.ok) throw new Error("no rating record");
+  return { set: prepared.prepared.set, groupIds: prepared.prepared.set.riskGroups.flatMap(({ id }) => id ?? []), rating };
+}
+
+async function builtBundle({ set, groupIds, rating }: Source) {
+  const { records } = questionSetRecords(set);
   const scheme: BundleScheme = {
     primaryCategory: { sourceId: 4, name: "Synth Category" },
     insurers: [{ sourceId: INSURER, name: "Insurer of this build", prefix: "", policyRefPrefix: "", fullname: "", regulator: null, tradeDeclaration: null }],
     fields: [],
   };
-  const batches = planBatches({ bundleId: "b-built-ratings", limits: DEFAULT_BATCH_LIMITS, lookups: [], endorsements: [], questionSet: { records, riskGroups: [MAIN, BUILDINGS] }, rules: [], ratings: [ratingUnit] });
+  const batches = planBatches({ bundleId: "b-built-ratings", limits: DEFAULT_BATCH_LIMITS, lookups: [], endorsements: [], questionSet: { records, riskGroups: groupIds }, rules: [], ratings: [rating.record] });
   const result = await buildManifest({
     bundleId: "b-built-ratings",
     origin: { kind: "built", file: "spec.txt", fileKind: "specification", schemeName: "Synth Built", builtAt: "2026-12-30T10:00:00.000Z" },
     scheme,
     cut: { kinds: ["question-set", "ratings"], riskGroups: [], insurers: [] },
     batches,
-    references: questionSetReferences([...records, ratingUnit], scheme),
+    references: questionSetReferences([...records, rating.record], scheme),
     unmoved: [],
     ratings: [rating.entry],
   });
@@ -109,8 +131,8 @@ function coreWithRatings() {
   return { core, reads, posted };
 }
 
-async function runImport() {
-  const { manifest, records } = await builtBundle();
+async function runImport(source: Source = handMade()) {
+  const { manifest, records } = await builtBundle(source);
   const choices = new Map<string, MappingChoice>([[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]]);
   const review = reviewMappings(buildMappings(manifest, records, TARGET), choices, TARGET);
   const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true } });
@@ -163,5 +185,18 @@ describe("a built bundle with ratings, into a new scheme", () => {
     const saves = core.posts.filter(({ path }) => path.startsWith("/questionsets/"));
     const last = saves.filter(({ body }) => Array.isArray(body.riskGroups)).at(-1)?.body.riskGroups as Row[];
     expect(last.map(({ name, defaultInsurer }) => [name, defaultInsurer])).toEqual([["Main", TARGET_INSURER], ["Buildings", TARGET_INSURER]]);
+  });
+
+  it("posts the rating that the build makes from the rating items, with the ids of the target only", async () => {
+    const { plan, result, core, posted } = await runImport(fromItems());
+    expect(plan.ready).toBe(true);
+    expect(result.steps.filter(({ state }) => state !== "done")).toEqual([]);
+    expect(posted).toHaveLength(1);
+    const idOf = (name: string) => core.riskGroupRecords.find((record) => record.name === name)?.riskGroupId as number;
+    const text = JSON.stringify(posted[0]);
+    for (const name of ["Main", "Buildings", "Contents"]) expect(text).toContain(`"CommissionFromInsurer_${idOf(name)}"`);
+    for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(MADE_UP);
+    // No name of the rating is missing from the saved set: the plan has no warning about a name.
+    expect(plan.ratings?.[0].mapping).not.toHaveProperty("warnings");
   });
 });
