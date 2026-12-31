@@ -11,7 +11,8 @@ import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, MATCH_FAULT, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
 import { removedIdentifiers } from "../../bundle/removed-endorsements";
-import { rulesHandOver } from "./hand-over-rules";
+import { withParts } from "../built-parts";
+import { rulesParts } from "./hand-over-rules";
 import { ruleItems } from "./record";
 import type { CheckedResult } from "./result";
 import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
@@ -708,7 +709,9 @@ it("gives the accepted items to ruleItems in the order of the specification", ()
 function expectInBundle(now: ReturnType<Opened["now"]>) {
   const set = reviewSet();
   const warnings = withWarnings(set, now.accepted.warnings);
-  const { parts, reasons } = rulesHandOver(now, warnings);
+  const { set: full, added: { parts, reasons, notes } } = withParts({ set, lookups: [] }, rulesParts(now));
+  expect(full).toEqual(warnings.set);
+  expect(notes.some((text) => text.includes("not in the bundle"))).toBe(now.counts.notBuilt > 0);
   const built = now.items.filter(({ state }) => state === "built");
   const ofRule = (item: ReviewItem) => item.kind === "rule";
   const ACTION = { refer: "Refer", decline: "Decline", "endorsement-trigger": "Add" } as Record<string, string>;

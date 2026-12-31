@@ -2,11 +2,11 @@ import { test as given } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
 import { builtBundle as builtBundleOf, builtContent } from "../../domain/build/built-bundle";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
-import { buildWithRules, rulesHandOver } from "../../domain/build/rules/hand-over-rules";
+import { withParts } from "../../domain/build/built-parts";
+import { rulesParts } from "../../domain/build/rules/hand-over-rules";
 import { matchedUnits } from "../../domain/build/rules/match";
 import { buildReview } from "../../domain/build/rules/review";
 import { NO_CHOICES } from "../../domain/build/rules/review-choice";
-import { withWarnings } from "../../domain/build/rules/warning-questions";
 import { specSections } from "../../domain/build/spec-sections";
 import { describe, expect, it } from "vitest";
 import { fakeCore, guid, type Row } from "../../../test/fake-core";
@@ -2126,7 +2126,7 @@ describe("importRuns: a built bundle", () => {
     const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
     const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")], "- T": [adds("T rule", "K-01", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] }, set), set);
     const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
-    const build = buildWithRules({ set, lookups: [] }, rulesHandOver(review, withWarnings(set, review.accepted.warnings)));
+    const build = withParts({ set, lookups: [] }, rulesParts(review));
     const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
     const records = bundleRecords(bundle.files, bundle.manifest);
     // The person gives the category in the mapping review. The fixture maps category 4.
