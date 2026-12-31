@@ -41,6 +41,8 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 - Decline a kennel for pets that are ill, unless the underwriter agreed
 - Decline a breeder with no licence, unless it is applied for
 - Decline a site near a river that flooded
+- Decline a kennel with a pond, and see the leaflet about ponds
+- Decline a hot or damp kennel
 - Decline a kennel that is for sale
 - Decline a kennel when the underwriter does not like the manager
 - Decline a kennel when the underwriter does not like the site
@@ -82,6 +84,9 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["- Decline a kennel for pets", yes("Decline a kennel for pets that are ill, unless the underwriter agreed", "IllYN", "Pets that are ill", { ...DECLINE, ...lacks("If the underwriter agreed", "exception") })],
   ["- Decline a breeder", no("Decline a breeder with no licence, unless it is applied for", "LicenceYN", "No licence", { ...DECLINE, ...lacks("If the breeder applied for the licence", "exception") })],
   ["- Decline a site near", never("Decline a site near a river that flooded", "The distance to the river, and if it flooded", "missing-fact")],
+  ["- Decline a kennel with a pond", yes("Decline a kennel with a pond, and see the leaflet about ponds", "PondYN", "A pond", { ...DECLINE, ...lacks("The text names a leaflet about ponds", "remark") })],
+  ["- Decline a hot", yes("Decline a hot or damp kennel", "HotYN", "Hot kennel", DECLINE)],
+  ["- Decline a hot", yes("Decline a hot or damp kennel", "DampYN", "Damp kennel", DECLINE)],
   ["- Decline a kennel that is", never("Decline a kennel that is for sale", "If the kennel is for sale", "missing-fact")],
   ["- Decline a kennel when the underwriter does not like the manager", never("Decline a kennel when the underwriter does not like the manager", "The opinion of the underwriter about the manager", "underwriter-decision")],
   ["- Decline a kennel when the underwriter does not like the site", never("Decline a kennel when the underwriter does not like the site", "The opinion of the underwriter about the site", "underwriter-decision")],
@@ -111,6 +116,9 @@ const BUILT = {
     question("Workers", "How many workers are there?", "Number"),
     question("IllYN", "Are there pets that are ill?", "YesNo"),
     question("LicenceYN", "Does the breeder have a licence?", "YesNo"),
+    question("PondYN", "Is there a pond?", "YesNo"),
+    question("HotYN", "Is the kennel hot?", "YesNo"),
+    question("DampYN", "Is the kennel damp?", "YesNo"),
     question("HeatedYN", "Is the kennel heated?", "YesNo"),
     question("RunYN", "Is there an outdoor run?", "YesNo"),
     question("GuardYN", "Is there a night guard?", "YesNo"),
@@ -156,6 +164,8 @@ async function readRules() {
   await screen.findByRole("list", { name: "Rules to decide" });
   // One group with its answer.
   fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules about a step/ }));
+  // The two rules of one text are ready to build, so their list is closed.
+  fireEvent.click(proposal().getByRole("button", { name: "Open the list: Declines" }));
   // One item with its details open, for the row of a table.
   fireEvent.click(proposal().getAllByRole("button", { name: /^Open details/ })[0]!);
 }
