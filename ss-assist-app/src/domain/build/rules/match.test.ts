@@ -374,4 +374,11 @@ describe("a quote with no quoted words", () => {
     expect(left('| Region is "Far away" | 4 |', "| Region is | 4 |")).toEqual([[null, []]]);
     expect(left('| Region is "Far away", first or second | 4 |', "| Region is first or second | 4 |")).toEqual([[null, []]]);
   });
+
+  it.each([["remark", []], ["acceptance", ["acceptance"]]] as const)("does not keep the left out words as a remark: %s", (kind, kinds) => {
+    const row = '| Region is "Far away" and not listed | 4 |';
+    const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n${row}\n`);
+    const { results } = unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given("| Region is | 4 |", { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4, untested: "Only a note.", untestedKinds: [kind] })] })), "| Region");
+    expect(results.map(({ result }) => [result.untested, result.untestedKinds])).toEqual([[`Only a note. ${leftOutText(["and not listed"])}`, kinds]]);
+  });
 });

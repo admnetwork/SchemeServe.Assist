@@ -45,11 +45,12 @@ export const ENDORSEMENT_ROW_TEXT = {
   unsafe: (items: readonly string[]) => `The identifier or the title holds HTML that Assist does not save: ${items.join(", ")}.`,
   moreText: "The next row has more text and no title of its own. The text can be a part of this wording.",
   moreParagraph: "The next paragraph has no identifier. It can be a part of this wording.",
-  moreTable: "A table comes after this text, with no identifier. It can be a part of this wording.",
+  moreTable: "A table comes after this text, and it gives no title and no wording for an endorsement. It can be a part of this wording.",
   otherLine: (identifier: string) => `A line of this text starts with "${identifier}", and no table gives this identifier and title. Another endorsement can start there.`,
   textBefore: "Another text is above the identifier. It is not in this wording.",
   longerTitle: "The title in this text can be longer than the one in the table. Check where the wording starts.",
   twoWordings: (section: string) => `The specification has another wording for this endorsement, in "${section}". The two are not the same. Assist uses this one.`,
+  replaced: (column: string, table: string, section: string) => `The column "${column}" in "${table}" only says where the wording is. Assist uses the text in "${section}".`,
   otherText: (used: string, others: readonly string[]) => `Assist uses the text of the column "${used}". The row also has text in: ${others.join(", ")}.`,
 } as const;
 
@@ -121,7 +122,7 @@ const cleaned = (cell: string) =>
 
 // table is the place of the header of the table. isPartial is true for a table that can be about the endorsements of another table.
 // hasWording is true for a row with text in a column of wording, and not only in a column such as "Description".
-type Draft = { row: EndorsementRow; table: number; isPartial: boolean; hasWording: boolean; body: string; reasons: string[]; type: EndorsementType; needsWording: boolean; warnings: string[] };
+type Draft = { row: EndorsementRow; table: number; isPartial: boolean; hasWording: boolean; textHeading: string; body: string; reasons: string[]; type: EndorsementType; needsWording: boolean; warnings: string[] };
 
 function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, table: number): Draft {
   const { identifiers, title, texts, complete } = columns;
@@ -163,7 +164,7 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
   ].filter((warning) => warning !== undefined);
   const isPartial = title === -1 || texts.length === 0 || /\b(triggers?|rules?)\b/i.test(unit.sectionTitle);
   const hasWording = from !== -1 && WORDING.test(plainHeading(header[from]!));
-  return { row, table, isPartial, hasWording, body, reasons, type: type ?? DEFAULT_TYPE, needsWording: !complete.includes(from) || UNFINISHED.test(text), warnings };
+  return { row, table, isPartial, hasWording, textHeading: headingText(header[from] ?? ""), body, reasons, type: type ?? DEFAULT_TYPE, needsWording: !complete.includes(from) || UNFINISHED.test(text), warnings };
 }
 
 // The titles that the tables give for each identifier, also a table with only the triggers.
@@ -187,8 +188,8 @@ const startOf = (identifier: string, title: string) => new RegExp(`^\\s*(?:[-*+â
 const NAMES_WORDING = /\b(wordings?|texts?)\b/i;
 const NOT_COMPLETE = /\b(draft|sample|short|summary|summaries|suggested|proposed)\b/i;
 
-// A cell that only says where the wording is.
-const POINTS = /^\s*(see|as per|refer to|as in|shown in|attached)\b[^.]*\b(\d[\d.]*|sections?|parts?|pages?|below|above|wordings?|schedule|appendix|annex|attached)\b[^.]*\.?\s*$/i;
+// A cell that only says where the wording is, such as "See section 5.2." A cell with any other words is a wording.
+const POINTS = /^\s*(?:please\s+)?(?:see|refer to|shown in|as(?: per| in| shown in)?)\s+(?:the\s+)?(?:(?:sections?|parts?|pages?|schedules?|appendix|annex|wordings?)(?:\s+(?:\d[\d.]*|[a-z]))?|\d+(?:\.\d+)*)(?:\s+(?:below|above|attached))?\s*\.?\s*$/i;
 // "K12" and "K-1" have another form than "K1". A short number alone can be the number of an item in a list.
 const shapeOf = (identifier: string) => identifier.toLowerCase().replace(/\p{L}/gu, "a").replace(/\d/g, "9");
 const LINE_IDENTIFIER = /^\s*(?:[-*+â€¢]\s+)?[*_]*([\p{L}\d][\p{L}\d.-]*?)[*_]*(?:[.:)]?\s|$)/u;
@@ -254,6 +255,7 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
     wording.needsWording = true;
   };
   const { moreParagraph, moreTable } = ENDORSEMENT_ROW_TEXT;
+  const givesEndorsement = (header: readonly string[]) => header.map(plainHeading).some((name) => TITLE.test(name) || SUBJECT.test(name) || WORDING.test(name));
   // A header that comes again can have other columns. The rows under it then use it.
   let again: { table: number; header: readonly string[] } | null = null;
   for (const unit of units) {
@@ -262,8 +264,8 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
     const columns = header.length === 0 ? null : columnsOf(header, known.has(unit.sectionId));
     if (columns !== null && !isHeaderAgain(unit.cells, columns)) {
       const draft = draftOf(unit, header, columns, table);
-      if (draft.row.identifier === "") goesOn(unit, moreTable);
-      else wording = null;
+      if (draft.row.identifier !== "" && givesEndorsement(header)) wording = null;
+      else goesOn(unit, moreTable);
       drafts.push(draft);
       continue;
     }
@@ -279,8 +281,8 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
       continue;
     }
     if (isText) goesOn(unit, moreParagraph);
-    // A row with a known identifier is about another endorsement.
-    else if (unit.source === "row" && unit.cells.some((cell) => names.has(cleaned(cell).toLowerCase()))) wording = null;
+    // A row with a known identifier starts another endorsement only when its table gives titles or wordings. A table of limits can also have it.
+    else if (unit.source === "row" && givesEndorsement(header) && unit.cells.some((cell) => names.has(cleaned(cell).toLowerCase()))) wording = null;
     else if (unit.source === "row") goesOn(unit, moreTable);
     if (columns !== null) again = { table, header: unit.cells };
     if (known.has(unit.sectionId) || [unit.sectionTitle, ...unit.header, ...header].some((words) => NAMES_ENDORSEMENT.test(words.toLowerCase()))) unread.push(unit);
@@ -292,9 +294,11 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
   const notUsed = new Set<Draft>();
   const isFull = ({ hasWording, row }: Draft) => hasWording && !POINTS.test(row.text);
   for (const inTable of drafts.filter((draft) => !paragraphs.has(draft) && draft.row.identifier !== "")) {
-    const same = [...paragraphs].filter((one) => keyOf(one) === keyOf(inTable) && ["", one.row.title.toLowerCase()].includes(inTable.row.title.toLowerCase()));
+    const ofIdentifier = [...paragraphs].filter((one) => keyOf(one) === keyOf(inTable));
+    const same = ofIdentifier.filter((one) => ["", one.row.title.toLowerCase()].includes(inTable.row.title.toLowerCase()));
     if (isFull(inTable) && inTable.reasons.length === 0) {
-      for (const one of same) {
+      // The paragraph can have the title of another table, and an identifier is for one endorsement.
+      for (const one of ofIdentifier) {
         notUsed.add(one);
         if (one.row.text.replace(/\s+/g, " ").trim() === inTable.row.text.replace(/\s+/g, " ").trim()) continue;
         inTable.warnings.push(ENDORSEMENT_ROW_TEXT.twoWordings(one.row.unit.sectionTitle));
@@ -302,7 +306,10 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
       }
     } else if (!isFull(inTable) && same.some(({ reasons }) => reasons.length === 0)) {
       notUsed.add(inTable);
-      if (inTable.type !== DEFAULT_TYPE) for (const one of same) one.type = inTable.type;
+      for (const one of same) {
+        if (inTable.type !== DEFAULT_TYPE) one.type = inTable.type;
+        if (inTable.hasWording) one.warnings.push(ENDORSEMENT_ROW_TEXT.replaced(inTable.textHeading, inTable.row.unit.sectionTitle, one.row.unit.sectionTitle));
+      }
     }
   }
   const complete = drafts.filter(({ isPartial }) => !isPartial);

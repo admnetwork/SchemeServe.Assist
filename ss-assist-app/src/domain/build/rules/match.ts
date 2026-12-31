@@ -104,8 +104,9 @@ function withAllRows(result: CheckedResult, words: string): CheckedResult {
   return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
 }
 
-// The words of a row that the quote does not have ask the person, as a part of the text that no condition tests.
-const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult => (text === null ? result : { ...result, untested: result.untested === null ? text : `${result.untested} ${text}` });
+// The words of a row that the quote does not have ask the person, as a part of the text that no condition tests. They are no remark, because
+// a remark makes no question.
+const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult => (text === null ? result : { ...result, untestedKinds: result.untestedKinds.filter((kind) => kind !== "remark"), untested: result.untested === null ? text : `${result.untested} ${text}` });
 
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];

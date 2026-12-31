@@ -133,7 +133,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       for (const { sources, can } of action.ids.flatMap((id) => byId(id) ?? [])) {
         if (!can.amount) continue;
         for (const source of sources) {
-          const own = source.amounts.filter(({ among }) => amountKey(among) === action.among && among.some(({ name }) => name === action.question));
+          const own = source.amounts.filter((amount) => amountKey(amount) === action.among && amount.among.some(({ name }) => name === action.question));
           if (own.length > 0) edit([source], (old) => ({ ...old, amounts: { ...old.amounts, ...Object.fromEntries(own.map(({ id }) => [id, action.question])) } }));
         }
       }

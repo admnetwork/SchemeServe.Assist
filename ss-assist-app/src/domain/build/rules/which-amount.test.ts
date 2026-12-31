@@ -11,6 +11,7 @@ import { matchedUnits } from "./match";
 import type { GivenResult } from "./match-reply";
 import { buildReview } from "./review";
 import { decide, NO_CHOICES } from "./review-choice";
+import { amountsOf } from "./which-amount";
 
 // A limit whose words fit two questions of the set (slice 18). Synthetic values only.
 
@@ -35,6 +36,9 @@ function open(results: readonly GivenResult[], first = setWith(LAST, NEXT), text
   return {
     review,
     groups,
+    // The open limits that no group has. Each one asks at its own rule.
+    alone: () => (groups().some(({ isOpen }) => isOpen) ? null : review().items.flatMap((item) => amountsOf(item).filter(({ isOpen }) => isOpen).map(({ among }) => among.map(({ name }) => name)))),
+    pick: (item: number, question: string, index = 0) => void (choices = decide(choices, review(), { do: "amount", ids: [review().items[item]!.id], among: amountsOf(review().items[item]!)[index]!.key, question })),
     swap: (next: QuestionSet) => void (set = next),
     limits: () => review().items.map(({ rule }) => rule!.result.rules.map((tests) => tests.filter(({ testValue }) => testValue !== "").map(({ question, testValue }) => `${question} ${testValue}`))),
     toMake: () => decisions().toMake,
@@ -81,15 +85,18 @@ describe("a limit that fits two questions", () => {
     ["Refer wages over £500", LAST, "Estimated wages of the drivers for the coming year"],
     ["Refer wages over £500", LAST, "Estimated cost of fuel for the coming year"],
   ])("is no question when the words fit one question better: %s", (quote, ...texts) => {
-    expect(open([over(quote)], setWith(...texts)).groups()).toEqual([]);
+    expect(open([over(quote)], setWith(...texts)).toMake()).toBe(0);
   });
 
-  it("asks when the words say the other question", () => {
-    expect(open([over("Refer estimated wages over £500")]).groups()).toHaveLength(1);
+  it("asks at the rule alone when the words say the other question, with the present question first", () => {
+    const now = open([over("Refer estimated wages over £500"), over("Refer last year's wages over £900", "900", "Amount2")]);
+    expect([now.alone(), now.toMake()]).toEqual([[["Amount1", "Amount2"], ["Amount2", "Amount1"]], 2]);
+    now.pick(0, "Amount2");
+    expect([now.questions(), now.alone()]).toEqual([["Amount2", "Amount2"], [["Amount2", "Amount1"]]]);
   });
 
   it("reads the section when the rule does not name the amount", () => {
-    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n${lead}\n\n- Refer over £500\n`).groups().length;
+    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n${lead}\n\n- Refer over £500\n`).toMake();
     expect(withLead("The price goes by the estimated wages.", "Amount2")).toBe(0);
     expect(withLead("The price goes by the estimated wages.", "Amount1")).toBe(1);
     expect(withLead("The price goes by the wages.", "Amount2")).toBe(1);
@@ -142,27 +149,23 @@ describe("a rule that names two amounts", () => {
     ["or", over2("Refer if last year's wages or the estimated wages are over £500", [test("Amount1", "more-than", "500")], [test("Amount2", "more-than", "500")]), [["Amount1 500"], ["Amount2 500"]]],
   ])("is no question, with %s", (_name, rule, limits) => {
     const now = open([rule]);
-    expect(now.groups()).toEqual([]);
+    expect(now.toMake()).toBe(0);
     expect(now.limits()).toEqual([limits]);
   });
 
   it("is no question when the model gives one result for each amount", () => {
     const quote = "Refer if last year's wages or the estimated wages are over £500";
-    expect(open([over(quote, "500", "Amount1", { reason: "High wages last year" }), over(quote, "500", "Amount2", { reason: "High wages next year" })]).groups()).toEqual([]);
+    expect(open([over(quote, "500", "Amount1", { reason: "High wages last year" }), over(quote, "500", "Amount2", { reason: "High wages next year" })]).toMake()).toBe(0);
   });
 
   it("changes only the limit that is in doubt, with its test for an empty answer", () => {
-    const { groups, choose, limits, review } = open([over2("Refer if wages last year are over £900 or wages are under £500", [test("Amount1", "more-than", "900")], [test("Amount1", "less-than", "500")])]);
-    expect(groups()).toMatchObject([{ questions: [{ name: "Amount1" }, { name: "Amount2" }] }]);
-    choose({ question: "Amount2" });
+    const { alone, pick, limits, review } = open([over2("Refer if wages last year are over £900 or wages are under £500", [test("Amount1", "more-than", "900")], [test("Amount1", "less-than", "500")])]);
+    expect(alone()).toEqual([["Amount1", "Amount2"]]);
+    pick(0, "Amount2");
     expect(limits()).toEqual([[["Amount1 900"], ["Amount2 500"]]]);
     expect(review().items[0]!.rule!.result.rules[1]!.every(({ question }) => question === "Amount2")).toBe(true);
   });
 
-  it("always has the question of the model as a choice", () => {
-    const { groups } = open([over("Refer estimated wages over £500")]);
-    expect(groups()[0]!.questions!.map(({ name }) => name)).toContain("Amount1");
-  });
 });
 
 describe("the words about the time", () => {
@@ -170,8 +173,8 @@ describe("the words about the time", () => {
     ["Refer wages over £500 with a claim in the last 5 years", "Amount1"],
     ["Refer wages over £500 when the next inspection is late", "Amount2"],
     ["Refer a claim last year, or wages over £500", "Amount1"],
-  ])("do not count when they are about another fact: %s", (quote, name) => {
-    expect(open([over(quote, "500", name)]).groups()).toHaveLength(1);
+  ])("ask at the rule alone when they are about another fact: %s", (quote, name) => {
+    expect(open([over(quote, "500", name)]).alone()).toEqual([[name, name === "Amount1" ? "Amount2" : "Amount1"]]);
   });
 
   it.each([
@@ -180,7 +183,7 @@ describe("the words about the time", () => {
     ["Refer over £500 of estimated annual wages", "Amount2"],
     ["Refer the expected payroll over £500", "Amount2"],
   ])("count beside the amount: %s", (quote, name) => {
-    expect(open([over(quote, "500", name)]).groups()).toEqual([]);
+    expect(open([over(quote, "500", name)]).toMake()).toBe(0);
   });
 
   it.each([
@@ -189,5 +192,81 @@ describe("the words about the time", () => {
     ["Wages in the previous year", "Next year’s wages"],
   ])("do not make two amounts of one: %s", (...texts) => {
     expect(open([over("Refer wages over £500")], setWith(...texts)).groups()).toHaveLength(1);
+  });
+});
+
+describe("a period in the clause of the amount", () => {
+  const TURNOVER = ["Turnover for the last completed year", "Estimated turnover for the coming year"];
+  const GROSS = ["Gross turnover for the last year", "Estimated gross turnover for the coming year"];
+
+  it.each([
+    ["Refer turnover over £500 last year", "Amount1", TURNOVER],
+    ["Refer if turnover exceeded £500 in the last year", "Amount1", TURNOVER],
+    ["Refer turnover of more than £500 in the previous financial year", "Amount1", TURNOVER],
+    ["Refer turnover over £500 for the coming year", "Amount2", TURNOVER],
+    ["Refer if turnover (last year) is over £500", "Amount1", TURNOVER],
+    ["Refer turnover of the business last year over £500", "Amount1", TURNOVER],
+    ["Refer if last year the turnover was over £500", "Amount1", TURNOVER],
+    ["Refer turnover expected to exceed £500", "Amount2", TURNOVER],
+    ["Refer last year's gross turnover over £500", "Amount1", GROSS],
+    ["Refer estimated gross turnover over £500", "Amount2", GROSS],
+  ] as const)("is clear: %s", (quote, name, texts) => {
+    const set = setWith(...texts);
+    expect(open([over(quote, "500", name)], set).toMake()).toBe(0);
+    const other = name === "Amount1" ? "Amount2" : "Amount1";
+    expect(open([over(quote, "500", other)], set).alone()).toEqual([[other, name]]);
+  });
+
+  it.each([
+    "Refer turnover over £500 with a claim in the last 5 years",
+    "Refer turnover over £500, no claim last year",
+    "Refer turnover of £500 or more last year",
+    "Refer turnover over £500 for firms started last year",
+    "Refer turnover over £500 in the last survey",
+    "Refer turnover over £500 in last year's accounts",
+    "Refer if the last survey shows turnover over £500",
+    "Refer turnover over £500 in the preceding year",
+    "Refer if the last survey was bad and turnover is over £500",
+    "Refer if turnover last year is high and turnover is over £500",
+    "Refer turnover last year, estimated turnover, over £500",
+  ])("is not certain, so the rule asks alone: %s", (quote) => {
+    expect(open([over(quote)], setWith(...TURNOVER)).alone()).toEqual([["Amount1", "Amount2"]]);
+  });
+
+  it("keeps a rule with a period out of the group", () => {
+    const now = open([over("Refer turnover over £500"), over("Decline turnover over £900 last year", "900", "Amount1", { kind: "decline", authorityLevel: null }), over("Refer turnover over £700 with a claim last year", "700")], setWith(...TURNOVER));
+    expect(now.groups()).toMatchObject([{ members: [{ id: now.review().items[0]!.id }] }]);
+    expect(now.review().items.map(({ open: why }) => why.includes("amount"))).toEqual([true, false, true]);
+    now.choose({ question: "Amount2" });
+    expect(now.questions()).toEqual(["Amount2", "Amount1", "Amount1"]);
+    expect(now.alone()).toEqual([["Amount1", "Amount2"]]);
+  });
+
+  it("looks at each limit alone, also when the rule has the two questions", () => {
+    const now = open([over2("Refer estimated turnover over £900 or turnover under £500", [test("Amount2", "more-than", "900")], [test("Amount1", "less-than", "500")])], setWith(...TURNOVER));
+    expect([now.alone(), now.toMake()]).toEqual([[["Amount1", "Amount2"]], 1]);
+    now.pick(0, "Amount2");
+    expect([now.limits(), now.toMake()]).toEqual([[[["Amount2 900"], ["Amount2 500"]]], 0]);
+  });
+
+  it("asks when the model used the two questions and the text gives no period", () => {
+    const now = open([over2("Refer turnover over £500", [test("Amount1", "more-than", "500")], [test("Amount2", "more-than", "500")])], setWith(...TURNOVER));
+    // The rule also has the question about a sum, so it is not in a group.
+    expect([now.review().items[0]!.open, now.alone(), now.toMake()]).toEqual([["untested", "amount"], [["Amount1", "Amount2"]], 1]);
+    now.pick(0, "Amount2");
+    expect([now.limits(), now.toMake()]).toEqual([[[["Amount2 500"]]], 0]);
+  });
+
+  it("reads a question that has a word which starts a clause", () => {
+    const now = open([over("Refer turnover without tax over £500 last year")], setWith("Turnover without tax for the last year", "Estimated turnover without tax for the coming year"));
+    expect(now.toMake()).toBe(0);
+  });
+
+  it("opens an own question again when its question leaves the build", () => {
+    const now = open([over("Refer turnover over £500 with a claim last year")], setWith(...TURNOVER));
+    now.pick(0, "Amount2");
+    expect(now.toMake()).toBe(0);
+    now.swap(setWith(TURNOVER[0]!));
+    expect([now.toMake(), now.alone()]).toEqual([1, [["Amount1"]]]);
   });
 });

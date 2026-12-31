@@ -369,8 +369,8 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
           </label>
         )}
         {can.amount &&
-          amountsOf(row).map(({ key, among, chosen }, index, all) => {
-            const name = `${RULES_TEXT.amountLabel}${all.length > 1 ? ` ${index + 1}` : ""}`;
+          amountsOf(row).map(({ key, among, chosen, isAlone, value }, index, all) => {
+            const name = `${RULES_TEXT.amountLabel}${all.length < 2 ? "" : isAlone ? ` ${value}` : ` ${index + 1}`}`;
             return (
               <label key={key}>
                 {`${name} `}

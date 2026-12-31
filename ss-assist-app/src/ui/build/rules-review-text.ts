@@ -147,7 +147,7 @@ export const RULES_TEXT = {
     level: "Which authority level? The specification gives none.",
     levels: "Which authority level?",
     "measured-at": `On which date does the age or the period count? The text does not say it. ${START_ON_ADJUSTMENT}`,
-    amount: "Which question gives the amount? The text does not say it, or the question that you chose is not in the build now.",
+    amount: "Which question gives the amount? The text does not say it clearly, or it does not agree with the question in the rule, or the question that you chose is not in the build now.",
     record: "Do you leave out this rule? Its endorsement is not ready to build. You can also undo your answer for the endorsement.",
     place: "Do you leave out this warning? Its question has no place in the build. You can also change the questions of the build.",
     together: "Do you leave out this warning, or the other one? The build cannot have the questions of both.",
