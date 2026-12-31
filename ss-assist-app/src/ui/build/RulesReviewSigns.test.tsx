@@ -188,7 +188,7 @@ it("asks if a decline is about one row or about all rows, and says it one time",
   // Each part of the text has a condition, so the first answer builds the rule, and it says what it does.
   expect(row(rule).queryByText(RULES_TEXT.why.untested)).toBeNull();
   expect(row(rule).getAllByRole("button")[0]!.textContent).toBe("Build it for each row");
-  expect(row(rule).getByText(/applies the rule when one or more rows match/)).toBeTruthy();
+  expect(row(rule).getByText(/applies the rule when one or more rows match.+ With no rows, or with an empty answer, this rule does nothing\.$/)).toBeTruthy();
   pressIn(rule, "Build it for each row");
   expect(status()).toContain("No decision is open");
 });
@@ -268,6 +268,24 @@ it("shows a wide and a narrow rule for one endorsement as a pair with the two qu
   expect(pair.getByText(new RegExp(`“${wide}”`))).toBeTruthy();
   expect(pair.getByText(new RegExp(`“${narrow}”`))).toBeTruthy();
   expect(pair.getAllByRole("button")).toHaveLength(2);
+});
+
+it("says at a pair that opens again which rule the person already left out", async () => {
+  const [wide, dogsToo, vetToo] = ["No fence needs E1", "No fence and over 30 dogs adds E1", "No fence and no vet adds E1"];
+  const fence = test("FenceYN", "is", "No");
+  await open(listSpec(wide, dogsToo, vetToo), {
+    [`- ${wide}`]: [adds(wide, "E1", { anyOf: [[fence]] })],
+    [`- ${dogsToo}`]: [adds(dogsToo, "E1", { anyOf: [[fence, test("Dogs", "more-than", "30")]] })],
+    [`- ${vetToo}`]: [adds(vetToo, "E1", { anyOf: [[fence, test("VetYN", "is", "No")]] })],
+  });
+  const keep = (own: string, other: string) => {
+    const pair = within(screen.getAllByRole("group", { name: RULES_TEXT.pair.wider }).find(({ textContent }) => textContent!.includes(`“${other}”`))!);
+    fireEvent.click(pair.getAllByRole("button").find((one) => document.getElementById(one.getAttribute("aria-describedby")!)!.textContent!.startsWith(`“${own}”`))!);
+  };
+  keep(wide, vetToo);
+  expect(screen.queryByText(/^You already left out/)).toBeNull();
+  keep(dogsToo, dogsToo);
+  expect(screen.getByText(/^You already left out “Adds endorsement E1.*” for “Adds endorsement E1.*30.*”\.$/)).toBeTruthy();
 });
 
 it("shows the narrower referral with a level at a wide referral with no level", async () => {

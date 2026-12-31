@@ -25,9 +25,9 @@ import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview
 // (SpecRules.tsx).
 
 // running: a call is in progress. decisions: the items that the person decided. It is absent before the first result.
-// drafts: the wordings that the person typed and did not use. It is absent when there is none.
+// drafts: the wordings that the person typed and did not use. questions: the questions that the person typed and did not add. Each is absent when there is none.
 // bundleId: the bundle with these decisions that went to the import panel last.
-export type RulesActivity = { running: boolean; decisions?: number; drafts?: number; bundleId?: string };
+export type RulesActivity = { running: boolean; decisions?: number; drafts?: number; questions?: number; bundleId?: string };
 export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
 
 type Props = {
@@ -64,7 +64,7 @@ const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => sourc
 
 export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
-  const { items, pairs, units, match, decisions, drafts } = review;
+  const { items, pairs, units, match, decisions, drafts, typedQuestions, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
@@ -179,7 +179,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     if (activeElement === document.body || (isParked.current && activeElement === status.current)) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
   }, [running, items, match.stopped]);
   const { onActivity } = calls;
-  useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}), ...(drafts > 0 ? { drafts } : {}) }), [onActivity, running, hasResult, decided, drafts]);
+  useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}), ...(drafts > 0 ? { drafts } : {}), ...(typedQuestions > 0 ? { questions: typedQuestions } : {}) }), [onActivity, running, hasResult, decided, drafts, typedQuestions]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
@@ -274,6 +274,9 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         askFor(own, { id: result.id, text: question.question.trim(), rules: [] }, () => undefined);
         return null;
       },
+      questionDrafts,
+      setQuestionDraft,
+      askFacts: factsFailed ? (row, groupId) => run(row, GROUP_TEXT.askedFactsAgain, askFactsAgain, groupId) : undefined,
       places,
       groupOf,
       names,
@@ -285,7 +288,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -444,6 +447,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
             suggestions={suggestions}
             notAdded={notAdded}
             canAsk={isReady}
+            askFacts={context.askFacts}
             onAsk={(own, question) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id))}
           />
           {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}

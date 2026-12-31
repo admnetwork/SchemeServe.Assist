@@ -95,6 +95,8 @@ type State = {
   corrections?: CorrectionState;
   // The suggested questions, from the start of the first run of calls that suggest them. build never has them, also after an Accept.
   suggest?: SuggestState;
+  // The last call for the questions of the rules that need a fact failed, or the person stopped it.
+  factsFailed?: true;
   leftOut: LeftOut;
   work?: SpecWork;
   // The calls in progress that Assist makes one more time, because the model gave no sign (again-if-silent.ts).
@@ -547,23 +549,23 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const editSuggestions = useCallback((edit: (state: SuggestState, id: string) => SuggestState) => (id: string) => setState((old) => (old.suggest === undefined ? old : { ...old, optionsAdded: undefined, suggest: edit(old.suggest, id) })), []);
   const accept = useMemo(() => editSuggestions(acceptSuggestion), [editSuggestions]);
   const undo = useMemo(() => editSuggestions(undoSuggestion), [editSuggestions]);
-  // A failure adds nothing to the list. The person can then write the question.
+  // A failure adds nothing to the list. The person can then ask again, or write the question.
   const suggestFor = useCallback(
     (facts: readonly MissingFact[]) => {
       const { build } = latest.current;
       if (run.current !== null || build === undefined || facts.length === 0) return false;
       start(async (signal, change, send) => {
-        change((old) => ({ ...old, work: { step: "suggest", isForRules: true, startedAt: Date.now() } }));
+        change((old) => ({ ...old, factsFailed: undefined, work: { step: "suggest", isForRules: true, startedAt: Date.now() } }));
         const asked = withAccepted(build.set, acceptedOf(latest.current.suggest)).set;
         const { outcome, ended } = await suggestCall(send, signal, factsInput(asked, sections, facts, latest.current.division?.changes));
         if (signal.aborted) return;
         if (ended) callers.current.onSessionEnded();
-        if (!("reply" in outcome)) return;
         change((old) => {
+          if (!("reply" in outcome)) return { ...old, factsFailed: true };
           try {
             return { ...old, suggest: recordFacts(old.suggest, build.set, sections, outcome.reply) };
           } catch {
-            return old;
+            return { ...old, factsFailed: true };
           }
         });
       });
@@ -603,7 +605,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     // The build is complete before the last calls, so a stop there does not stop the build.
     setState((old) =>
       old.work?.step === "suggest" && old.suggest !== undefined
-        ? { ...old, work: undefined, suggest: stopSuggestions(old.suggest) }
+        ? { ...old, work: undefined, suggest: stopSuggestions(old.suggest), ...(old.work.isForRules ? { factsFailed: true as const } : {}) }
         : { ...old, work: undefined, stopped: "person" },
     );
   }, [abort]);

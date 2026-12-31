@@ -39,8 +39,9 @@ export type InProgress = Readonly<{
   // plan: the page plan is complete, and no section is built from it.
   build?: Readonly<{ sections: number; changes: number; plan?: boolean; running?: boolean; reading?: boolean }>;
   // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
-  // decisions of the person, and drafts the wordings that the person typed and did not use.
-  rules?: Readonly<{ decisions: number; drafts?: number; running?: boolean }>;
+  // decisions of the person, and drafts the wordings that the person typed and did not use. questions counts the
+  // questions that the person typed and did not add.
+  rules?: Readonly<{ decisions: number; drafts?: number; questions?: number; running?: boolean }>;
   // The changes to the rating of a build. The rating stays open with the build.
   ratingEdits?: number;
   // The changes of the person to the documents of a build.
@@ -135,10 +136,10 @@ function buildItem({ sections, changes, plan, running, reading }: NonNullable<In
   };
 }
 
-function rulesItem({ decisions, drafts = 0, running }: NonNullable<InProgress["rules"]>): Item {
-  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.${drafts > 0 ? " To keep a wording that you typed, use it first. No bundle has a wording that you did not use." : ""}`;
-  if (running && decisions + drafts === 0) return { name: "rules that Assist reads now", line, many: true };
-  const parts = [...(decisions > 0 ? [plural(decisions, "decision", "decisions")] : []), ...(drafts > 0 ? [`${plural(drafts, "wording", "wordings")} that you did not use`] : [])];
+function rulesItem({ decisions, drafts = 0, questions = 0, running }: NonNullable<InProgress["rules"]>): Item {
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.${drafts > 0 ? " To keep a wording that you typed, use it first. No bundle has a wording that you did not use." : ""}${questions > 0 ? " To keep a question that you typed, add it first. No bundle has a question that you did not add." : ""}`;
+  if (running && decisions + drafts + questions === 0) return { name: "rules that Assist reads now", line, many: true };
+  const parts = [...(decisions > 0 ? [plural(decisions, "decision", "decisions")] : []), ...(drafts > 0 ? [`${plural(drafts, "wording", "wordings")} that you did not use`] : []), ...(questions > 0 ? [`${plural(questions, "question", "questions")} that you did not add`] : [])];
   return { name: `a review of the rules${parts.length > 0 ? ` with ${listOf(parts)}` : ""}`, line };
 }
 

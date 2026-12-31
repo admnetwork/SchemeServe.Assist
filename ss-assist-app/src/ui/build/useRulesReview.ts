@@ -9,6 +9,7 @@ import type { AcceptedQuestion, MissingFact, NotWritten, PlaceInSpec, Suggestion
 import type { MeasuredAt } from "../../domain/rules/date-limit";
 import { typedWordingFaults, type TypedWording } from "../../domain/build/rules/typed-wording";
 import { plainText } from "../plain-text";
+import { hasWords, type QuestionDraft } from "./RulesQuestionForm";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
 // The review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the match calls
@@ -29,6 +30,8 @@ export type SuggestedQuestions = {
   write: (question: WrittenQuestion, places: readonly PlaceInSpec[]) => { id: string } | NotWritten;
   // Asks Assist for the questions of the rules that need a fact. False when no call can start now.
   suggestFor: (facts: readonly MissingFact[]) => boolean;
+  // The last such call failed, or the person stopped it.
+  factsFailed?: boolean;
 };
 
 // set is the set of the build with the accepted suggestions.
@@ -37,7 +40,8 @@ type Options = Parameters<typeof useRuleMatch>[0] & { pictures: readonly Picture
 // The units that wait for their call with an accepted question.
 type Ask = { suggestionId: string; unitIds: readonly string[] };
 // drafts has the wordings that the person typed and did not use, by draftKey. They stay when the form goes from the page.
-type State = { drafts: ReadonlyMap<string, TypedWording>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
+// questionDrafts has the questions that the person typed and did not add, by the id of the group or of the item with the form.
+type State = { drafts: ReadonlyMap<string, TypedWording>; questionDrafts: ReadonlyMap<string, QuestionDraft>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
@@ -46,6 +50,11 @@ export type RulesReview = Omit<Review, "items"> & {
   items: (ReviewItem & { suggestionIds: string[]; draft?: TypedWording })[];
   // The count of these wordings, also of the ones whose rule is not there now.
   drafts: number;
+  // The form for a question at each group and item, and the count of the ones with typed words, also when the group or the item is not there now.
+  questionDrafts: ReadonlyMap<string, QuestionDraft>;
+  typedQuestions: number;
+  // Undefined takes the draft away.
+  setQuestionDraft: (id: string, draft: QuestionDraft | undefined) => void;
   // The set of the build with the questions of the accepted warnings, for the hand over. The set of the options never has them.
   withWarnings: WithWarnings;
   // The ids of the referrals with no authority level, for one choice for all of them.
@@ -68,6 +77,9 @@ export type RulesReview = Omit<Review, "items"> & {
   setWording: (id: string, wording: TypedWording) => void;
   // Undefined takes the draft away.
   setDraft: (id: string, wording: TypedWording | undefined) => void;
+  // The call for the questions of the rules that need a fact did not end, and the new call.
+  factsFailed: boolean;
+  askFactsAgain: () => void;
   removeWording: (id: string) => void;
   wordingFaults: (id: string, wording: TypedWording) => ReturnType<typeof typedWordingFaults>;
   // keep is the id of the item that stays, or "both".
@@ -85,7 +97,7 @@ export type RulesReview = Omit<Review, "items"> & {
   chooseGroup: (group: DecisionGroup, choice: GroupChoice) => void;
 };
 
-const start = (sections: Options["sections"]): State => ({ sections, drafts: new Map(), choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
+const start = (sections: Options["sections"]): State => ({ sections, drafts: new Map(), questionDrafts: new Map(), choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
 
 // The object of an earlier render, while the content is the same.
 export function useSameContent<T>(value: T): T {
@@ -140,6 +152,10 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     setState((old) => ({ ...old, drafts: new Map([...[...old.drafts].filter(([other]) => other !== key), ...(wording === undefined ? [] : [[key, wording] as const])]) }));
   }, []);
 
+  const setQuestionDraft = useCallback((id: string, draft: QuestionDraft | undefined) => {
+    setState((old) => ({ ...old, questionDrafts: new Map([...[...old.questionDrafts].filter(([other]) => other !== id), ...(draft === undefined ? [] : [[id, draft] as const])]) }));
+  }, []);
+
   const addQuestion = useCallback((itemIds: string | readonly string[], suggestionId: string) => {
     const { review, suggested } = latest.current;
     const items = review.items.filter(({ id, can }) => can.question && (typeof itemIds === "string" ? id === itemIds : itemIds.includes(id)));
@@ -178,7 +194,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const { suggestions } = suggested;
   const ordered = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
-  const { drafts } = state;
+  const { drafts, questionDrafts } = state;
   const items = useMemo(
     () =>
       drafts.size === 0
@@ -193,19 +209,27 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   // After the reading, one call asks for the questions that the rules still need, the declines first. A text is in one such call only, so a
   // fact with no answer does not make a call again and again.
   const factsAsked = useRef<{ sections: unknown; unitIds: Set<string> }>({ sections, unitIds: new Set() });
-  const { canAccept, suggestFor } = suggested;
+  const { canAccept, suggestFor, factsFailed = false } = suggested;
+  const facts = useMemo(() => {
+    const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
+    const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
+    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sources }) =>
+      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && untested !== null && untestedKinds.includes("missing-fact") ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested }] : [])),
+    );
+  }, [review, suggestions]);
+  const askFacts = useCallback(
+    (own: typeof facts) => {
+      if (own.length > 0 && suggestFor(own.map(({ id: _id, ...fact }) => fact))) for (const { id } of own) factsAsked.current.unitIds.add(id);
+    },
+    [suggestFor],
+  );
   useEffect(() => {
     if (factsAsked.current.sections !== sections) factsAsked.current = { sections, unitIds: new Set() };
     const { unitIds } = factsAsked.current;
     if (!canAccept || work !== undefined || asks.length > 0 || units.length === 0 || units.some(({ state: now }) => now === "waiting")) return;
-    const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
-    const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
-    const facts = [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sources }) =>
-      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && untested !== null && untestedKinds.includes("missing-fact") && !unitIds.has(unit.id) ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested }] : [])),
-    );
-    if (facts.length === 0 || !suggestFor(facts.map(({ id: _id, ...fact }) => fact))) return;
-    for (const { id } of facts) unitIds.add(id);
-  }, [sections, canAccept, work, asks, units, review, suggestions, suggestFor]);
+    askFacts(facts.filter(({ id }) => !unitIds.has(id)));
+  }, [sections, canAccept, work, asks, units, facts, askFacts]);
+  const askFactsAgain = useCallback(() => askFacts(facts), [askFacts, facts]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
   const builtSet = useSameContent(set);
@@ -234,5 +258,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act, setDraft],
   );
-  return { ...review, match, items, drafts: drafts.size, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
 }

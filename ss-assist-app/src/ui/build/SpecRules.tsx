@@ -32,7 +32,7 @@ const NO_REVIEW: ReviewForHandOver = { toMake: 0, items: [], open: [], units: []
 export type SpecRulesState = ReturnType<typeof useSpecRules>;
 
 export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, off, calls }: Options) {
-  const { build, corrections, canGoOn, accept, write, suggestFor } = spec;
+  const { build, corrections, canGoOn, accept, write, suggestFor, factsFailed } = spec;
   // The review goes away with the build, for example when the person changes the reference scheme. The text does not change then, so a new
   // list of the same sections starts the review again.
   const isBuild = result !== undefined;
@@ -46,7 +46,7 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   const suggestions = spec.suggest?.suggestions ?? NOTHING;
   const accepted = spec.suggest?.accepted ?? NOTHING;
   const added = result?.suggested.added ?? NOTHING;
-  const suggested = useMemo(() => ({ suggestions, accepted, added, canAccept: !off, accept, write, suggestFor }), [suggestions, accepted, added, off, accept, write, suggestFor]);
+  const suggested = useMemo(() => ({ suggestions, accepted, added, canAccept: !off, accept, write, suggestFor, factsFailed }), [suggestions, accepted, added, off, accept, write, suggestFor, factsFailed]);
   const set = result?.build.set ?? spec.base;
   const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set, pictures, suggested });
   // A rule names an insurer by a number.
@@ -131,8 +131,8 @@ function useSentWith(content: unknown, isWhole: boolean, actions: HandOverAction
 export function useRulesActivity(review: Pick<Review, "accepted">, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
   const [activity, setActivity] = useState<RulesActivity>();
   const { isDownloaded, bundleId: sent, actions } = useSentWith(review.accepted, !withoutRules, given);
-  // No bundle has a wording that the person did not use.
-  const hasDrafts = activity?.drafts !== undefined;
+  // No bundle has a wording that the person did not use, or a question that the person did not add.
+  const hasDrafts = activity?.drafts !== undefined || activity?.questions !== undefined;
   const bundleId = hasDrafts ? undefined : sent;
   const isDone = isDownloaded && !hasDrafts && activity?.running === false;
   const { onActivity } = calls;
