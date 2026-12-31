@@ -446,9 +446,9 @@ Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. T
 
 Nic records parts 3, 5 to 10, 12, and 15. Use the shared parts in the chat, notes, product specification, tables, made-up submissions, and personal data. Make no new layout.
 
-- [ ] Each panel uses the shared cards, buttons, and spacing.
-- [ ] Each problem of the recordings has a row, with a mark from Nic.
-- [ ] The reasons that block the chat and the microphone are in `src/jobs/off.ts`, with a test for each one.
+- [x] Each panel uses the shared cards, buttons, and spacing.
+- [x] Each problem of the recordings has a row, with a mark from Nic.
+- [x] The reasons that block the chat and the microphone are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3. **Size:** L.
 
