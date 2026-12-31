@@ -18,7 +18,7 @@ import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
 import { PREVIOUS_LIMITS } from "../domain/change/context";
-import { previousSubject } from "./useSchemeEdit";
+import { previousSubject } from "../jobs/scheme/useSchemeEdit";
 
 // The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.

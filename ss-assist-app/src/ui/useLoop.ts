@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "../client/session";
-import type { Issue, Method, Proposal, Source } from "../domain/proposal";
-import type { QuestionSet } from "../domain/question-set/types";
+import type { Issue, Method, Source } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
-import type { FromChat, LoopStage, OpenSchemeRef } from "../jobs/loop";
-import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
-import type { PlannedChanges } from "./planned-changes";
+import type { LoopStage } from "../jobs/loop";
+import type { OtherProposal, SessionProposal } from "../jobs/scheme/session-proposal";
 import type { ChatReply } from "./chat/chat-reply";
 import { clockTime } from "./clock";
 
@@ -16,6 +14,7 @@ import { clockTime } from "./clock";
 export { ACT_ROUTE } from "../domain/act-stream";
 // These parts are in src/jobs/loop.ts, because a job file imports nothing from src/ui. The views take them from here.
 export { fieldNames, loopIssue, type FromChat, type LoopStage, type OpenSchemeRef } from "../jobs/loop";
+export type { OtherProposal, SessionProposal } from "../jobs/scheme/session-proposal";
 
 export type Message = {
   id: number;
@@ -37,32 +36,6 @@ export type Message = {
   // holds its own text, so that a part of a reply does not render the workspace. The field text is then empty.
   chat?: "you" | ChatReply;
 };
-
-// The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
-// An open-scheme proposal also keeps its parsed question set, in memory only. The tree of Task 4 reads it.
-// riskGroupsRead is false when Core did not give the risk groups, so a risk-group check cannot be evaluated.
-export type SessionProposal = {
-  number: number;
-  proposal: Proposal;
-  sources: Source[];
-  questionSet?: QuestionSet;
-  riskGroupsRead?: boolean;
-  // The open scheme, for the one scheme row in part 1. Open-scheme and scheme-edit proposals have it.
-  scheme?: OpenSchemeRef;
-  // Plain lines for part 1 that the proposal contract has no field for, such as the lookup shortlist count.
-  contextNotes?: string[];
-  // The plain words of a scheme edit for parts 2 to 4. In memory only.
-  plain?: PlainEdit;
-  // The coverage of the request kind of a scheme edit, in plain words. In memory only.
-  coverage?: PlainCoverage;
-  // The list of planned changes of a scheme edit with more than one change. In memory only.
-  planned?: PlannedChanges;
-  // Present when a tool of the chat made the proposal (slice 13 Task 16). In memory only.
-  fromChat?: FromChat;
-};
-
-// A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
-export type OtherProposal = Omit<SessionProposal, "number">;
 
 export type LoopView =
   | { kind: "empty" }

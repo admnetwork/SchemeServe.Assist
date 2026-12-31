@@ -109,15 +109,15 @@ describe("viewerOf finds each kind from the path of each loop", () => {
     ["rules loop", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     ["rules loop", endorsementLibraryPath(12), undefined, { kind: "endorsements", schemeId: 12 }],
     ["rules loop", documentTemplatesPath(12), undefined, { kind: "templates", schemeId: 12 }],
-    // The scheme edit: src/ui/useOpenScheme.ts and src/ui/scheme-edit-proposal.ts.
+    // The scheme edit: src/jobs/scheme/useOpenScheme.ts and src/jobs/scheme/scheme-edit-proposal.ts.
     ["scheme edit", "/questionsets/scheme/12/saved", undefined, { kind: "question-set", schemeId: 12, version: "saved" }],
     ["scheme edit", "/datalookups", undefined, { kind: "lookup-list" }],
     ["scheme edit", "/insurers?schemes=12", undefined, { kind: "insurers", schemeId: 12 }],
     ["scheme edit", "/insurers", undefined, { kind: "insurers", schemeId: null }],
-    // The compare: src/ui/useCompareVersions.ts.
+    // The compare: src/jobs/scheme/useCompareVersions.ts.
     ["compare", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     ["compare", "/questionsets/88", undefined, { kind: "question-set", questionSetId: 88 }],
-    // The case: src/ui/case/useCaseQuestions.ts.
+    // The case: src/jobs/case/useCaseQuestions.ts.
     ["case", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     // The ingestion: src/jobs/submission/useIngest.ts.
     ["ingestion", "/datalookups/12", undefined, { kind: "lookup", id: 12 }],

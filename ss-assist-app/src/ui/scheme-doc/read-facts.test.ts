@@ -9,7 +9,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { getEndorsementRecords } from "../../client/library";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { parseQuestionSet } from "../../domain/question-set/parse";
-import { setCounts } from "../question-counts";
+import { setCounts } from "../../jobs/scheme/question-counts";
 import { loadRules } from "../../jobs/rules/useRules";
 import { readSchemeFacts, type FactsOptions, type FactsProgress } from "./read-facts";
 

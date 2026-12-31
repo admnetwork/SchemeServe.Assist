@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewWords } from "../../../test/file-viewer";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
 import { NotesFilePanel, useNotesFiles } from "./NotesFilePanel";
 

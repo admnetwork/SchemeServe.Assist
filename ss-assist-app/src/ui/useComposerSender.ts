@@ -1,10 +1,10 @@
 import { VERSION_TEXT } from "../domain/scheme-version";
 import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import { isTypedConfirm } from "../jobs/case/case-request-text";
-import { SAVE_TEXT } from "./save-step";
-import type { OpenBase } from "./scheme-edit-proposal";
+import { SAVE_TEXT } from "../jobs/scheme/save-step";
+import type { OpenBase } from "../jobs/scheme/scheme-edit-proposal";
 import type { LoopView } from "./useLoop";
-import type { OpenStatus } from "./useOpenScheme";
+import type { OpenStatus } from "../jobs/scheme/useOpenScheme";
 
 // The one place that chooses which request loop gets the message of the composer.
 // Plan: docs/specs/doing/slice-13-chat-and-generation-plan.md, Task 9.

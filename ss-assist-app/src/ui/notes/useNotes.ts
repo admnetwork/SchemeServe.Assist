@@ -4,7 +4,7 @@ import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { noteIndex, noteOf, noteState, type SchemeItems } from "../../domain/notes/items";
 import { itemKey, type Note, type NoteItem } from "../../domain/notes/note";
-import { loadNotes, type LoadedNotes } from "./save-note";
+import { loadNotes, type LoadedNotes } from "../../jobs/notes/save-note";
 
 // The notes of the open scheme, and the one open editor (slice 13 Task 28). Assist loads the notes one time for each open, in
 // the background. They stay in React state only, never in browser storage. A new scheme drops them, and a new session mounts

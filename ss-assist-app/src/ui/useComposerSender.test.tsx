@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenBase } from "./scheme-edit-proposal";
+import type { OpenBase } from "../jobs/scheme/scheme-edit-proposal";
 import type { LoopView } from "./useLoop";
 import { useComposerSender, type ComposerSenderInput } from "./useComposerSender";
 

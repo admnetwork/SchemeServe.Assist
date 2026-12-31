@@ -15,7 +15,7 @@ import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "./save-note";
+import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "../../jobs/notes/save-note";
 import type { Editing, Notes } from "./useNotes";
 import { useUnloadAsk } from "./useUnloadAsk";
 

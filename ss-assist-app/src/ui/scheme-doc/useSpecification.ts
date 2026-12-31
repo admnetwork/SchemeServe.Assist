@@ -15,7 +15,7 @@ import type { SchemeFacts } from "../../domain/scheme-doc/types";
 import type { SpecificationOff } from "../../jobs/off";
 import { downloadFile } from "../../jobs/download";
 import { slowDownText } from "../../jobs/export/useExport";
-import { readNotesLookup } from "../notes/save-note";
+import { readNotesLookup } from "../../jobs/notes/save-note";
 import { pageWork } from "../synthetic/page-work";
 import { readSchemeFacts, type FactsProgress } from "./read-facts";
 

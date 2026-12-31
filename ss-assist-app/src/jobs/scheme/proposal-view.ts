@@ -1,0 +1,61 @@
+import type { Issue, Proposal, Step, StepResult } from "../../domain/proposal";
+import type { ConfirmProgress } from "../useConfirm";
+import { isStepIncluded, type PlainEdit } from "./scheme-edit-proposal";
+
+// What a view shows of a proposal and of its run: the issues, the steps that run, how the run ended, and what the person can
+// check after it. The view has the words and the layout.
+
+// How a finished run ended, for the strip. A result alone does not mean that each step is done.
+// steps holds the results of the included steps only, because a step that the person left out does not run.
+function stoppedText(steps: readonly StepResult[]): string | undefined {
+  const step = steps.find(({ state }) => state !== "done");
+  return step && `${step.state} at step ${step.n}`;
+}
+
+type ViewInput = {
+  proposal: Proposal;
+  // The issues of validateProposal. The proposal has the shape of the contract.
+  issues: readonly Issue[];
+  // The step numbers that the person left out.
+  leftOut: ReadonlySet<number>;
+  plain?: PlainEdit | undefined;
+  progress?: ConfirmProgress | undefined;
+};
+
+export function proposalView({ proposal, issues, leftOut, plain, progress }: ViewInput) {
+  // A note with the id of a blocking issue is left out, so one id shows one state.
+  const blockingIds = new Set(issues.map((issue) => issue.id));
+  const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
+  // A check result shows once, in its check row. Its issue keeps the Confirm rule but does not show as a second row.
+  const checkIssueIds = new Set((proposal.action.checks ?? []).filter((check) => check.state !== "passed").map((check) => `check:${check.id}`));
+  const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
+  const steps = proposal.change.steps;
+  const stepByN = new Map(steps.map((step) => [step.n, step]));
+  // A publish step that the change requires stays included, whatever the include control holds.
+  const isIncluded = (step: Step) => isStepIncluded(step, leftOut, plain);
+  const result = progress?.kind === "finished" ? progress.run.result : proposal.result;
+  const stopped = result
+    ? stoppedText(
+        result.steps.filter(({ n }) => {
+          const step = steps.find((item) => item.n === n);
+          return step === undefined || isIncluded(step);
+        }),
+      )
+    : undefined;
+  // A publish step with an unknown outcome may have published part of the set, and a failed one published a set that
+  // does not match. So part 4 offers to read the Published set for both.
+  const publishToCheck =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some(
+      (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
+    );
+  const publishPassed =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some((item) => item.state === "done" && item.check === "matches" && stepByN.get(item.n)?.operation === "question-set.publish");
+  const dependsOnLeftOut = (step: Step) =>
+    (step.dependsOn ?? []).some((n) => {
+      const other = stepByN.get(n);
+      return other !== undefined && !isIncluded(other);
+    });
+  return { shownIssues, blocked: issues.some((issue) => issue.blocking), isIncluded, included: steps.filter(isIncluded).length, result, stopped, publishToCheck, publishPassed, dependsOnLeftOut };
+}

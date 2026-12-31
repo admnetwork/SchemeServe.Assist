@@ -12,24 +12,17 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { buildNameIndex } from "../domain/question-set/names";
-import { buildRowFacts, factsOf, type RowFacts, type RowFactsIndex } from "../domain/question-set/row-facts";
+import { factsOf, type RowFacts, type RowFactsIndex } from "../domain/question-set/row-facts";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
-import { controlTypeLabel } from "./control-type-labels";
+import { controlTypeLabel } from "../jobs/scheme/control-type-labels";
 import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
 import { NoteButton } from "./notes/NoteMarks";
 import { Chevron, CopyIcon, FactIcon, PageIcon, QuestionIcon, type FactIconName } from "./icons";
 import { isCorePage } from "../domain/question-set/core-page";
-import { questionCount } from "./question-counts";
-import {
-  buildQuestionSearchIndex,
-  matchSummary,
-  searchQuestionSet,
-  type ColumnFilter,
-  type PageMatch,
-  type QuestionSearchIndex,
-} from "./question-search";
+import { questionCount } from "../jobs/scheme/question-counts";
+import { matchSummary, searchQuestionSet, type ColumnFilter, type PageMatch } from "../jobs/scheme/question-search";
+import { rowFactsFor, searchIndexFor, shownQuestions } from "../jobs/scheme/question-tree";
 
 // The note on the tag of a page that SchemeServe generates.
 const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";
@@ -197,15 +190,6 @@ function pageTag(page: QuestionPage): string | null {
   return null;
 }
 
-type ShownQuestion = { question: Question; index: number; columnFilter: ColumnFilter };
-
-// The questions that a page shows: all of them, or during a search only the matching ones.
-// Each question keeps its index in the page as the key.
-function shownQuestions(page: QuestionPage, match: PageMatch | undefined): ShownQuestion[] {
-  if (!match || match.whole) return page.questions.map((question, index) => ({ question, index, columnFilter: "all" }));
-  return Array.from(match.questions, ([index, columnFilter]) => ({ question: page.questions[index], index, columnFilter }));
-}
-
 // A page starts closed. Its questions are in the DOM only when it is open, so the DOM stays small for a large set.
 // The body element is always in the DOM, so aria-controls resolves when the page is closed.
 // During a search, a page with a match opens. The person can close it. A new search result opens it again.
@@ -315,34 +299,6 @@ function PageList({ label, pages, matches, facts }: PageListProps) {
 
 function anyShown(pages: IndexedPage[], matches: Matches): boolean {
   return matches === null || pages.some(({ index }) => matches.has(index));
-}
-
-// The search index of each loaded set. The WeakMap builds it once for each set, also when the tree mounts again.
-// It holds scheme configuration in memory only, and it goes when the set goes.
-// The cache key is the set object. A loaded set must not change after it is loaded: a change in place would leave
-// the index out of date. A new set, for example the set that Core returns after a save, is a new object.
-const searchIndexes = new WeakMap<QuestionSet, QuestionSearchIndex>();
-
-function searchIndexFor(set: QuestionSet): QuestionSearchIndex {
-  let index = searchIndexes.get(set);
-  if (!index) {
-    index = buildQuestionSearchIndex(set);
-    searchIndexes.set(set, index);
-  }
-  return index;
-}
-
-// The row facts of each loaded set, cached in the same way as the search index and with the same rule.
-// The tree builds the name index of the set here, because it gets the set only.
-const rowFactsCache = new WeakMap<QuestionSet, RowFactsIndex>();
-
-function rowFactsFor(set: QuestionSet): RowFactsIndex {
-  let facts = rowFactsCache.get(set);
-  if (!facts) {
-    facts = buildRowFacts(set, buildNameIndex(set));
-    rowFactsCache.set(set, facts);
-  }
-  return facts;
 }
 
 type CopyNote = { text: string; failed: boolean };

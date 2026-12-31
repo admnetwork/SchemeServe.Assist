@@ -15,7 +15,7 @@ import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
 import { SPEC_TEXT } from "../scheme-doc/SpecificationPanel";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT } from "./save-note";
+import { SAVE_NOTE_TEXT } from "../../jobs/notes/save-note";
 
 // Slice 13 Task 28: the notes in the whole page, on a fake SchemeServe. All data is made up.
 

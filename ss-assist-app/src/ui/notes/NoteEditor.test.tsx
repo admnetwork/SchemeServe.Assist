@@ -14,7 +14,7 @@ import { VOICE_TEXT } from "../voice/useDictation";
 import { NoteEditor } from "./NoteEditor";
 import { NOTE_TEXT } from "./note-text";
 import { NoteButton, NoteMark, NotesProvider, NotesScope, NoteText, SchemeNotes } from "./NoteMarks";
-import { SAVE_NOTE_TEXT } from "./save-note";
+import { SAVE_NOTE_TEXT } from "../../jobs/notes/save-note";
 import { useNotes, type NotesScheme } from "./useNotes";
 
 // Slice 13 Task 28: the editor, its marks, and the hook, on the fake Core of test/fake-lookups.ts. All data is made up.

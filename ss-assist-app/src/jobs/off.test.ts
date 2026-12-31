@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bulkCheckOffReason,
+  editConfirmOffReason,
   getQuoteOffReason,
   isBuildHeld,
   isCompareOff,
@@ -24,6 +25,7 @@ import {
   statusUnknownReason,
   endorsementConfirmOffReason,
   OFF_TEXT,
+  proposalConfirmOffReason,
   quoteConfirmOffReason,
   versionOffReason,
   type OffFacts,
@@ -184,6 +186,59 @@ describe("the Confirm of a status change", () => {
   it("gives the check first, then the other run, then the old proposal", () => {
     expect(statusConfirmOffReason({ bulkChecking: true, confirming: true, outdated: REPLACED })).toBe(BULK);
     expect(statusConfirmOffReason({ bulkChecking: false, confirming: true, outdated: REPLACED })).toBe(RUNS);
+  });
+});
+
+describe("the Confirm of a scheme edit", () => {
+  const READY = { bulkChecking: false, confirming: false, canApply: true, retired: false, current: true, writeWaits: false, resuming: false, notesUndecided: false, movesNotes: false, noteSaving: false };
+  const BLOCKED = "A write of this scheme did not finish. Continue it or dismiss it before a new write.";
+  // Each reason, in the order in which the first one counts.
+  const REASONS: [string, Partial<typeof READY>, string | undefined][] = [
+    ["a check of answer sets runs", { bulkChecking: true }, "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it."],
+    ["another run is in work", { confirming: true }, "Assist is applying another change. Wait for it to finish."],
+    ["the proposal has nothing to apply, so it has its own reason", { canApply: false }, undefined],
+    ["an unclear save retired the base", { retired: true }, "Load the scheme again before a new save."],
+    ["the proposal starts from an older base", { current: false }, "This proposal starts from an earlier load of the scheme. Send the request again."],
+    ["a write of the scheme did not finish", { writeWaits: true }, BLOCKED],
+    ["Assist continues that write", { resuming: true }, BLOCKED],
+    ["the notes need a decision", { notesUndecided: true }, "Decide about the notes first."],
+    ["a note saves, and the proposal moves the notes", { movesNotes: true, noteSaving: true }, "Assist saves a note now. Wait for the result."],
+  ];
+
+  it("is on with no fact, and while a note saves that the proposal does not move", () => {
+    expect(editConfirmOffReason(READY)).toBeUndefined();
+    expect(editConfirmOffReason({ ...READY, noteSaving: true })).toBeUndefined();
+    expect(editConfirmOffReason({ ...READY, movesNotes: true })).toBeUndefined();
+  });
+
+  it.each(REASONS)("%s", (_name, fact, reason) => {
+    expect(editConfirmOffReason({ ...READY, ...fact })).toBe(reason);
+  });
+
+  it("gives the first reason of the list when it and each later one apply", () => {
+    const found = REASONS.map((_, index) => editConfirmOffReason({ ...READY, ...Object.assign({}, ...REASONS.slice(index).map(([, fact]) => fact)) }));
+    expect(found).toEqual(REASONS.map(([, , reason]) => reason));
+  });
+});
+
+describe("the Confirm of the view of a proposal", () => {
+  const READY = { included: 1, issues: [], canApply: true, waits: undefined };
+  const stops = { title: "A check failed", blocking: true };
+  const note = { title: "A note", blocking: false };
+
+  it("is on only with a step, no issue, a way to apply it, and no other work", () => {
+    expect(proposalConfirmOffReason(READY)).toBeUndefined();
+    expect(proposalConfirmOffReason({ ...READY, included: 0 })).toBe("Nothing to confirm");
+    expect(proposalConfirmOffReason({ ...READY, issues: [note, stops] })).toBe("A check failed");
+    expect(proposalConfirmOffReason({ ...READY, issues: [note] })).toBe("Assist has no way to apply this proposal");
+    expect(proposalConfirmOffReason({ ...READY, canApply: false })).toBe("Assist has no way to apply this proposal");
+    expect(proposalConfirmOffReason({ ...READY, waits: "Other work" })).toBe("Other work");
+  });
+
+  it("gives the steps first, then the issue, then the way to apply it", () => {
+    expect(proposalConfirmOffReason({ included: 0, issues: [stops], canApply: false, waits: "Other work" })).toBe("Nothing to confirm");
+    expect(proposalConfirmOffReason({ included: 1, issues: [stops], canApply: false, waits: "Other work" })).toBe("A check failed");
+    expect(proposalConfirmOffReason({ included: 1, issues: [], canApply: false, waits: "Other work" })).toBe("Assist has no way to apply this proposal");
   });
 });
 

@@ -11,7 +11,7 @@ import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { SCHEME_EDIT_KEYS } from "../../worker/routes/act";
 import { App } from "../App";
-import { BODY_KEYS } from "../useSchemeEdit";
+import { BODY_KEYS } from "../../jobs/scheme/useSchemeEdit";
 
 // A scheme change from the chat in the whole app (slice 13 Task 16). All people, cases, schemes, and texts are made up.
 // Many steps in one app take some seconds on a slow machine.

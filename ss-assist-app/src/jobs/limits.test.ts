@@ -27,14 +27,6 @@ const NOT_SPLIT: PanelList = {
     "src/ui/build/SpecWords.tsx",
     "src/ui/build/choice-parts.tsx",
   ],
-  "scheme edit": [
-    "src/ui/CompareVersions.tsx",
-    "src/ui/Proposal.tsx",
-    "src/ui/QuestionSetTree.tsx",
-    "src/ui/SchemeEditParts.tsx",
-    "src/ui/StepDiff.tsx",
-    "src/ui/WriteResume.tsx",
-  ],
   chat: [
     "src/ui/Composer.tsx",
     "src/ui/Conversation.tsx",
