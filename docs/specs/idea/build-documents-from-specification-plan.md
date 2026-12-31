@@ -90,21 +90,22 @@ Notes for the later tasks:
 - [x] A text that code cannot use has an item too. A test compares the words of several made-up specifications with their items.
 - [x] No model call (decision 6 of the spec). The person picks the question in the review. Look at this again when a second specification has many items with no match.
 
-The test is the saved build of the test specification. The two documents have 63 items:
+The test is a correct build of the test specification. The two documents have 63 items. The counts include Task 7:
 
 | State | Items |
 |---|---|
-| Built, and the match is certain | 34 |
-| Built, and the person must check the match | 15 |
+| Built, and the match is certain | 35 |
+| Built, and the person must check the match | 16 |
 | Needs a decision | 10 |
-| Not built | 4 |
+| Not built | 2 |
 
+The saved build of the same specification has one match less to check, 15.
 Of the 10, three have no match. The other seven need the wording of a person.
 
 Limits of the match in code:
 
 - Code finds the sections by the name of the document in the title. A specification with other titles gives no items. The review lists each other text that names a document.
-- "Not built" with the reason "rules" stays for the two rows on when SchemeServe makes a document. Task 7 changes them.
+- Task 7 builds the two rows on when SchemeServe makes a document.
 
 **Dependencies:** Tasks 3 and 4. **Size:** M.
 
@@ -123,24 +124,43 @@ Limits of the match in code:
 
 The join, after slice 18 changes the build panel:
 
-1. The view that holds the build calls `useDocumentsReview({ set, sections, report })`. The choices then stay when the person opens another step.
+1. The view that holds the build calls `useDocumentsReview({ set, sections, report })`. The choices then stay when the person opens another step. `set` must have the questions of the warnings and the ratings, so take it from `withParts` with no documents.
 2. The panel shows `<DocumentsReview review={state} />` before the hand-over step.
 3. The panel gives the count of `report` to `InProgress.documents` in `src/jobs/leave.ts`. The question before a leave then names the changes.
-4. Task 7 takes each document with `isOut` false from `state.review.documents`, and writes it with `writeDocument`.
+4. The last call of `withParts` gets `documents: documentsPart(state, { withoutRules })` with the parts of the rules and the ratings. The hand over, the import, and the download then need no change.
 
 Limits:
 
 - The choices are only on the page. A reload drops them.
 - The person cannot change the heading of a property block or the amount of a standard excess.
-- "Leave out" on a matched item adds nothing, and the rows that Assist chose stay. The person switches a row off in the parts.
+- "Leave out" on a matched item switches its rows off. A row that another item needs stays, and the item names it.
 
 **Dependencies:** Tasks 3 and 4. **Size:** M.
 
 ### Task 7: The bundle and the rules
 
-- [ ] The built bundle has both templates and their rules. A bundle with no document stays the same as today.
-- [ ] Each rule sends no email, and names its template exactly.
-- [ ] The import proposal names each notice with no wording before `Confirm`.
+- [x] The built bundle has both templates and their rules. A bundle with no document stays the same as today.
+- [x] Each rule sends no email, and names its template exactly.
+- [x] The import proposal names each notice with no wording before `Confirm`.
+- [x] The person sees when SchemeServe makes each document, beside the words of the specification, and can change it.
+
+`documentsPart` in `hand-over-documents.ts` gives the templates, the rules, the reasons, and the notes.
+`production.ts` reads the statuses from the words of the specification. A text with a word that code does not know is a match to check.
+
+Three things block the import:
+
+- A file that does not agree with the final question set.
+- Two documents with one name.
+- A name of more than 200 characters.
+
+A place with "Wording needed", an open decision, and a match to check are notes.
+
+Limits:
+
+- The person can choose one type of case for each document, or all types.
+- With "no rules", the bundle has the templates and no rule. A person then adds a document to a case by hand.
+- An import into an existing scheme can give a question another system id. The import does not change the file. The proposal names the question, because the document then prints an empty text there.
+- No document of this build is tested on dev.
 
 **Dependencies:** Task 6, and slice 18 Task 9. **Size:** M.
 

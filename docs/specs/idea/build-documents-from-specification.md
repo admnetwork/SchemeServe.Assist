@@ -164,6 +164,10 @@ Each text of these sections gives at least one item, so no text disappears.
 | Statement of Fact | `Quotation`, and `On Cover` |
 | Policy Schedule | `On Cover`. Record type `All` includes adjustments and renewals. |
 
+These are the defaults when the specification does not say when. Code reads the statuses from the specification first.
+The person can choose other statuses, or one record type. A document with no status has no rule, and a person adds it to a case by hand.
+The condition of each rule is `Always Run`. The rules come after the other rules of the bundle.
+
 ### Review
 
 The review has a "Documents" part with two entries. Each entry shows:
@@ -187,6 +191,8 @@ The order of the import stays as it is: lookups, endorsements, templates, questi
 - The template needs the scheme first, and its insurer when it is not 0. Core does not check the system ids in the file.
 - The rule needs the template first, because it names the template.
 - The insurer must be on the scheme before a quote can produce a document.
+- The two files have no id that only Publish gives. They print questions by system id, and a new scheme keeps each system id. So the templates can come before Publish.
+- A token with a risk group id cannot work in this order, because Publish creates that id after the template step. The writer has no such token, and the check of the file refuses it.
 
 The answer 202 of `:uploaddocument` is not a problem. Core moves the file and updates the record before it answers (`DTA/BLL/DocumentTemplateService.cs:189-253`).
 Only the first upload to FileUploadsApi is asynchronous. The import already uploads first, and then reads back that the file is in storage.
