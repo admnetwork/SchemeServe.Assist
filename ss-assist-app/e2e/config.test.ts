@@ -183,7 +183,7 @@ describe("the config of pnpm e2e", () => {
     expect(process.env.ASSIST_E2E_AI_MODE ?? "").toBe("");
     const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
     expect(server?.command).toContain("--config wrangler.toml --local ");
-    expect(server?.command).toContain(" --var E2E_AI_MODE:replay --var E2E_RECORDER_URL:http://127.0.0.1:8792");
+    expect(server?.command).toContain(` --var E2E_AI_MODE:replay --var E2E_RECORDER_URL:${recorderUrlOf(process.env)}`);
     const recordings = join(fileURLToPath(new URL("./corpus/presentation", import.meta.url)), "recordings");
     expect(config.metadata).toEqual({ aiEnv: { ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: recordings } });
     const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
