@@ -27,24 +27,21 @@ const actions = ({ actions: all }: Rule) => all.map(({ actionTypeName, parameter
 const conditions = ({ conditions: all }: Rule) => all.map(({ conditionTypeName, operator, testValue, parameters }) => [conditionTypeName, operator.known ? operator.name : "", testValue, ...parameters.map(({ value }) => value)]);
 
 describe("the rules that remove endorsements", () => {
-  it("removes each endorsement that a trigger adds, one time, in the first rule, for each case", () => {
+  it("removes each endorsement that a trigger adds, one time, in its own rule, before each rule that adds one", () => {
     const rules = rulesOf([refer(), trigger("K-01", POLICY), trigger("K-02", test("VetYN", "is", "No"), { insurerId: 7 }), trigger("K-01", test("FenceYN", "is", "No"))]);
-    expect(rules.map(actions)).toEqual([["Remove Endorsement K-01", "Remove Endorsement K-02"], ["Refer 9"], ["Include Endorsement K-01"], ["Include Endorsement K-02"], ["Include Endorsement K-01"]]);
+    expect(rules.map(actions)).toEqual([["Remove Endorsement K-01"], ["Remove Endorsement K-02"], ["Refer 9"], ["Include Endorsement K-01"], ["Include Endorsement K-02"], ["Include Endorsement K-01"]]);
     expect(rules[0]).toMatchObject({ priority: 1, insurerId: 0, enabled: true, caseRecordType: "All", caseRecordStatus: "Quotation" });
-    expect(conditions(rules[0]!)).toEqual([["Always Run", "Equal_To", "true"]]);
-    expect(rules.map(({ priority }) => priority)).toEqual([1, 2, 3, 4, 5]);
-    expect(new Set(rules.map(({ ruleId }) => ruleId)).size).toBe(5);
+    expect(rules.slice(0, 2).map(conditions)).toEqual([[["Always Run", "Equal_To", "true"]], [["Always Run", "Equal_To", "true"]]]);
+    expect(rules.map(({ priority }) => priority)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(new Set(rules.map(({ ruleId }) => ruleId)).size).toBe(6);
   });
 
   it("also removes the endorsement of each property, with a condition that is true for each row", () => {
     const rules = rulesOf([trigger("K-01", POLICY), trigger("K-02", ROW), trigger("K-03", { ...test("Kennels_Value", "more-than", "5"), measure: "total" })]);
-    expect(rules.slice(0, 2).map(actions)).toEqual([
-      ["Remove Endorsement K-01", "Remove Endorsement K-02", "Remove Endorsement K-03"],
-      ["Remove Endorsement K-02", "Remove Endorsement K-03"],
-    ]);
+    expect(rules.slice(0, 5).map(actions)).toEqual([["Remove Endorsement K-01"], ["Remove Endorsement K-02"], ["Remove Endorsement K-03"], ["Remove Endorsement K-02"], ["Remove Endorsement K-03"]]);
     // The key column has an answer on each row, and each value is at least the empty text.
-    expect(conditions(rules[1]!)).toEqual([["Get Multipage Child (by name)", "Greater_Than_Or_EqualTo", "", "Kennels", "Name"]]);
-    expect(rules[1]).toMatchObject({ priority: 2, insurerId: 0, caseRecordType: "All" });
+    for (const rule of rules.slice(3, 5)) expect(conditions(rule)).toEqual([["Get Multipage Child (by name)", "Greater_Than_Or_EqualTo", "", "Kennels", "Name"]]);
+    expect(rules[3]).toMatchObject({ priority: 4, insurerId: 0, caseRecordType: "All" });
   });
 
   it("has no rule for the rows when SchemeServe adds the endorsement to the case", () => {
@@ -53,6 +50,12 @@ describe("the rules that remove endorsements", () => {
     expect(rulesOf([trigger("K-01", test("Claims_Roof", "is", "Thatch"))])).toHaveLength(2);
     expect(rulesOf([trigger("K-01", count)])).toHaveLength(2);
     expect(rulesOf([trigger("K-01", ROW)], noKey)).toHaveLength(2);
+  });
+
+  // SchemeServe reads a comma or a slash as the end of an identifier, so such a rule would remove or add another endorsement.
+  it.each(["K-01,K-02", "K-01/K-02"])("makes no rule for the identifier %s", (identifier) => {
+    const one = trigger("K-01", POLICY);
+    expect(() => rulesOf([{ ...one, result: { ...one.result, endorsement: identifier } }])).toThrow(/comma or a slash/);
   });
 
   it("makes no rule that removes when no trigger adds an endorsement", () => {

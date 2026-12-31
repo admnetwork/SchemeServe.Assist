@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reviewSet, withoutInsurer } from "../../../test/rules-review";
 import { column, question } from "../../../test/question-set-builder";
+import { rule, show } from "../../../test/property-owners-set";
 import { ratingRecord } from "../bundle/ratings";
 import { bundleRecords } from "../bundle/mapping";
 import type { QuestionSet } from "../question-set/types";
@@ -13,6 +14,7 @@ import { withSchemeId } from "./rules/record";
 
 const SET = withoutInsurer(reviewSet());
 const BUILD = { set: SET, lookups: [] };
+const eachQuestion = (set: QuestionSet, change: (one: QuestionSet["questionPages"][number]["questions"][number]) => QuestionSet["questionPages"][number]["questions"][number]) => ({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map(change) })) });
 const names = ({ questionPages }: QuestionSet) => questionPages[0]!.questions.map(({ formName }) => formName);
 const adds = (name: string, more: object = {}): AddPart => ({ set }) => ({
   set: { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, question(name, "YesNo")] } : page)) },
@@ -56,6 +58,26 @@ describe("withParts", () => {
     const moved = { ...SET, questionPages: SET.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, columns: [column("New"), ...one.columns] })) })) };
     expect(() => withParts(BUILD, { ratings: () => ({ set: moved }) })).toThrow(/ratings/);
     expect(() => withParts(BUILD, { ratings: () => ({ set: { ...SET, riskGroups: [] } }) })).toThrow(/ratings/);
+  });
+
+  it.each<[string, (set: QuestionSet) => QuestionSet]>([
+    ["the options", (set) => eachQuestion(set, (one) => ({ ...one, options: [] }))],
+    ["a key column", (set) => eachQuestion(set, (one) => ({ ...one, columns: one.columns.map((own) => ({ ...own, key: false })) }))],
+    ["the order of the pages", (set) => ({ ...set, questionPages: [...set.questionPages].reverse() })],
+    ["a trigger", (set) => ({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questionTriggers: [] })) })],
+    ["a loading", (set) => ({ ...set, riskGroups: set.riskGroups.map((group) => ({ ...group, modifiers: [] })) })],
+  ])("refuses a part that changes %s", (_name, change) => {
+    const [first] = SET.riskGroups;
+    const modifier = { text: "Fee", formName: "Fee_1", isRate: false, isFee: true, insurerValues: null, cancellationCalculation: "None", type: "Loading" } as unknown as (typeof SET.riskGroups)[number]["modifiers"][number];
+    const page = { ...SET.questionPages[0]!, questionPageId: "PageNext", questions: [], questionTriggers: [show("Dogs", rule("VetYN", "EQUAL", "String", "Yes"))] };
+    const set = { ...SET, questionPages: [...SET.questionPages, page], riskGroups: [{ ...first!, modifiers: [modifier] }] };
+    expect(() => withParts({ set, lookups: [] }, { ratings: () => ({ set: structuredClone(set) }) })).not.toThrow();
+    expect(() => withParts({ set, lookups: [] }, { ratings: () => ({ set: change(set) }) })).toThrow(/ratings/);
+  });
+
+  it("refuses a build that has its parts, because a second call would lose the reasons of the first", () => {
+    const one = withParts(BUILD, { rules: () => ({ reasons: ["blocked"] }) });
+    expect(() => withParts(one, { ratings: () => ({}) })).toThrow(/one call/);
   });
 
   it("names each kind that no part gives", () => {

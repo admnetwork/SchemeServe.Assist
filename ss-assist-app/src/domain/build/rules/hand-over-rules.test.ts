@@ -3,7 +3,8 @@ import { builtPlan } from "../../../../test/built-plan";
 import { loadedFile } from "../../../../test/reference-bundle";
 import { KENNEL_SPEC } from "../../../../test/rule-match";
 import { adds, listSpec, refer, reviewSet, runMatch, withoutInsurer, type Replies } from "../../../../test/rules-review";
-import { removedIdentifiers, REMOVED_TEXT } from "../../bundle/removed-endorsements";
+import { planUnitKey } from "../../bundle/import-plan";
+import { NO_INCLUDE_TEXT, removedIdentifiers, REMOVED_TEXT, STAYS_TEXT } from "../../bundle/removed-endorsements";
 import { NO_RULES_TEXT } from "../../bundle/origin";
 import { needsWordingMark, WORDING_NEEDED } from "../../bundle/wording-needed";
 import { checkBundle } from "../../bundle/check";
@@ -85,6 +86,44 @@ describe("the rules in the hand over", () => {
     expect(builtPlan(files, manifest).steps.find(({ kind }) => kind === "rules")?.notes).toEqual([REMOVED_TEXT(["K-01"])]);
     const none = await builtBundle(contentOf(open(SPEC, { ...REPLIES, "- C": [] }).build()), ID);
     expect(builtPlan(none.files, none.manifest).steps.find(({ kind }) => kind === "rules")?.notes).toBeUndefined();
+  });
+
+  // One rule removes one endorsement, so a choice at the import about one endorsement has no effect on another one.
+  describe("when the person leaves out a part of it at the import", () => {
+    const kept = async () => {
+      const { files, manifest } = await builtBundle(contentOf(open(SPEC.replace("- C rule", "- C rule\n- D rule"), { ...REPLIES, "- D": [adds("D rule", "K-02")] }).build()), ID);
+      const named = bundleRecords(files, manifest).flatMap(({ unit, body }) => {
+        const values = unit.kind === "rule" ? (body as { actions: { parameters: { name: string; value: string }[] }[] }).actions.flatMap(({ parameters }) => parameters.filter(({ name }) => name === "EndorsementValue")) : [];
+        return values.map(({ value }) => ({ value, key: planUnitKey(unit) }));
+      });
+      const keysOf = (identifier: string) => named.filter(({ value }) => value === identifier).map(({ key }) => key);
+      const endorsementKey = (identifier: string) => planUnitKey(bundleRecords(files, manifest).find(({ unit, body }) => unit.kind === "endorsement" && (body as { identifier: string }).identifier === identifier)!.unit);
+      const plan = (...left: string[]) => builtPlan(files, manifest, undefined, left);
+      const notes = (made: ReturnType<typeof plan>) => made.steps.find(({ kind }) => kind === "rules")?.notes ?? [];
+      return { keysOf, endorsementKey, plan, notes };
+    };
+
+    it("keeps the rule that removes another endorsement", async () => {
+      const { keysOf, endorsementKey, plan, notes } = await kept();
+      const made = plan(endorsementKey("K-01"));
+      const out = made.leftOut.map(({ key }) => key);
+      expect(keysOf("K-01").every((key) => out.includes(key))).toBe(true);
+      expect(keysOf("K-02").some((key) => out.includes(key))).toBe(false);
+      expect(notes(made)).toEqual([REMOVED_TEXT(["K-02"])]);
+    });
+
+    it("leaves out the rule that removes an endorsement when no rule adds it", async () => {
+      const { keysOf, plan, notes } = await kept();
+      const [remove, add] = keysOf("K-01");
+      const made = plan(add!);
+      expect(made.leftOut).toContainEqual(expect.objectContaining({ key: remove, by: "dependency", reason: NO_INCLUDE_TEXT(["K-01"]) }));
+      expect(notes(made)).toEqual([REMOVED_TEXT(["K-02"])]);
+    });
+
+    it("says that an endorsement stays when only its removal is out", async () => {
+      const { keysOf, plan, notes } = await kept();
+      expect(notes(plan(keysOf("K-01")[0]!))).toEqual([REMOVED_TEXT(["K-02"]), STAYS_TEXT(["K-01"])]);
+    });
   });
 
   // SchemeServe reads "K-01/K-02" as two identifiers, so the rule could remove K-02, which only a person adds. Task 10 refuses the record.
