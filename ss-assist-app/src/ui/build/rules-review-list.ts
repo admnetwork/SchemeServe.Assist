@@ -163,11 +163,20 @@ export function coveredText(row: Row, source: ReviewSource): string {
 // What each empty date does to a rule on an age or a period.
 export const noDateTexts = ({ rule, dateQuestions }: Row): string[] => dateQuestions.map((one) => RULES_TEXT.noDate(one.text, { ...one, isDecline: rule?.result.kind === "decline" }));
 
+// The texts that already refer some of the cases of a referral with no level, so that the person sees the two texts together.
+export const narrowerTexts = (row: Row): string[] => row.narrower.map(({ level, source }) => RULES_TEXT.narrower(quotedOf(row, source) ?? titleOf(row), placeOf(source, null), level));
+
 // The question about all rows, or null. When the text of the effect is on the page, the question does not say the effect again.
 export function allRowsText(row: Row): string | null {
   if (!isOnAllRows(row)) return null;
   return row.sources.some(({ isCovered, untested }) => !isCovered && untested?.includes(ALL_ROWS_TEXT)) ? RULES_TEXT.rowsOrAll : RULES_TEXT.allRows;
 }
+
+// True when the only question is if the text is about one row or about all of them. The conditions then test each part of the text.
+export const isOnlyRows = ({ sources }: Row): boolean => {
+  const kinds = sources.flatMap(({ isCovered, untested, untestedKinds }) => (isCovered || untested === null ? [] : untestedKinds.length === 0 ? [null] : untestedKinds));
+  return kinds.length > 0 && kinds.every((kind) => kind === "all-rows");
+};
 
 const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
 

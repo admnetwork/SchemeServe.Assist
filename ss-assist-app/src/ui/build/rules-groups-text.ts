@@ -1,3 +1,4 @@
+import type { NotWritten } from "../../domain/build/spec-suggest";
 import type { GroupAnswer, GroupKind } from "../../domain/build/rules/decision-groups";
 import { plural } from "../text";
 import { START_ON_ADJUSTMENT } from "./rules-review-text";
@@ -23,8 +24,8 @@ const KINDS: Record<GroupKind, Words> = {
     name: "rules that need one question",
   },
   "missing-fact": {
-    title: (count) => `${rules(count)} ${count === 1 ? "needs" : "need"} a fact that no question asks for. Do you leave ${count === 1 ? "it" : "them"} out?`,
-    note: "SchemeServe does not check these facts. If you leave a rule out, the underwriter must check it by hand on each case.",
+    title: (count) => `${rules(count)} ${count === 1 ? "needs" : "need"} a fact that no question asks for. Do you add a question?`,
+    note: "One question can give the fact for more than one rule. SchemeServe does not check a fact with no question. If you leave a rule out, the underwriter must check it by hand on each case.",
     name: "rules that need a fact",
   },
   "no-action": {
@@ -134,12 +135,14 @@ export const GROUP_TEXT = {
   lostDeclines: (count: number) => `You left out ${plural(count, "decline", "declines")}. SchemeServe can now give a price for such a case.`,
   // For a rule with no condition, because it has no rule in words.
   textAction: { refer: "The text asks for a referral.", decline: "The text declines the case.", "endorsement-trigger": "The text adds an endorsement.", none: "The text gives no action." },
-  noSuggestion: "Assist has no suggested question for these rules. You can add a question and the rules in SchemeServe after the import. Or add the question to the specification, and load it again. A new load removes this build and your decisions.",
+  noSuggestion: "Assist has no suggested question for these rules, so write the question here.",
   isNew: "New after your answer.",
   // added: the rules that were not in the group at the time of the answer. back: the ones whose answer the person took back.
   openAgain: (added: number, back: number) =>
     `This question is open again: ${[...(added > 0 ? [`${rules(added)} ${added === 1 ? "is" : "are"} new, or ${added === 1 ? "has" : "have"} a new result`] : []), ...(back > 0 ? [`you took back your answer for ${rules(back)}`] : [])].join(", and ")}.`,
   change: "Change",
+  // Opens the form for a question of the person.
+  writeQuestion: "Add one question for these rules",
   oneByOne: "Decide each rule",
   allTogether: "Close the single rules",
   // After "Change", when no choice for all of the group is left.
@@ -156,13 +159,35 @@ export const GROUP_TEXT = {
     forSome: (count: number) => `Can one suggested question give the fact for some of these ${rules(count)}?`,
     // These rules have conditions, so the person can also build them as they are.
     partTitle: (count: number) => `${rules(count)} ${count === 1 ? "tests only a part of its text" : "test only a part of their text"}, and no question asks for the other part`,
-    part: "Assist has no suggested question for the other part. Build the rule without it, or leave it out. After the import, you can add the question and the rule in SchemeServe.",
-    // A person cannot add a question to a build by hand.
-    noSuggestion: (count: number) => `Assist has no suggested question for ${count === 1 ? "it" : "them"}. Leave ${count === 1 ? "the rule" : "the rules"} out, and add the question and ${count === 1 ? "the rule" : "the rules"} in SchemeServe after the import. Or add the question to the specification, and load it again. A new load removes this build and your decisions.`,
+    part: "Assist has no suggested question for the other part. Add a question at the rule, build the rule without the part, or leave it out.",
+    noSuggestion: (count: number) => `Assist has no suggested question for ${count === 1 ? "it" : "them"}. Use “Add a question” at ${count === 1 ? "the rule" : "each rule"}, and write the question. Or leave ${count === 1 ? "the rule" : "the rules"} out.`,
     note: "One question can give the fact for more than one rule. Select these rules, and choose the question.",
     open: (isOpen: boolean) => (isOpen ? "Close the selection" : "Select rules for one question"),
     legend: "Rules that need the same question",
     question: "Question for the selected rules",
     choose: "Choose a question",
   },
+} as const;
+
+// The form for a question that the person writes.
+const PROBLEMS: Partial<Record<NotWritten["why"], string>> = {
+  "no-text": "Type the question.",
+  options: "Give two or more different answers, each one on its own line.",
+  "long-option": "An answer is too long. Make it shorter.",
+  table: "The build does not have this table now. Choose another place.",
+};
+export const QUESTION_TEXT = {
+  form: (name: string) => `New question: ${name}`,
+  note: "Ask for the fact, and not for the decision. The question is optional in the question set. After the reading, look at each rule again.",
+  legend: "Rules that need the question",
+  text: "Question",
+  type: "Answer",
+  answers: "Answers to choose, one on each line",
+  place: "Place",
+  choosePlace: "Choose a place",
+  page: (title: string) => `Page “${title}”, one time for the policy`,
+  table: (text: string) => `Each row of “${text}”`,
+  send: "Add the question",
+  suggested: "Or write a new question:",
+  problem: ({ why, same }: NotWritten, text: string) => (why === "asked" ? `The build already asks “${same ?? text}” at this place.` : (PROBLEMS[why] ?? "The build cannot have this question. Change the words or the place.")),
 } as const;

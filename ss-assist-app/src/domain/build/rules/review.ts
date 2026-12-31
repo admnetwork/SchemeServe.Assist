@@ -316,8 +316,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
     const warning = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
     const isBuildable = BUILDABLE.includes(kind) && (warning?.reason ?? null) === null;
-    const canEndorse = isRule && isUnnamed(rule!.result);
-    const endorsement = canEndorse ? (choice.endorsement ?? null) : (rule?.result.endorsement ?? null);
+    // The compare already put in the endorsement that the person chose.
+    const canEndorse = isRule && rule!.sources.every((source) => source.isNamedByPerson || isUnnamed(source.result));
+    const endorsement = rule?.result.endorsement ?? null;
     const endorsementChoices = canEndorse ? unique([...near.flatMap((name) => identifiers.find((other) => sameIdentifier(name, other)) ?? []), ...identifiers]) : [];
     const record = rule?.result.kind === "endorsement-trigger" ? recordFor(endorsement) : undefined;
     const isTrigger = rule?.result.kind === "endorsement-trigger" && isRule;

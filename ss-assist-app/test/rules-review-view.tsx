@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { expect, vi } from "vitest";
 import type { RulesInput } from "../src/domain/build/rules/match-reply";
 import { specSections } from "../src/domain/build/spec-sections";
-import type { Suggestion } from "../src/domain/build/spec-suggest";
+import { writeQuestion, type MissingFact, type PlaceInSpec, type Suggestion, type WrittenQuestion } from "../src/domain/build/spec-suggest";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { RulesReview, type RulesActivity } from "../src/ui/build/RulesReview";
 import { useRulesReview } from "../src/ui/build/useRulesReview";
@@ -24,10 +24,10 @@ export function suggestionFor(text: string, [first = "", ...others]: readonly st
 export const VET: Suggestion = { ...suggestionFor("", [""]), at: 0 };
 
 export type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
-export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; pictures?: { page: number; start: number; end: number }[] };
+export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; gives?: readonly string[]; onFacts?: (facts: readonly MissingFact[]) => void; pictures?: { page: number; start: number; end: number }[] };
 
 // The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
-export async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions = [], isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
+export async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions: known = [], gives, onFacts, isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
     const body = JSON.parse(String(init.body)) as RulesInput;
@@ -38,11 +38,25 @@ export async function open(text: string, replies: Replies = {}, { answer = () =>
   const activity = vi.fn<(now: RulesActivity | undefined) => void>();
   const calls = { send: api.fetch, onCall: vi.fn(), onSessionEnded: vi.fn(), onActivity: activity };
   const sections = specSections(text);
+  const written: (WrittenQuestion & { places: readonly PlaceInSpec[] })[] = [];
   function Page({ given, isReady }: { given: QuestionSet; isReady: boolean }) {
     const [accepted, setAccepted] = useState<string[]>([]);
+    const [suggestions, setSuggestions] = useState(known);
     const suggested = useMemo(
-      () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]) }),
-      [accepted],
+      () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]),
+        suggestFor: (facts: readonly MissingFact[]) => {
+          onFacts?.(facts);
+          if (gives !== undefined) setSuggestions([suggestionFor(text, gives)]);
+          return true;
+        },
+        write: (question: WrittenQuestion, places: readonly PlaceInSpec[]) => {
+          const result = writeQuestion(undefined, given, sections, question, places);
+          if ("why" in result) return result;
+          written.push({ ...question, places });
+          setAccepted((old) => [...old, result.id]);
+          return { id: result.id };
+        } }),
+      [accepted, given, suggestions],
     );
     const now = fits && accepted.length > 0 ? FULL : given;
     const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set: now, pictures, suggested });
@@ -54,7 +68,7 @@ export async function open(text: string, replies: Replies = {}, { answer = () =>
     await waitFor(() => expect(screen.queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
     await waitFor(() => expect(status()).not.toBe(""));
   }
-  return { bodies, activity, use: (next: QuestionSet) => view.rerender(<Page given={next} isReady={isReady} />), ready: (isOn: boolean) => view.rerender(<Page given={set} isReady={isOn} />) };
+  return { bodies, activity, written, use: (next: QuestionSet) => view.rerender(<Page given={next} isReady={isReady} />), ready: (isOn: boolean) => view.rerender(<Page given={set} isReady={isOn} />) };
 }
 
 export const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });

@@ -222,6 +222,12 @@ async function readRules() {
   await screen.findByRole("list", { name: "Rules to decide" });
   // One group with its answer.
   fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules that apply at a step/ }));
+  // The form for a question of the person. The button is off while Assist looks for the questions of these rules.
+  await waitFor(() => {
+    if (proposal().getByRole("button", { name: /^Add one question for these rules/ }).matches(":disabled")) throw new Error("Assist looks for the questions.");
+  });
+  fireEvent.click(proposal().getByRole("button", { name: /^Add one question for these rules/ }));
+  await proposal().findByRole("form", { name: /^New question/ });
   // The form for a wording.
   fireEvent.click(proposal().getByRole("button", { name: /^Decide each rule: rules with no wording/ }));
   fireEvent.click(await proposal().findByRole("button", { name: /^Type or paste the wording: Adds endorsement Night/ }));
