@@ -11,6 +11,8 @@ const DIRECT = /(?:(?<![a-z])[x×*]|\btimes|\bmultipl(?:y|ied|ies)\b[^.;\d]*\bby
 // "Multiply by 1.15 for two rings, and by 1.40 for three": the second number has only "by". Another verb between the two takes it away.
 const LATER = /\bmultipl(?:y|ied|ies)\b(?![\s\S]*\b(?:add|increas|reduc|load|discount|deduct|divid|plus|minus|less|more)\w*)[\s\S]*\bby\s*$/i;
 const HEADER = /\b(?:factor|multiplier|multiply by)\b/i;
+// "Loading factor: 50%" is a loading of 50%, and not a half of the premium.
+const LOADING_HEADER = /\b(?:loadings?|discounts?|increases?|reductions?)\b/i;
 const PERCENT = /^\s*(?:%|per ?cent\b)/i;
 const OTHER_UNIT = /^\s*(?:per\b(?! ?cent)|for each\b|for every\b)/i;
 const AMOUNT = /(?:[£€$]|\b(?:GBP|EUR|USD))\s*$/i;
@@ -18,13 +20,15 @@ const AMOUNT = /(?:[£€$]|\b(?:GBP|EUR|USD))\s*$/i;
 // The unit of a factor: "times" for 1.15, and "percent" for 115%. Undefined: it is no factor.
 function factorUnit(value: number, text: string, header: readonly string[]): "times" | "percent" | undefined {
   const isPlain = ({ before, after }: { before: string; after: string }) => !OTHER_UNIT.test(after) && !AMOUNT.test(before);
-  const inColumn = HEADER.test(columnHeader(text, header, value) ?? "");
+  const title = columnHeader(text, header, value) ?? "";
+  const inColumn = HEADER.test(title);
   const own = (text.includes("|") ? [text] : sentencesOf(text)).flatMap((sentence) => numberPlaces(sentence, value).map((place) => ({ ...place, sentence })));
   const isAll = own.length > 0 && own.every(({ sentence, ...place }) => {
     if (!isPlain(place)) return false;
     if (inColumn || DIRECT.test(place.before)) return true;
     return LATER.test(sentence.slice(0, sentence.indexOf(place.before) + place.before.length));
   });
+  if (isAll && LOADING_HEADER.test(title) && own.some(({ after }) => PERCENT.test(after))) return undefined;
   return !isAll ? undefined : own.every(({ after }) => PERCENT.test(after)) ? "percent" : own.some(({ after }) => PERCENT.test(after)) ? undefined : "times";
 }
 
