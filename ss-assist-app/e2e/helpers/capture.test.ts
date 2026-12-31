@@ -76,10 +76,11 @@ describe("attachCapture", () => {
     };
     expect(await send("POST", `${LABS}/auth/token`, counted)).toEqual(["continue"]);
     expect(await send("GET", `${LABS}/users/self`, counted)).toEqual(["continue"]);
-    expect(await send("POST", `${LABS}/quote/3f6c1e2a-0000-4000-8000-000000000001:validate-all`, counted)).toEqual(["continue"]);
+    expect(await send("POST", `${LABS}/logs/search/adm`, counted)).toEqual(["continue"]);
+    expect((await send("POST", `${LABS}/quote/3f6c1e2a-0000-4000-8000-000000000001:validate-all`, counted)).join()).toMatch(/^abort/);
     await capture.settled(1000);
     expect(reads).toBe(0);
-    expect(log.result().mocks).toEqual([]);
+    expect(log.result().mocks.map((mock) => mock.name)).toEqual(["quote-validate-all.json"]);
   });
 
   it("names a reply that failed or that did not end, and does not wait for it past the limit", async () => {

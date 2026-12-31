@@ -62,6 +62,23 @@ describe("the baseline and the recordings of a corpus entry", () => {
 });
 
 // The real corpus (slice 5 Task 31). ASSIST_E2E_CORPUS turns it on. It is in inputs/ of the primary checkout.
+describe("the submission of a corpus entry", () => {
+  it("can be a Word file", () => {
+    const dir = copyOfPresentation(() => {});
+    expect(readEntry(dir).submissionPath).toBe(join(dir, "submission.pdf"));
+    rmSync(join(dir, "submission.pdf"));
+    expect(() => readEntry(dir)).toThrow(/has no submission\.pdf or submission\.docx/);
+    writeFileSync(join(dir, "submission.docx"), "synthetic");
+    expect(readEntry(dir).submissionPath).toBe(join(dir, "submission.docx"));
+  });
+
+  it("must be one file", () => {
+    const dir = copyOfPresentation(() => {});
+    writeFileSync(join(dir, "submission.docx"), "synthetic");
+    expect(() => readEntry(dir)).toThrow(/submission\.pdf and submission\.docx.*one/);
+  });
+});
+
 describe("the corpora of a run", () => {
   function realCorpus(id: string, change: (entry: Record<string, unknown>) => void = () => {}): string {
     const dir = copyOfPresentation((entry) => {

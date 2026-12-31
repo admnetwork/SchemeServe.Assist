@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken } from "../../test/fake-fetch";
+import { presentationEntry } from "../corpus/builders";
 import { CaptureLog, decideRequest, type CaptureReply } from "./captureFilter";
 import { findMock } from "./mocks";
 
@@ -29,18 +30,22 @@ describe("decideRequest", () => {
     expect(decide("GET", `${LABS}/insurers/?schemes=910055&Skip=0`)).toEqual({ action: "allow", save: true });
   });
 
-  it("allows sign-in, the user record, the preflight, the check, and the read POST, and saves none of them", () => {
+  it("allows sign-in, the user record, the preflight, and the read POST, and saves none of them", () => {
     for (const [method, path] of [
       ["POST", "/auth/token"],
       ["POST", "/auth/refresh"],
       ["GET", "/users/self"],
       ["GET", "/Users/Self/"],
       ["OPTIONS", "/schemes/910055"],
-      ["POST", `/quote/${REQUEST_ID}:validate-all`],
       ["POST", "/logs/search/adm"],
     ] as const) {
       expect(decide(method, `${LABS}${path}`), `${method} ${path}`).toEqual({ action: "allow", save: false });
     }
+  });
+
+  // Nic, 2026-12-31: the capture does not send the check. SchemeServe keeps a copy of its request, with client data.
+  it("aborts the check of a quote, and saves nothing of it", () => {
+    expect(decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`)).toEqual({ action: "abort", reason: "check" });
   });
 
   it("aborts each write, also a write that Assist itself can send, and each unknown method or route", () => {
@@ -168,13 +173,40 @@ describe("the saved mocks", () => {
   });
 });
 
+// Nic, 2026-12-31: a run must not stop when the model reads the client name in another way.
+describe("the client search", () => {
+  it("matches any client name, and keeps the other query values", () => {
+    const { mocks, notes } = logOf(reply(`${LABS}/clients/?search=Synthetic%20Person&Size=100&Skip=0`, { items: [] })).result();
+    expect(mocks).toEqual([{ name: "clients.json", file: { openapi: { method: "GET", route: "/clients/" }, query: { Size: "100", Skip: "0" }, data: { items: [] } } }]);
+    expect(findMock(mocks, "GET", new URL(`${LABS}/clients/?search=Other%20Name&Size=100&Skip=0`))?.name).toBe("clients.json");
+    expect(notes).toEqual([]);
+  });
+
+  it("keeps the search text of each other route", () => {
+    const { mocks } = logOf(reply(`${LABS}/schemes/?Search=Synthetic`, {})).result();
+    expect(mocks[0]?.file.query).toEqual({ Search: "Synthetic" });
+  });
+});
+
+describe("the check of a quote", () => {
+  it("gets one made-up Valid reply, equal to the mock of the synthetic corpus, and a note that says so", () => {
+    const log = new CaptureLog(SCOPE);
+    log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
+    log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
+    const { mocks, notes } = log.result();
+    expect(mocks).toEqual([{ name: "quote-validate-all.json", file: JSON.parse(presentationEntry()["mocks/quote-validate-all.json"] as string) as unknown }]);
+    expect(findMock(mocks, "POST", new URL(`${LABS}/quote/3f6c1e2a-0000-4000-8000-000000000002:validate-all`))?.name).toBe("quote-validate-all.json");
+    expect(notes).toEqual(["Blocked: POST /quote/{requestId}:validate-all (2 times, the check of a quote). The mock is a made-up Valid reply."]);
+  });
+});
+
 describe("the notes", () => {
   it("names each POST that still needs a mock by hand, once, with the file to add, and no id and no body", () => {
     const log = new CaptureLog(SCOPE);
     log.decide("POST", `${LABS}/auth/token`);
-    log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
-    log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
-    expect(log.result().notes).toEqual(["Needs a mock by hand: POST /quote/{requestId}:validate-all. Add mocks/quote-validate-all.json. Its data must be the real reply of this capture."]);
+    log.decide("POST", `${LABS}/logs/search/adm`);
+    log.decide("POST", `${LABS}/logs/search/adm`);
+    expect(log.result().notes).toEqual(["Needs a mock by hand: POST /logs/search/adm. Add mocks/logs-search-adm.json. Its data must be the real reply of this capture."]);
     const other = new CaptureLog(SCOPE);
     other.decide("POST", `${LABS}/logs/search/adm`);
     expect(other.result().notes).toEqual(["Needs a mock by hand: POST /logs/search/adm. Add mocks/logs-search-adm.json. Its data must be the real reply of this capture."]);
