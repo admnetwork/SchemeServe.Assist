@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { limitMinutesOf } from "./spec-live-limit.mjs";
 import { mainSpecLive, nextFolder, parseSpecArgs, type SpecLiveDeps } from "./spec-live-tier.mjs";
 
 // The launcher of the start-to-end run. The keychain lookup and the child runner are fake, so no child starts.
@@ -96,6 +97,17 @@ describe("mainSpecLive", () => {
     expect(await mainSpecLive({ ...deps, run: async (...args) => (await deps.run(...args), 2) })).toBe(2);
     expect(calls).toHaveLength(1);
   });
+});
+
+it("takes the limit of a run from the env, and starts no child with a bad one", async () => {
+  expect([{}, { ASSIST_E2E_SPEC_LIMIT_MINUTES: "" }, { ASSIST_E2E_SPEC_LIMIT_MINUTES: "90" }].map(limitMinutesOf)).toEqual([60, 60, 90]);
+  for (const bad of ["0", "-5", "1.5", "an hour", "100000"]) expect(() => limitMinutesOf({ ASSIST_E2E_SPEC_LIMIT_MINUTES: bad })).toThrow(/whole number of minutes from 1 to 1440/);
+  const good = setup({ env: { ASSIST_E2E_SPEC_LIMIT_MINUTES: "90" } });
+  expect(await mainSpecLive(good.deps)).toBe(0);
+  expect(good.calls[1]!.env.ASSIST_E2E_SPEC_LIMIT_MINUTES).toBe("90");
+  const bad = setup({ env: { ASSIST_E2E_SPEC_LIMIT_MINUTES: "soon" } });
+  expect(await mainSpecLive(bad.deps)).toBe(1);
+  expect(bad.calls).toEqual([]);
 });
 
 it("counts the folders of one day", () => {

@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiBinding } from "../../src/worker/model";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
@@ -5,6 +8,8 @@ import { chooseAi } from "../ai-mode";
 import { recorderOptionsOf, workerVarFlags } from "../global-setup";
 import { callsModel, isLiveMode } from "../helpers/configParts";
 import { callLines, collectModelCalls, totalsOf, type ModelCalls } from "../spec-live/model-calls";
+import { replayingAi } from "./bindings";
+import { startRecorder } from "./server";
 import { watchingAi } from "./watching";
 
 // The watch mode of the e2e Worker and the collector of its calls, on 127.0.0.1. The model is fake.
@@ -80,6 +85,40 @@ describe("watchingAi", () => {
     expect(isStopped).toBe(true);
     await expect(watchingAi(new FakeAi([{ error: new Error("No capacity.") }]), url).run(MODEL, {})).rejects.toThrow("No capacity.");
     expect(totalsOf(calls.calls)).toMatchObject({ calls: 3, open: 0, failed: 3, withoutUsage: 3 });
+  });
+
+  it("saves each reply in a form that the replay mode gives back with no model call", async () => {
+    const saved = new Map<string, string>();
+    const calls = await collectModelCalls(0, { save: (name, text) => void saved.set(name, text) });
+    open.push(calls);
+    const url = new URL(calls.url);
+    const text = `data: ${JSON.stringify({ response: "Kennel £ é ".repeat(5000) })}\n\ndata: ${JSON.stringify({ usage })}\n\ndata: [DONE]\n\n`;
+    // The parts cut a character of two bytes.
+    const parts = bytes(text);
+    const stream = () => new ReadableStream<Uint8Array>({ start: (controller) => { for (let at = 0; at < parts.length; at += 4001) controller.enqueue(parts.slice(at, at + 4001)); controller.close(); } });
+    const inputs = { messages: [{ role: "user", content: "x".repeat(20_000) }], response_format: { type: "json_schema", json_schema: { name: "build_rules" } } };
+    for (let times = 0; times < 2; times += 1) await new Response((await watchingAi(binding(stream()), url).run(MODEL, inputs)) as ReadableStream).text();
+    const broken = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(bytes("data: half")), pull: (controller) => controller.error(new Error("The stream broke.")) });
+    await expect(new Response((await watchingAi(binding(broken), url).run(MODEL, inputs)) as ReadableStream).text()).rejects.toThrow();
+    expect(totalsOf(calls.calls)).toMatchObject({ calls: 3, open: 0, failed: 1 });
+    const names = [...saved.keys()];
+    expect(names).toEqual([expect.stringMatching(/^replies\/001-build_rules-[0-9a-f]+-1\.json$/), expect.stringMatching(/^replies\/002-build_rules-[0-9a-f]+-2\.json$/), expect.stringMatching(/^replies\/not-complete\/003-build_rules-[0-9a-f]+\.json$/)]);
+    expect(callLines(calls.calls, 0).map(({ reply }) => reply)).toEqual(names);
+    // The recorder of the replay mode takes the folder.
+    const folder = mkdtempSync(join(tmpdir(), "assist-replies-"));
+    try {
+      for (const name of names.slice(0, 2)) writeFileSync(join(folder, name.split("/").at(-1)!), saved.get(name)!);
+      expect(readdirSync(folder)).toHaveLength(2);
+      expect(readFileSync(join(folder, names[0]!.split("/").at(-1)!), "utf8")).toContain("build_rules");
+      const recorder = await startRecorder({ mode: "replay", recordingsDirs: [folder] });
+      try {
+        expect(await new Response((await replayingAi(new URL(recorder.url)).run(MODEL, inputs)) as ReadableStream).text()).toBe(text);
+      } finally {
+        await recorder.stop();
+      }
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("sends no call to the model when the collector does not answer", async () => {

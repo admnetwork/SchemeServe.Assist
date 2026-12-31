@@ -7,12 +7,14 @@ import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
+import { VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
+import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
 import { sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
 import { nextMapping, nextMove, nextSuggestion } from "./policy";
 import { ruleLines } from "./records";
-import { reportText, runSteps, type RunnerDeps } from "./runner";
+import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { STEPS, stepsOf, type Screen, type Step } from "./steps";
 
 // The steps of the start-to-end run on the real app in jsdom, with a fake model and the fake SchemeServe of the run. It finds a change of the
@@ -178,9 +180,9 @@ it("keeps the switch of a cell that refers, so the import has its rule", async (
   expect(notesOf(report).records).toMatchObject({ ratings: 1 });
 }, 90_000);
 
-it("imports with no ratings when the page has a problem that the policy cannot answer, and says so", async () => {
+it("stops at the rating when its only answer removes the table that gives the price of a cover", async () => {
   const core = specCore();
-  // The reply has no value for one rate of the only cover, so the run leaves the rate out, and the cover has no rate.
+  // The reply has no value for one rate of the only cover.
   const model: typeof pathModel = async (url, init) => {
     const response = await pathModel(url, init);
     if ((JSON.parse(String(init.body)) as ActBody).task !== "build-ratings") return response;
@@ -190,8 +192,21 @@ it("imports with no ratings when the page has a problem that the policy cannot a
   };
   const { own } = deps(core, appScreen(core, model, RATED_SPEC));
   const report = await runSteps(STEPS, own);
+  expect(report).toMatchObject({ ok: false, failedStep: "make the rating" });
+  const { error } = report.steps.at(-1)!;
+  expect(error).toMatch(/^The rating needs a person: "Buildings rate, Thatch: .+" The only other answer removes the table "Buildings rate", which gives the price of a cover\./);
+  expect(error).toContain("--no-ratings");
+  // The table is still there, and nothing was imported.
+  expect((notesOf(report).choices as { choice: string }[]).filter(({ choice }) => choice.startsWith("Leave out Buildings"))).toEqual([]);
+  expect(readPage().buttons.some(({ name }) => name === "Leave out Buildings rate")).toBe(true);
+  expect(readPage().switches.find(({ name }) => name === "Import with no ratings")).toMatchObject({ isOn: false });
+  expect(core.posts.filter(({ path }) => path !== "/logs/sink")).toEqual([]);
+}, 90_000);
+
+it("imports with no ratings when the run asks for it", async () => {
+  const core = specCore();
+  const report = await runSteps(stepsOf({ hasRatings: false }), deps(core, appScreen(core, pathModel, RATED_SPEC)).own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
-  expect(notesOf(report).rating).toMatch(/^The run left out the rating: /);
   expect(report.leftOut.some(({ place }) => place === "The rating")).toBe(true);
   expect(notesOf(report).records).toMatchObject({ ratings: 0 });
 }, 90_000);
@@ -240,7 +255,34 @@ it("stops at the limit of the run", async () => {
     }
   });
   const report = await runSteps([wait, wait], deps(specCore(), quiet, { now: () => time }).own);
-  expect(report.steps).toMatchObject([{ ok: false, error: "The run reached its limit of 30 minutes." }]);
+  expect(report.steps).toMatchObject([{ ok: false, error: "The run reached its limit of 60 minutes." }]);
+  expect(reportText(report)).toContain("FAILED  wait");
+  time = 0;
+  expect((await runSteps([wait], deps(specCore(), quiet, { now: () => time, limitMs: 90 * 60_000 }).own)).steps[0]!.error).toBe("The run reached its limit of 90 minutes.");
+});
+
+it.each([
+  ["before the step", 61, 0],
+  ["before the first look of the step", 59, 2],
+] as const)("says that a step was not started when the time ends %s", async (_name, first, second) => {
+  let time = 0;
+  const actions: string[] = [];
+  const steps = [step("long", async () => void (time += first * 60_000)), step("late", async ({ check }) => {
+    time += second * 60_000;
+    check();
+    actions.push("late");
+  }), step("never", async () => void actions.push("never"))];
+  const { own, saved } = deps(specCore(), quiet, { now: () => time });
+  const report = await runSteps(steps, own);
+  expect(actions).toEqual([]);
+  // The step before it did its work.
+  expect(report).toMatchObject({ ok: false, failedStep: "late", steps: [{ step: "long", ok: true }, { step: "late", ok: false, isNotStarted: true, error: "not started, limit reached" }] });
+  for (const text of [reportText(report), overviewText(report, [], [])]) {
+    expect(text).toContain('The run stopped before the step "late": not started, limit reached.');
+    expect(text).not.toContain("FAILED");
+  }
+  expect(reportText(report)).toContain("  not started, limit reached  late");
+  expect(JSON.parse(saved.get("run.json")!)).toEqual(report);
 });
 
 const step = (name: string, run: Step["run"]): Step => ({ name, run });
@@ -341,6 +383,13 @@ it("acts as a careful person, and takes the first answer only when the run asks 
   expect(nextMove([limits])?.words).toMatch(/^Keep the two rules/);
   expect(nextMove([limits], "first")?.words).toBe("Keep: 3 or over");
   expect(nextMove([pair("These rules can be the same rule. Which one do you keep?")])?.words).toBe("Keep: 3 or over");
+  // A case that one rule declines gets no price, so the run keeps that rule, in each order.
+  const opposite = (...names: string[]) => ({ ...decision("item", [...names.map(RULES_TEXT.keep), RULES_TEXT.keepBothOf(names)], { text: RULES_TEXT.pair.conflict }), kind: "pair" as const });
+  const [refers, declines] = ["Refers when the kennel has a pool", "Declines when the kennel has a pool"];
+  expect(nextMove([opposite(refers, declines)])?.words).toBe(`Keep: ${declines}`);
+  expect(nextMove([opposite(declines, refers)])?.words).toBe(`Keep: ${declines}`);
+  expect(nextMove([opposite(refers, declines)], "first")?.words).toBe(`Keep: ${refers}`);
+  expect(nextMove([opposite(declines, "Declines when the kennel has a lake")])?.words).toBe(`Keep: ${declines}`);
   // The page still offers a question that is in the build.
   const asking = decision("item", [...names, "Add it and read the text again: A"], { question: "Is it flat?" }, ["Add a question: A"]);
   expect(nextMove([asking], "careful", { accepted: ["Is it flat?"], asked: new Set() })?.words).toBe("Leave out: A");
@@ -374,6 +423,14 @@ it("answers each kind of decision of the rating", () => {
   expect(show("<li><span><strong>Plant hire, Cranes</strong>: no value</span><button>Go to Cranes</button></li>")?.words).toBe("Leave out Plant hire");
   expect(show("<li><span><strong>Another case</strong>: not equal</span><button>Go to Cranes</button></li>")).toBeUndefined();
   expect(show("<li><span>You chose: Use the rate.</span><button>Ask again</button></li>")).toBeUndefined();
+  // A table that gives the price of a cover stays, for each way to give a price. A table of percentages on the premium can go out.
+  const stuck = "<li><span><strong>Boats, Canoe</strong>: no value</span><button>Go to Canoe</button></li>";
+  const table = (head: string) => `<section aria-label="Boats"><button>Leave out Boats</button><table><thead><tr><th>Name</th><th>${head}</th></tr></thead></table></section>`;
+  for (const basis of ["per-1000", "percent", "fixed"] as const) {
+    expect(show(stuck, table(VALUE_HEAD[basis]))).toBeUndefined();
+    expect(readPage().ratings).toMatchObject([{ losesPriceOf: "Boats" }]);
+  }
+  expect(show(stuck, table(VALUE_HEAD.loading))?.words).toBe("Leave out Boats");
   const level = (value: string) => show("", `<section><h3>Referrals of the rating</h3><label>Authority level of these referrals<select><option value="">Choose a level</option><option value="1" ${value}>1</option></select></label><h4 class="export-card__label">Covers with no price</h4><div><span class="export-card__label">Tools</span><p class="compare__note">Give the authority level first.</p></div></section>`);
   expect(level("")).toMatchObject({ words: "Authority level of these referrals: 1", choose: { at: 0, value: "1" } });
   expect(readPage().noPrice).toEqual(["Tools: Give the authority level first."]);
