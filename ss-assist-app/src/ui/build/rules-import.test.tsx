@@ -318,7 +318,8 @@ it("gives the edited rating as a file in place of the post, and a zip that loads
   }
 }, 90_000);
 
-const leavePage = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+// The browser asks when the page stops the event.
+const asksAtReload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 it("stops the import for a text that the rating did not take, and names its cell", async () => {
   await openRates();
@@ -334,11 +335,12 @@ it("stops the import for a text that the rating did not take, and names its cell
 }, 60_000);
 
 it("asks before a reload drops the work of the build", async () => {
+  expect(asksAtReload()).toBe(false);
   await openRates();
   await editRate("Thatch", "3.10");
-  expect(leavePage()).toBe(false);
+  expect(asksAtReload()).toBe(true);
   cleanup();
-  expect(leavePage()).toBe(true);
+  expect(asksAtReload()).toBe(false);
 }, 60_000);
 
 it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {

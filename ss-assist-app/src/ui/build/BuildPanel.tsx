@@ -29,6 +29,7 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { useUnloadAsk } from "../notes/useUnloadAsk";
 import { dropQuestion, referenceQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
@@ -149,10 +150,16 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   // A new file replaces the build. The list of the input is empty after the choice, so the question keeps the files.
   const leaving = useLeave();
   const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
+  const dropped = () =>
+    dropQuestion("replace", {
+      build: { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, plan: now.plan, running: now.running, reading: now.reading },
+      rules: held(now.rules),
+      ratingEdits: held(now.ratings)?.count,
+      documents: held(now.documents)?.count,
+    });
   function choose(list: FileList | null) {
     const files = [...(list ?? [])];
-    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, plan: now.plan, running: now.running, reading: now.reading };
-    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: held(now.rules), ratingEdits: held(now.ratings)?.count, documents: held(now.documents)?.count }), () => void take(files));
+    if (files.length > 0) leaving.ask(dropped(), () => void take(files));
   }
 
   async function take(files: readonly File[]) {
@@ -238,6 +245,8 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
   const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.running ? { running: true } : {}), ...(rules.bundleId === undefined ? {} : { bundleId: rules.bundleId }) } }), ...(ratings === undefined ? {} : { ratings }), ...(documents === undefined ? {} : { documents }) }), [activity.now, workbook.now, readsPages, rules, ratings, documents]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
+  // A reload drops the same work as a new file. The browser has its own words for this question.
+  useUnloadAsk(dropped() !== undefined);
   // A build that starts or ends closes the question, because the question was about the work of that moment.
   const { stay } = leaving;
   useEffect(() => stay(), [now.running, stay]);

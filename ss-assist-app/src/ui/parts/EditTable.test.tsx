@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const SPEC = [["A", "1"], ["B", "2"], ["C", "3"]] as const;
 
-function Demo({ onDraft, onBack = () => {} }: { onDraft?: (rows: readonly string[]) => void; onBack?: () => void }) {
+function Demo({ onDraft, onBack = () => {} }: { onDraft?: (rows: readonly string[], refused: readonly string[]) => void; onBack?: () => void }) {
   const [values, setValues] = useState<string[]>(SPEC.map(([, value]) => value));
   const [effect, setEffect] = useState("loading");
   const rows: EditTableRow[] = SPEC.map(([name, was], index) => ({
@@ -112,8 +112,9 @@ describe("A value of the table", () => {
     render(<Demo onDraft={onDraft} />);
     fireEvent.doubleClick(cell(0, 1));
     fireEvent.change(input(), { target: { value: "x" } });
-    expect(onDraft).toHaveBeenLastCalledWith(["A"]);
+    expect(onDraft).toHaveBeenLastCalledWith(["A"], []);
     fireEvent.blur(input());
+    expect(onDraft).toHaveBeenLastCalledWith(["A"], ["A"]);
     expect(screen.getByRole("alert").textContent).toBe("Enter a number.");
     expect(input().value).toBe("x");
     expect(input().getAttribute("aria-invalid")).toBe("true");
@@ -122,7 +123,7 @@ describe("A value of the table", () => {
     fireEvent.change(input(), { target: { value: "4" } });
     fireEvent.blur(input());
     expect(cell(0, 1).textContent).toContain("4");
-    expect(onDraft).toHaveBeenLastCalledWith([]);
+    expect(onDraft).toHaveBeenLastCalledWith([], []);
   });
 
   it("has a mark, the old value, and a way back after a change", () => {

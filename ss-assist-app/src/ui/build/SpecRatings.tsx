@@ -46,8 +46,9 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const { read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual } = job.review;
   const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual }), [source, spec, places, open, notBuilt, noPrice, iptRate, notEqual]));
   const { settings } = job;
+  const refused = useSameContent(useMemo(() => job.refused.map(({ label }) => label), [job.refused]));
   // This is the one call of ratingsPart.
-  const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units }, { withoutRatings }), [read, review, settings, units, withoutRatings]);
+  const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units, refused }, { withoutRatings }), [read, review, settings, units, refused, withoutRatings]);
   // The rules for the covers with no price. A bundle with no rating has none.
   const hasRating = !withoutRatings && review.read.items.length > 0;
   const referrals = useMemo(() => (hasRating ? noPriceReferrals(review.noPrice) : []), [hasRating, review]);

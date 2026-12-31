@@ -9,7 +9,7 @@ import { useLeave, type Leaving } from "../../jobs/useLeave";
 import { EDIT_TABLE_TEXT, EditTable, type EditTableCell, type EditTableColumn, type EditTableRow } from "../parts/EditTable";
 import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
-import { RatingDecisions } from "./RatingDecisions";
+import { BLOCKS, RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
 import { RatingNoPrice } from "./RatingNoPrice";
 import { PriceTable, RatingPrices } from "./RatingPrices";
@@ -96,7 +96,7 @@ const sourceCell = (cell: Cell): EditTableCell => ({ text: sourceText(cell.sourc
 
 // The rows of each table with a text that the rating did not take.
 type Drafts = Readonly<Record<string, readonly string[]>>;
-type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDraft: (table: string, rows: readonly string[]) => void; leaving: Leaving };
+type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDraft: (table: string, rows: readonly string[], refused: readonly string[]) => void; leaving: Leaving };
 
 function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
   const names = job.review.spec.covers.map(({ name }) => name);
@@ -127,7 +127,7 @@ function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
 function Faults({ job, items }: { job: RatingEdits; items: readonly RatingItem[] }) {
   const faults = job.review.faults.filter(({ item }) => items.some(({ id }) => id === item));
   return faults.length === 0 ? null : (
-    <p className="error" role="alert">
+    <p className="error" role="alert" {...BLOCKS}>
       {faults.map(({ message }) => job.say(message)).join(" ")}
     </p>
   );
@@ -176,7 +176,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
       <Faults job={job} items={[item]} />
-      <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(item.id, open)} />
+      <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(item.id, ...rows)} />
     </section>
   );
 }
@@ -193,7 +193,7 @@ function PolicyTable({ job, items, drafts, onDraft, leaving }: Omit<TableProps, 
     <section className="export-card" aria-label={RATING_TEXT.policy}>
       <h3 className="export-card__title">{RATING_TEXT.policy}</h3>
       <Faults job={job} items={items} />
-      <EditTable label={RATING_TEXT.policy} columns={POLICY_COLUMNS} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(RATING_TEXT.policy, open)} />
+      <EditTable label={RATING_TEXT.policy} columns={POLICY_COLUMNS} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(RATING_TEXT.policy, ...rows)} />
       <div className="rating-switch__buttons">
         {items.filter(({ basis }) => basis !== "tax").map((item) => (
           <LeaveOut key={item.id} job={job} item={item} drafts={drafts} leaving={leaving} />
@@ -214,7 +214,7 @@ function Others({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "rule
       <h3 className="export-card__title">{RATING_TEXT.others}</h3>
       <p className="compare__note">{RATING_TEXT.othersNote}</p>
       <Faults job={job} items={items} />
-      {rows.length > 0 && <EditTable label={RATING_TEXT.others} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(RATING_TEXT.others, open)} />}
+      {rows.length > 0 && <EditTable label={RATING_TEXT.others} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(RATING_TEXT.others, ...rows)} />}
       <div className="rating-switch__buttons">
         {items.map((item) => (
           <LeaveOut key={item.id} job={job} item={item} drafts={drafts} leaving={leaving} />
@@ -264,8 +264,14 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const leaving = useLeave();
   const [drafts, setDrafts] = useState<Drafts>({});
-  const onDraft = useCallback((table: string, rows: readonly string[]) => setDrafts((old) => ({ ...old, [table]: rows })), []);
-  const { review, changes } = job;
+  const { review, changes, setRefused } = job;
+  const onDraft = useCallback(
+    (table: string, rows: readonly string[], refused: readonly string[]) => {
+      setDrafts((old) => ({ ...old, [table]: rows }));
+      setRefused(table, refused.map(rowFrom));
+    },
+    [setRefused],
+  );
   const shown = review.shown.items.filter(({ id }) => review.spec.items.some((item) => item.id === id));
   const policy = shown.filter((item) => isOfPolicy(item) && !isOther(item));
   const open = Object.values(drafts).flat().length;
@@ -273,7 +279,8 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
 
   const goTo = (row: RatingRow) => {
     const found = [...(box.current?.querySelectorAll<HTMLElement>("tr[data-row]") ?? [])].find((one) => one.dataset.row === rowId(row));
-    const cell = found?.querySelector<HTMLElement>('[data-column="value"]');
+    // A text that the rating did not take stays open in its box.
+    const cell = found?.querySelector<HTMLElement>("[aria-invalid]") ?? found?.querySelector<HTMLElement>('[data-column="value"]');
     cell?.scrollIntoView?.({ block: "center" });
     cell?.focus();
   };

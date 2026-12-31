@@ -37,6 +37,8 @@ import { openWork } from "../../domain/build/documents/review";
 import type { RulesCalls } from "./RulesReview";
 import { DocumentsReview } from "./DocumentsReview";
 import { SpecRules, useEditsActivity, useHandedOver, useRulesActivity, useSpecRules, type EditsActivity } from "./SpecRules";
+import { RATING_READ_TEXT } from "./rating-read-text";
+import { RULES_TEXT } from "./rules-review-text";
 import { SpecRatings } from "./SpecRatings";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
@@ -347,7 +349,10 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           <SpecRules rules={canRead(ratings.reading.work)} calls={handed.calls} progress={progress} />
           <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
           <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
-          <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} withoutRatings={{ chosen: ratings.withoutRatings, onChange: ratings.chooseWithoutRatings }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
+          <HandOverStep partOf={(reason) => {
+              const place = placeOfReason(reason, partReasons);
+              return place && { title: place.title, go: () => goTo(place.selector) };
+            }} build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} withoutRatings={{ chosen: ratings.withoutRatings, onChange: ratings.chooseWithoutRatings }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
         </>
       )}
     </div>
@@ -360,10 +365,14 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
 
 type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void; openDocuments: number; onDocuments: () => void };
 
-// When only the rules or only the rates block the import, the problem is in that part. If not, it is the first item that blocks.
-function problemOf(reasons: readonly string[], { rules, ratings }: { rules: readonly string[]; ratings: readonly string[] }): string {
-  const isAll = (part: readonly string[]) => reasons.length > 0 && reasons.every((text) => part.includes(text));
-  return isAll(rules) ? "[data-rules]" : isAll(ratings) ? "[data-rating-problem]" : "[data-problem]";
+type PartReasons = Record<"rules" | "ratings", readonly string[]>;
+const PLACES = { rules: { selector: "[data-rules]", title: RULES_TEXT.title }, ratings: { selector: "[data-rating-problem]", title: RATING_READ_TEXT.title } } as const;
+const placeOfReason = (reason: string, parts: PartReasons) => (parts.rules.includes(reason) ? PLACES.rules : parts.ratings.includes(reason) ? PLACES.ratings : undefined);
+
+// The places of the reasons. The first one in the page is the problem to go to. The list of the reasons comes last in the page, so it is
+// the problem only when nothing before it blocks.
+function problemOf(reasons: readonly string[], parts: PartReasons): string {
+  return [...new Set(reasons.map((reason) => placeOfReason(reason, parts)?.selector ?? "[data-problem]"))].join(", ") || "[data-problem]";
 }
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.

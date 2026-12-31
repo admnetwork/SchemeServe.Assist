@@ -34,6 +34,7 @@ export const STEP_TEXT = {
   withoutRatings: "Import with no ratings",
   withoutRatingsNote: "The new scheme then gets no rating, and no risk group or charge from the rates. SchemeServe gives no price before the scheme has a rating. Your changes to the rating stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
+  goTo: (title: string) => `Go to "${title}"`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
   working: "Assist is making the bundle.",
@@ -93,9 +94,13 @@ type Props = {
   withoutRules?: Choice;
   // The same for the ratings.
   withoutRatings?: Choice;
+  partOf?: PartOf;
 };
 
-export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings }: Props) {
+// The part of the build that gives a reason, and the way to it.
+export type PartOf = (reason: string) => { title: string; go: () => void } | undefined;
+
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings, partOf }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -242,7 +247,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
       {withoutRatings && <WithoutPart name="without-ratings" choice={withoutRatings} label={STEP_TEXT.withoutRatings} note={STEP_TEXT.withoutRatingsNote} />}
       <p className="compare__note">{STEP_TEXT.keepZip}</p>
       <div id={`${id}-reasons`}>
-        <HandOverReasons reasons={reasons} />
+        <HandOverReasons reasons={reasons} partOf={partOf} />
         {actions.off && <p className="compare__note">{STEP_TEXT.running}</p>}
       </div>
       <div className="export-row">
@@ -321,15 +326,28 @@ function SettingList({ label, items }: { label: string; items: readonly SettingI
   );
 }
 
-export function HandOverReasons({ reasons }: { reasons: readonly string[] }) {
+export function HandOverReasons({ reasons, partOf }: { reasons: readonly string[]; partOf?: PartOf }) {
   if (reasons.length === 0) return null;
   return (
     <div className="error" tabIndex={-1} data-problem="">
       <p className="build-limits__lead">{STEP_TEXT.off(reasons.length)}</p>
       <ul className="build-limits" aria-label="Reasons that block the import">
-        {reasons.map((text) => (
-          <li key={text}>{text}</li>
-        ))}
+        {reasons.map((text) => {
+          const part = partOf?.(text);
+          return (
+            <li key={text}>
+              <span>{text}</span>
+              {part && (
+                <>
+                  {" "}
+                  <button type="button" className="small-button" onClick={part.go}>
+                    {STEP_TEXT.goTo(part.title)}
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

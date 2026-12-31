@@ -36,6 +36,8 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
   // what the change did. So the changed row stays until the next change.
   const [focused, setFocused] = useState<RatingRow | null>(null);
   const [changed, setChanged] = useState<RatingRow | null>(null);
+  // The rows of each table with a text that the rating did not take.
+  const [refusedRows, setRefusedRows] = useState<Readonly<Record<string, readonly RatingRow[]>>>({});
   const [heldFor, setHeldFor] = useState<unknown>(owner);
   if (heldFor !== owner) {
     setHeldFor(owner);
@@ -43,6 +45,7 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     setAll(RATING_SETTINGS);
     setFocused(null);
     setChanged(null);
+    setRefusedRows({});
   }
   const row = changed ?? focused;
   const words = useMemo(() => questionWords(set), [set]);
@@ -59,6 +62,15 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     const own = { id: ROW_CASE, label, priced };
     return reviewRating({ read: source, set, edits, settings, cases: [...cases, own], rules }, [...before, ...specPrices(source, set, [own])], notEqual);
   }, [source, set, edits, settings, cases, before, notEqual, row, rules]);
+  const refused = useMemo(
+    () =>
+      Object.values(refusedRows).flat().flatMap((one) => {
+        const item = review.shown.items.find(({ id }) => id === one.item);
+        const cell = item?.cells[one.cell];
+        return item === undefined || cell === undefined ? [] : [{ ...one, label: cell.label === item.label ? cell.label : `${item.label}, ${cell.label}` }];
+      }),
+    [refusedRows, review.shown],
+  );
   const effects = useMemo(() => settingEffects({ read: source, set, edits, settings, cases }), [source, set, edits, settings, cases]);
   const switched = useMemo(() => SWITCHES.filter((key) => sorted(settings[key]) !== sorted(RATING_SETTINGS[key])), [settings]);
 
@@ -90,6 +102,9 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
 
   return {
     review,
+    // The cells with a text that the rating did not take. The import must not go on with the old value.
+    refused,
+    setRefused: useCallback((table: string, rows: readonly RatingRow[]) => setRefusedRows((old) => (rows.length === 0 && (old[table] ?? []).length === 0 ? old : { ...old, [table]: rows })), []),
     content,
     settings,
     // What the other choice of each switch does.

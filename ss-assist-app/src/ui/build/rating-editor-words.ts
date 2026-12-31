@@ -19,6 +19,7 @@ export const RATING_TEXT = {
   examplesIpt: `The example prices use ${EXAMPLE_IPT_RATE}%, the standard rate in the UK.`,
   useIpt: `Use ${EXAMPLE_IPT_RATE}%`,
   notEqual: "The two calculations of Assist do not agree for this case, so Assist does not know if the rating is correct. Change the value, or import with no ratings.",
+  refused: "The rating did not take the text that you typed. Correct the text, or press Escape in the cell to keep the old value.",
   removeChange: "Remove the change",
   noPrice: "Covers with no price",
   noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so. So Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",

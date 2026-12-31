@@ -33,7 +33,8 @@ type Props = {
   // The row that the person is in.
   onRow?: (id: string) => void;
   // The rows with a text that the table did not keep. It is empty again when the person corrects the text, or when the row goes.
-  onDraft?: (rows: readonly string[]) => void;
+  // refused: the rows with a text that onCommit did not take.
+  onDraft?: (rows: readonly string[], refused: readonly string[]) => void;
 };
 
 type Step = "stay" | "down" | "next" | "back";
@@ -58,7 +59,7 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
   // The open cells, with the text that each one starts with. A wrong text stays open, so there can be more than one.
   const [open, setOpen] = useState<ReadonlyMap<string, string>>(new Map());
   // The key of each cell with such a text, and its row.
-  const drafts = useRef(new Map<string, string>());
+  const drafts = useRef(new Map<string, { row: string; isRefused: boolean }>());
   const move = useRef<Move>();
 
   const firstEdit = rows.flatMap((row) => columns.flatMap(({ id }, index) => (row.cells[index]?.edit ? [keyOf(row.id, id)] : [])))[0];
@@ -67,11 +68,17 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
 
   const tell = useRef(onDraft);
   tell.current = onDraft;
-  const setDraft = (key: string, row: string, isDraft: boolean) => {
-    if (drafts.current.has(key) === isDraft) return;
-    if (isDraft) drafts.current.set(key, row);
+  const report = () => {
+    const all = [...drafts.current.values()];
+    const rowsOf = (list: typeof all) => [...new Set(list.map(({ row }) => row))];
+    tell.current?.(rowsOf(all), rowsOf(all.filter(({ isRefused }) => isRefused)));
+  };
+  const setDraft = (key: string, row: string, isDraft: boolean, isRefused = false) => {
+    const now = drafts.current.get(key);
+    if (isDraft ? now?.isRefused === isRefused : now === undefined) return;
+    if (isDraft) drafts.current.set(key, { row, isRefused });
     else drafts.current.delete(key);
-    onDraft?.([...new Set(drafts.current.values())]);
+    report();
   };
 
   // A row can go while one of its cells is open. Its text goes too, so it no longer counts, and the row does not come back open.
@@ -82,11 +89,11 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
     const gone = [...drafts.current.keys()].filter(isGone);
     if (gone.length === 0) return;
     for (const key of gone) drafts.current.delete(key);
-    tell.current?.([...new Set(drafts.current.values())]);
+    report();
   }, [rows]);
   useLayoutEffect(
     () => () => {
-      if (drafts.current.size > 0) tell.current?.([]);
+      if (drafts.current.size > 0) tell.current?.([], []);
     },
     [],
   );
@@ -170,7 +177,7 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
                     }}
                     onOpen={(start) => openCell(key, start)}
                     onClose={(step) => closeCell(key, row.id, step)}
-                    onDraft={(isDraft) => setDraft(key, row.id, isDraft)}
+                    onDraft={(isDraft, isRefused) => setDraft(key, row.id, isDraft, isRefused)}
                   />
                 );
               })}
@@ -193,7 +200,7 @@ type CellProps = {
   onOpen: (start: string) => void;
   // step: where the focus goes. Undefined: the person clicked away, so the focus stays there.
   onClose: (step?: Step) => void;
-  onDraft: (isDraft: boolean) => void;
+  onDraft: (isDraft: boolean, isRefused?: boolean) => void;
 };
 
 function Cell({ id, column, cell, openWith, isStop, onFocus, onOpen, onClose, onDraft }: CellProps) {
@@ -271,7 +278,10 @@ function CellBox({ edit, openWith, onClose, onDraft }: { edit: CellEdit; openWit
     if (isDone.current) return;
     const wrong = value === edit.start ? undefined : edit.onCommit(value);
     if (wrong === undefined) close(step);
-    else setMessage(wrong);
+    else {
+      setMessage(wrong);
+      onDraft(true, true);
+    }
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const step = event.key === "Enter" ? "down" : event.key === "Tab" ? (event.shiftKey ? "back" : "next") : undefined;

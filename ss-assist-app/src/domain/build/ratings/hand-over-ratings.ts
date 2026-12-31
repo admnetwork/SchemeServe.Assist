@@ -33,6 +33,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   refersAlready: (cover: string, references: readonly string[]) => `${cover} has no price in the rating. A rule of the specification${references.length === 0 ? "" : ` (${list.format(references)})`} already refers a case with it.`,
   without: (cover: string) => `${cover} has no price in the rating. You chose to give a price without it.`,
   notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this case" : "these cases"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
+  refused: (cells: readonly string[]) => `The rating did not take the text that you typed for ${list.format(cells)}. Correct the text, or press Escape in the cell to keep the old value.`,
   gone: (place: string) => `Your change of ${place} is not in the rating, because the specification no longer has this row. Remove the change, or make it again.`,
   fault: (reason: string) => `The rating: ${reason}`,
   // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
@@ -61,6 +62,8 @@ export const RATINGS_HAND_OVER_TEXT = {
 export type RatingsHandOver = {
   review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "noPrice" | "iptRate" | "notEqual">;
   settings: RatingSettings;
+  // The names of the cells with a text that the editor did not take.
+  refused?: readonly string[];
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
@@ -85,7 +88,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
   };
 }
 
-function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
+function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
   const { read, spec, places, open, notBuilt, noPrice, iptRate, notEqual } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
@@ -109,6 +112,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
     ...some(noReferral.map(({ cover }) => cover), TEXT.noReferral),
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
     ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
+    ...some(refused, TEXT.refused),
     ...some(shortList(notEqual.map(({ label }) => label)), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
   ];
