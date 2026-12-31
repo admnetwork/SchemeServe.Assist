@@ -15,13 +15,13 @@ import {
 import { buildNameIndex } from "../domain/question-set/names";
 import { buildRowFacts, factsOf, type RowFacts, type RowFactsIndex } from "../domain/question-set/row-facts";
 import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
-import { controlTypeLabel } from "./control-type-labels";
+import { controlTypeLabel } from "../jobs/scheme/control-type-labels";
 import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
 import { NoteButton } from "./notes/NoteMarks";
 import { Chevron, CopyIcon, FactIcon, PageIcon, QuestionIcon, type FactIconName } from "./icons";
 import { isCorePage } from "../domain/question-set/core-page";
-import { questionCount } from "./question-counts";
+import { questionCount } from "../jobs/scheme/question-counts";
 import {
   buildQuestionSearchIndex,
   matchSummary,
@@ -29,7 +29,7 @@ import {
   type ColumnFilter,
   type PageMatch,
   type QuestionSearchIndex,
-} from "./question-search";
+} from "../jobs/scheme/question-search";
 
 // The note on the tag of a page that SchemeServe generates.
 const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";

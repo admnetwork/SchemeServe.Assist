@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useDebug } from "./debug";
-import { changeCount } from "./plain-change";
+import { changeCount } from "../jobs/scheme/plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
-import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "./useCompareVersions";
+import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "../jobs/scheme/useCompareVersions";
 import { focusTitle, PanelHeader } from "./parts/PanelHeader";
 import { WorkingLine } from "./parts/WorkingLine";
 

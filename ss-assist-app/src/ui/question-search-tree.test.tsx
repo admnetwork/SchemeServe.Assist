@@ -11,8 +11,8 @@ import { QuestionSetTree } from "./QuestionSetTree";
 
 // Counts each build of the search index. The real builder runs inside the counter.
 const builds = vi.hoisted(() => ({ count: 0 }));
-vi.mock("./question-search", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./question-search")>();
+vi.mock("../jobs/scheme/question-search", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../jobs/scheme/question-search")>();
   return {
     ...actual,
     buildQuestionSearchIndex: (set: QuestionSet) => {

@@ -4,8 +4,8 @@ import { canLeaveNotes, continueKind, type StoredStep, type StoredWritePlan } fr
 import { ruleTestValueKey, textTokenKey, type StoredWriteRecord } from "../domain/change/write-steps";
 import { keyText } from "../domain/notes/table";
 import { liveNote } from "./parts/ConfirmBox";
-import type { WritePlanEntry } from "./useWriteResume";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import type { WritePlanEntry } from "../jobs/scheme/useWriteResume";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 
 // The panel of a write that did not finish, slice 15 Task 12. It shows each step of the stored plan, with what Assist
 // wrote to each record and what it did not write. The person can continue the write from the step that stopped, or

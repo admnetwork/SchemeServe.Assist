@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/
 import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import { App } from "./App";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 
 // The write of a system id change with a rule test value, slice 15 Task 6. The person sends a list item. The proposal
 // shows the rules step. After Confirm, Assist saves the set, publishes it, and then changes the rule test value with

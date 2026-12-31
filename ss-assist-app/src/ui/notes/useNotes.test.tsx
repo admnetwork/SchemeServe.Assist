@@ -5,7 +5,7 @@ import { boundSession } from "../../../test/bound-session";
 import { fakeFetch } from "../../../test/fake-fetch";
 import { fakeLookups } from "../../../test/fake-lookups";
 import type { SchemeItems } from "../../domain/notes/items";
-import { SAVE_NOTE_TEXT } from "./save-note";
+import { SAVE_NOTE_TEXT } from "../../jobs/notes/save-note";
 import { useNotes } from "./useNotes";
 
 afterEach(cleanup);

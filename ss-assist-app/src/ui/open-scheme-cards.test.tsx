@@ -331,7 +331,7 @@ describe("the open of a scheme with the configuration cards", () => {
   }
 
   // The requests of the open, as the path and the query of each, in order. The open of the Saved version also reads
-  // the data lookups and the insurers of the scheme and of the account for a scheme edit (src/ui/useOpenScheme.ts).
+  // the data lookups and the insurers of the scheme and of the account for a scheme edit (src/jobs/scheme/useOpenScheme.ts).
   function openRequests(api: ReturnType<typeof routes>, before: number): string[] {
     return api.calls.slice(before).map((call) => {
       const url = new URL(call.url, "https://assist.invalid");

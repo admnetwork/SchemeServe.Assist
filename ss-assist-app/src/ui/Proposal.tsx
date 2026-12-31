@@ -5,7 +5,7 @@ import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
 import { Chevron, StageIcon, type StageState } from "./icons";
-import { plainCell } from "./plain-read-back";
+import { plainCell } from "../jobs/scheme/plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
@@ -13,10 +13,10 @@ import { MethodBadge } from "./parts/MethodBadge";
 import { PanelHeader } from "./parts/PanelHeader";
 import type { ModelProgress } from "../jobs/usage/model-progress";
 import { StepDiff, Value } from "./StepDiff";
-import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
-import { insurerLabel } from "./plain-values";
-import { changeCount } from "./plain-change";
-import type { PlannedChanges } from "./planned-changes";
+import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "../jobs/scheme/scheme-edit-proposal";
+import { insurerLabel } from "../jobs/scheme/plain-values";
+import { changeCount } from "../jobs/scheme/plain-change";
+import type { PlannedChanges } from "../jobs/scheme/planned-changes";
 import {
   AssistSays,
   ChangeTiles,
