@@ -742,10 +742,13 @@
   gap: 10px;
 }
 
+.status-result__side {
+  flex: 1 1 200px;
+}
+
 .status-result__side,
 .status-result__reasons {
   display: flex;
-  flex: 1 1 200px;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
@@ -794,6 +797,19 @@
   font-size: 12px;
 }
 
+/* A note of a status change is quiet, artboard C04: it never blocks Confirm. */
+.status-notes .check-row {
+  border-color: var(--border);
+}
+
+.status-notes .check-row__head {
+  width: 100%;
+}
+
+.status-notes .check-row--note .check-row__state {
+  color: var(--accent-ink);
+}
+
 /* The consequences block of a status proposal, artboard C04. bg-subtle is --surface-page, border-soft is
    --border-soft, neutral-600 is --muted, and the "May run" colour is --warning-text. */
 .consequences {
@@ -804,6 +820,21 @@
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface-page);
+}
+
+.status-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.consequence__icon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 16px;
+  padding-top: 1px;
+  color: var(--accent-ink);
 }
 
 .consequences__header {
@@ -891,6 +922,16 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
+}
+
+/* A fact that the person must see before Confirm, such as an email that a document also sends. It is not muted. */
+.consequence__detail {
+  color: var(--text);
+}
+
+.consequence__detail + .consequence__detail::before {
+  content: "\00b7";
+  margin-right: 6px;
 }
 
 /* The group mark of a line: "at <target>" or "on save questions". C04 does not show it (design/README.md). */

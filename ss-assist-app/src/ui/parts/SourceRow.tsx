@@ -38,6 +38,7 @@ const SOURCE_ICONS: Partial<Record<NonNullable<ReturnType<typeof viewerOf>>["kin
   lookups: "answers",
   insurers: "client",
   "insurers-by-id": "client",
+  "case-documents": "documents",
 };
 
 // The id in the path of a read: the last part that is a number, or the scheme of the query. Undefined for a list.
@@ -115,34 +116,6 @@ export type SourceRowProps = {
   // Content that is always open in the card, such as the text of the submission.
   children?: ReactNode;
 };
-
-// The Show control of a source and its viewer, or nothing for a source with no viewer. The cards of the case use it
-// (slice 7 Task 19). Hide unmounts the viewer, so the data that
-// it read goes.
-export function SourceShow({ source }: { source: ViewableSource }) {
-  const [showing, setShowing] = useState(false);
-  const viewerId = useId();
-  const reader = useSourceReader();
-  const { debug } = useDebug();
-  if (!canView(source, reader, debug)) return null;
-  return (
-    <>
-      <button
-        type="button"
-        className="small-button source-row__toggle"
-        aria-expanded={showing}
-        aria-controls={viewerId}
-        aria-label={`${showing ? "Hide" : "Show"} ${source.name}`}
-        onClick={() => setShowing((value) => !value)}
-      >
-        {showing ? "Hide" : "Show"}
-      </button>
-      <div id={viewerId} className="source-row__body">
-        {showing && <SourceViewer source={source} />}
-      </div>
-    </>
-  );
-}
 
 // One source that the Load stage read, in every loop. It shows the name, the environment, the time read, and the size.
 // Debug adds the API path and the Field names control (Nic, decision D4 of 2026-11-26). Open, the control shows the

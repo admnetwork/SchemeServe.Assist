@@ -45,7 +45,8 @@ const FLATS = "the block is now 14 flats";
 const SUM = "Buildings sum insured to increase to 2650000";
 const ALARM = "The alarm is still bells only";
 const FROM = "Please amend the policy from 1 December 2026";
-const SUBMISSION_TEXT = `${FROM}.\n${FLATS}.\n${SUM}.\n${ALARM}.\n`;
+const COVER_STARTED = "The cover started on 2026-10-01";
+const SUBMISSION_TEXT = `${FROM}.\n${FLATS}.\n${SUM}.\n${ALARM}.\n${COVER_STARTED}.\n`;
 
 function scheme() {
   return { schemeId: SCHEME_ID, name: SCHEME_NAME, description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent: false };
@@ -229,11 +230,11 @@ const DISPOSITIONS: Disposition[] = [
   { factId: "fact-4", state: "mapped", destination: { kind: "question", name: "AlarmType" }, value: "Bells only" },
 ];
 
-// dateValue replaces the value of the date fact, for example with the start of the cover again.
+// dateValue gives a date fact that repeats the start of the cover, with the quote that states it.
 function act_(withDate: boolean, dateValue?: string): FetchHandler {
   return (_url, init) => {
     const body = JSON.parse(String(init.body)) as { task: string; context?: { pages: { pageId: string }[] } };
-    const dated = dateValue === undefined ? FACTS : [{ ...FACTS[0]!, value: dateValue }, ...FACTS.slice(1)];
+    const dated = dateValue === undefined ? FACTS : [{ ...FACTS[0]!, value: dateValue, quote: COVER_STARTED }, ...FACTS.slice(1)];
     const facts = withDate ? dated : FACTS.slice(1);
     if (body.task === "extract-facts") return json(200, { facts, dropped: [], model: GLM, durationMs: 1000, issues: [] });
     if (body.task === "map-submission") {

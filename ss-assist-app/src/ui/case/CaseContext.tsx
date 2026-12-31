@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { tableCellCount } from "../../domain/case/answers";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import type { CaseRecordRow } from "../../domain/case/record-list";
@@ -7,7 +7,7 @@ import { NothingRead } from "../EmptyPanels";
 import { CaseMarkIcon, FindTabIcon, WarningIcon } from "../icons";
 import { Banner } from "../parts/Banner";
 import { PanelHeader } from "../parts/PanelHeader";
-import { formatSize, NotReadCard } from "../parts/SourceRow";
+import { NotReadCard, SourceRow } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { CaseAnswers } from "./CaseAnswers";
@@ -142,9 +142,9 @@ function referralsSummary({ reasons }: CaseReferrals): string {
   }
 }
 
-// The body of the referrals source: one row for each reason with its authority level, as in C03.
-function ReferralLines({ referrals }: { referrals: CaseReferrals }): ReactNode {
-  const { reasons, parsed } = referrals;
+// The body of the referrals source: one row for each reason with its authority level, as in C03. Null when it has no line, so
+// the row has no empty box.
+function referralLines({ reasons, parsed }: CaseReferrals): ReactNode {
   const notShown = referralsNotShown(parsed);
   if (reasons.kind === "not-referred" && notShown === null) return null;
   return (
@@ -176,10 +176,24 @@ function answersSummary(openCase: OpenCase): string {
   return `${countText(answers.length, "answer", "answers")}, ${cells === 1 ? "1 of them a table cell" : `${cells} of them table cells`}`;
 }
 
+const LATEST_RECORD = "Latest record";
+
 // Part 1 for the open case, as in C03: the latest record, the client, the history, the answers, the question set of the
-// answers, and the referrals. Each source starts open. Then the card of the documents on the case (slice 7 Task 21),
-// which reads nothing until Show. Then what was not read.
-export function CaseContext({ state, questions }: { state: OpenCaseState; questions: CaseQuestions }) {
+// answers, and the referrals. Each source starts open, but with an open proposal only the latest record does (CA3 of slice 19,
+// artboard C04). The state is here, so a source that the person opened stays open over a new read of the case. Then the card of
+// the documents on the case (slice 7 Task 21), which reads nothing until a press. Then what was not read.
+export function CaseContext({ state, questions, proposalOpen = false }: { state: OpenCaseState; questions: CaseQuestions; proposalOpen?: boolean }) {
+  const [pressed, setPressed] = useState<ReadonlySet<string>>(() => new Set());
+  const row = (title: string) => ({
+    title,
+    open: (!proposalOpen || title === LATEST_RECORD) !== pressed.has(title),
+    onToggle: () =>
+      setPressed((old) => {
+        const next = new Set(old);
+        if (!next.delete(title)) next.add(title);
+        return next;
+      }),
+  });
   if (state.kind !== "open") return <NothingRead />;
   const { openCase } = state;
   const { record, caseId } = openCase;
@@ -197,16 +211,16 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
   return (
     <ul className="source-list" aria-label="Sources">
       {recordSource && (
-        <CaseSourceRow title="Latest record" icon="record" source={recordSource} code={ids} summary={type ? `1 case record, ${type}` : "1 case record"}>
+        <CaseSourceRow {...row(LATEST_RECORD)} icon="record" source={recordSource} code={ids} summary={type ? `1 case record, ${type}` : "1 case record"}>
           <RecordFields openCase={openCase} />
         </CaseSourceRow>
       )}
       {client && openCase.client.clientId !== null && (
-        <CaseSourceRow title="Client" icon="client" source={client} code={String(openCase.client.clientId)} summary="1 client, name only" />
+        <CaseSourceRow {...row("Client")} icon="client" source={client} code={String(openCase.client.clientId)} summary="1 client, name only" />
       )}
       {history && (
         <CaseSourceRow
-          title="History"
+          {...row("History")}
           icon="history"
           source={history}
           code={String(caseId)}
@@ -216,7 +230,7 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
         </CaseSourceRow>
       )}
       {answers && openCase.answers.ok && (
-        <CaseSourceRow title="Answers" icon="answers" source={answers} code={ids} summary={answersSummary(openCase)}>
+        <CaseSourceRow {...row("Answers")} icon="answers" source={answers} code={ids} summary={answersSummary(openCase)}>
           <CaseAnswers
             key={openCase.openId}
             answers={openCase.answers.answers}
@@ -225,10 +239,10 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
           />
         </CaseSourceRow>
       )}
-      {setSource && <CaseSourceRow title={setSource.name} icon="set" source={setSource} summary={formatSize(setSource.size)} />}
+      {setSource && <SourceRow source={setSource} />}
       {referrals && openCase.referrals && (
-        <CaseSourceRow title="Referrals" icon="referrals" source={referrals} code={ids} summary={referralsSummary(openCase.referrals)}>
-          <ReferralLines referrals={openCase.referrals} />
+        <CaseSourceRow {...row("Referrals")} icon="referrals" source={referrals} code={ids} summary={referralsSummary(openCase.referrals)}>
+          {referralLines(openCase.referrals)}
         </CaseSourceRow>
       )}
       {recordSource && <CaseDocumentsRow caseId={caseId} environment={recordSource.environment} />}

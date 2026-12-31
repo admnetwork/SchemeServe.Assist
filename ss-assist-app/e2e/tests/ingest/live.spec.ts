@@ -31,7 +31,8 @@ for (const n of plan.runs) {
     test.setTimeout(RUN_TIMEOUT_MS);
     if (entry === undefined) throw new Error("No corpus entry.");
     const dir = runDir(n);
-    // run.json keeps the counts and the error texts of the failed calls, so an incomplete run says why.
+    // run.json keeps the counts and the error texts of the failed calls. No other file gets the texts, because a text can
+    // hold case data.
     const file = (complete: boolean, reason: string | null, calls: CallCounts | null, failures: string[] = []): RunFile => ({
       version: 1,
       entry: entry.id,
@@ -71,7 +72,7 @@ for (const n of plan.runs) {
       throw error;
     }
 
-    let verdict = runVerdict({ calls, callsAfterCopy, failures, reviewOpen, signature });
+    let verdict = runVerdict({ calls, callsAfterCopy, reviewOpen, signature });
     if (mockSession.unmocked.length > 0 || mockSession.outside.length > 0) verdict = { complete: false, reason: "a request had no mock or left loopback" };
     writeRunFile(dir, file(verdict.complete, verdict.reason, calls, failures), signature ?? undefined);
 

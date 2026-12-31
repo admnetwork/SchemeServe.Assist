@@ -29,7 +29,8 @@ import { problemText } from "./change-problems";
 import { outsideIssues, ratingNamePlan, ruleTestValuePlan, systemIdRenames, textTokenPlan } from "./system-id-outside-issues";
 import { ratingChangeKey, type RatingEdit } from "../../domain/change/rating-names";
 import { systemIdWarnings } from "./system-id-warnings";
-import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
+import { changeName } from "./planned-changes";
+import { changeTitle, describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
 import { NO_INSURER, pageName, questionName } from "./plain-values";
 import { applyIssues } from "./system-id-list-issues";
 import { PUBLISH_KIND_TEXT, publishKindIssue, publishPlace } from "./system-id-publish";
@@ -238,7 +239,7 @@ export type SchemeEditInput = {
 // publishRequired is the reason why Publish cannot be left out, for a risk group insurer change and for a system id
 // change on a visible scheme. publishOrder says when Publish runs, when it is not the step after the set save. insurers
 // is the scheme's insurer list, so that the read-back rows can name an insurer.
-export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequired?: string; publishOrder?: string; insurers?: InsurerList };
+export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequired?: string; publishOrder?: string; insurers?: InsurerList; pageIds?: readonly string[] };
 
 // The proposal, the plain lines for part 1, and the plain words for parts 2 and 3. The proposal contract has no field
 // for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
@@ -280,7 +281,14 @@ function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
 }
 
-// The first line of the request that has text, cut so that the title with the suffix fits the title length.
+// A change of system ids also changes triggers and pages, so its own name says more than its first card.
+function nameOf(change: ChangeReply["change"], plain: PlainEdit | undefined): string | undefined {
+  const title = plain && changeTitle(plain.change);
+  return title !== undefined && (change?.op === "change-system-id" || change?.op === "change-system-ids") ? changeName(change) : title;
+}
+
+// The name of the change, or the first line of the request that has text when there is no change to name. It is cut so that the
+// title with the suffix fits the title length.
 function titleOf(request: string, suffix = ""): string {
   const line = request.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() ?? "";
   const room = MAX_TITLE_CHARS - suffix.length;
@@ -651,6 +659,8 @@ function act(input: SchemeEditInput): Act {
     ...(systemIdChange && publish === "in-write" ? { publishRequired: PUBLISH_KIND_TEXT.required } : {}),
     ...(publishLast ? { publishOrder: PUBLISH_KIND_TEXT.separateOrder } : {}),
     ...(base.insurers ? { insurers: base.insurers } : {}),
+    // The pages where the change lands, for the tree in Context (SE7 of slice 19).
+    pageIds: [...new Set(entries.flatMap(({ path }) => (path.page === null ? [] : [path.page])))],
   };
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
@@ -719,7 +729,7 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { coverage } = input;
   const proposal: Proposal = {
     id: input.id,
-    title: titleOf(input.request, suffix),
+    title: titleOf(nameOf(reply.change, result.plain) ?? input.request, suffix),
     environment: identity.environment,
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },

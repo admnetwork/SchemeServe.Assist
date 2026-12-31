@@ -49,7 +49,7 @@ export function classify(url: URL): RequestClass {
   return { kind: "outside" };
 }
 
-function escapeRegExp(value: string): string {
+export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

@@ -134,6 +134,12 @@
     },
     {
       "section": "no question",
+      "quote": "Any other cover required? Yes [ ] q",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
       "quote": "Break-in via rear … door, till taken",
       "issue": "No question takes this fact.",
       "marked": false
@@ -152,7 +158,13 @@
     },
     {
       "section": "no question",
-      "quote": "Claim … Yes",
+      "quote": "Claim … Paid (£) … 3,180.00",
+      "issue": "No question takes this fact.",
+      "marked": false
+    },
+    {
+      "section": "no question",
+      "quote": "Claim … settled? … Yes",
       "issue": "No question takes this fact.",
       "marked": false
     },
@@ -194,25 +206,7 @@
     },
     {
       "section": "no question",
-      "quote": "Paid (£) … -",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Paid (£) … 3,180.00",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Recovery … -",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Reserve … -",
+      "quote": "The proposer confirms the facts above.",
       "issue": "No question takes this fact.",
       "marked": false
     },
@@ -259,7 +253,7 @@
       "count": 3
     }
   ],
-  "merged": 1,
+  "merged": 0,
   "failedUnits": [],
   "info": {
     "repairedTexts": 0

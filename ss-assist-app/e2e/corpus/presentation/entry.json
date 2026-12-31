@@ -16,5 +16,8 @@
   "quoteType": "FirstPremium",
   "startMode": "model",
   "liveRuns": 3,
-  "clock": "2026-01-15T09:00:00Z"
+  "clock": "2026-01-15T09:00:00Z",
+  "knownProblems": [
+    "The quote check of the Worker drops three true facts of claim 2 in the claims table: settled (No), the reserve (1,250.00), and the total (1,250.00). The headers of these columns wrap over lines. Nic approved the baseline with this problem on 2026-12-30."
+  ]
 }

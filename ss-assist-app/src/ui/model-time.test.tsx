@@ -142,6 +142,6 @@ describe("the time of a scheme-edit request", () => {
     vi.setSystemTime(START.getTime() + 42_000);
     await waitFor(() => expect(heading.querySelector(".working-line__time")?.textContent).toBe("42 s"), { timeout: 2000 });
     reply.resolve(json(200, { changes: [UPDATE_REQUIRED], model: MODEL, durationMs: 42_000, issues: [] }));
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
   });
 });

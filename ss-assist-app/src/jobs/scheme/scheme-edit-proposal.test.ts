@@ -358,6 +358,7 @@ describe("buildSchemeEditProposal", () => {
         pages: 1,
         questions: 1,
       },
+      pageIds: ["Page1"],
     });
   });
 
@@ -451,15 +452,41 @@ describe("buildSchemeEditProposal", () => {
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
       reply: reply(UPDATE_REQUIRED),
     });
-    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change the shop questions.");
-    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change the shop questions. (change 2 of 2)");
-    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), order: { n: 2, of: 3 } }).proposal.title;
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change question Shop name");
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change question Shop name (change 2 of 2)");
+    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), reply: reply({ op: "duplicate", formName: "ShopName", reason: "Synthetic." }), order: { n: 2, of: 3 } }).proposal.title;
     expect(long.length).toBe(80);
     expect(long.endsWith("… (change 2 of 3)")).toBe(true);
   });
 
-  it("names the proposal after the first line of the request", () => {
-    expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
+  it("names the proposal after its change, without the system id, and after the first line of the request when there is no change", () => {
+    const fee: OneChange = { op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "What is the fee (net)?", required: false } };
+    expect(build(fee, { request: "Ask for the fee\nThanks" }).proposal.title).toBe("Add question What is the fee (net)?");
+    expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Change question Shop name");
+    expect(build({ op: "duplicate", formName: "ShopName", reason: "Synthetic." }, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
+  });
+});
+
+// SE6 of slice 19: the title of each kind of change.
+describe("the title of a proposal", () => {
+  const insurers = [{ insurerId: 5, name: "Northgate Insurance" }, { insurerId: 7, name: "Harbour Mutual" }];
+  const loaded = (list: typeof insurers) => ({ status: "loaded" as const, readAt: "2026-11-26T10:00:00.000Z", list });
+  const editBase = base({ insurers: loaded(insurers), accountInsurers: loaded([...insurers, { insurerId: 12, name: "Fernhill Casualty" }]) });
+  const TITLES: Record<string, [OneChange, string]> = {
+    "add a question": [{ op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "What is the fee?", required: false } }, "Add question What is the fee?"],
+    "change a question": [UPDATE_REQUIRED, "Change question Shop name"],
+    "remove a question": [{ op: "remove-question", formName: "ShopName" }, "Remove question Shop name"],
+    "add an option": [{ op: "add-option", formName: "ShopType", option: { key: "Kiosk", value: "Kiosk" } }, "Change question Shop type"],
+    "change an option": [{ op: "update-option", formName: "ShopType", key: "Retail", value: "Shop" }, "Change question Shop type"],
+    "change a column": [{ op: "update-column", formName: "StockItems", column: "Description", field: "text", value: "Kind" }, "Change question Stock items"],
+    "add a page": [{ op: "add-page", page: { questionPageId: "PageNew", pageTitle: "Claims history", stubTitle: "Claims" }, after: "Page1" }, "Add page Claims history"],
+    "change a system id": [{ op: "change-system-id", formName: "ShopName", newName: "TradingName" }, "Change system id ShopName"],
+    "change system ids": [{ op: "change-system-ids", items: [{ item: 1, change: { op: "change-system-id", formName: "ShopName", newName: "TradingName" } }, { item: 2, change: { op: "change-system-id", formName: "ShopType", newName: "TradeType" } }] }, "Change 2 system ids"],
+    "set an insurer": [{ op: "risk-group.set-insurer", riskGroup: "Main", insurerName: "Harbour Mutual" }, "Change risk group Main"],
+    "add an insurer": [{ op: "scheme.add-insurer", insurerName: "Fernhill Casualty" }, "Add insurer Fernhill Casualty"],
+  };
+  it.each(Object.entries(TITLES))("%s", (_name, [change, title]) => {
+    expect(build(change, { editBase }).proposal.title).toBe(title);
   });
 });
 

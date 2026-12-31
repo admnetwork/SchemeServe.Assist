@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { callPart, choicesReply, clefChoiceReply, firstPart, reasoningPart, sse, SSE_DONE, textPart, toolCallsReply, totalParts } from "../../test/fake-ai";
 import { firstDifferingCall, liveReport, type ReportRecording, type ReportRun } from "./report";
 import type { Signature, SignatureDone } from "./signature";
 
@@ -123,5 +124,92 @@ describe("liveReport", () => {
       reference: { name: "the recordings of the entry", recordings: recordings(SAME) },
     });
     expect(report.text).toContain(`run-1 against the recordings of the entry: the first model call whose reply differs is ${EXTRACT} (reply 1).`);
+  });
+
+  // The live runs of 2026-12-30: with stale recordings, the report compared each run only with them.
+  it("compares each later run with the first run, also when the entry has recordings", () => {
+    const reference = { name: "the recordings of the entry", recordings: recordings(SAME) };
+    const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", BASE, { ...SAME, [EXTRACT]: "new facts" })], reference });
+    expect(report.text.split("\n").slice(-3)).toEqual([
+      `run-2 against run-1: the first model call whose reply differs is ${EXTRACT} (reply 1).`,
+      "run-1 against the recordings of the entry: each model call gave the same reply.",
+      `run-2 against the recordings of the entry: the first model call whose reply differs is ${EXTRACT} (reply 1).`,
+    ]);
+  });
+
+  it("says that the recordings are stale when they hold no request of a run", () => {
+    const reference = { name: "the recordings of the entry", recordings: recordings({ "read-page||old": "page", "extract-facts||old": "facts" }) };
+    const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", BASE), run("run-3", null, {})], reference });
+    expect(report.text).toContain("run-2 against run-1: each model call gave the same reply.");
+    expect(report.text).toContain("run-3 against run-1: the first model call that differs is");
+    expect(report.text).toContain("run-1 against the recordings of the entry: no request of run-1 is in the recordings, so they are stale.");
+    expect(report.text).toContain("run-2 against the recordings of the entry: no request of run-2 is in the recordings, so they are stale.");
+    expect(report.text).toContain("run-3 against the recordings of the entry: run-3 has no recorded model call.");
+  });
+});
+
+// The live runs 1 and 2 of 2026-12-30: each part of a stream has its own id, time, and padding, so two equal answers
+// always counted as different, and the report named the first page read.
+describe("firstDifferingCall and the answer of the model", () => {
+  type Part = Record<string, unknown>;
+  const differs = (a: unknown, b: unknown): boolean => firstDifferingCall([recording(EXTRACT, a)], [recording(EXTRACT, b)]) !== null;
+  const stream = (...parts: Part[]): { sse: string } => ({ sse: parts.map(sse).join("") + SSE_DONE });
+  // The same part from another run.
+  const later = (part: Part): Part => ({ ...part, id: "chatcmpl-other", created: 1798090000, p: "abcdefgh" });
+  const usual = stream(firstPart(600), reasoningPart("I think."), textPart("The answer"), textPart(" is 5.", "stop"), ...totalParts(600, 6));
+  const call = (id: string, name: string, args: string): Part => callPart([{ index: 0, id, name, arguments: args }], "tool_calls");
+
+  it("finds no difference in the ids, the times, the padding, the usage, the reasoning, or the borders of the parts", () => {
+    const other = stream(...[firstPart(601), reasoningPart("I think again."), textPart("The"), textPart(" answer is 5.", "stop"), ...totalParts(601, 9, 64)].map(later));
+    expect(differs(usual, other)).toBe(false);
+  });
+
+  it("finds a difference in the text", () => {
+    expect(differs(usual, stream(firstPart(), textPart("The answer is 6.", "stop")))).toBe(true);
+  });
+
+  it("compares the name and the arguments of each tool call, and not its id", () => {
+    const first = stream(firstPart(), call("a", "read", '{"x":1}'));
+    expect(differs(first, stream(firstPart(), call("b", "read", '{"x":1}')))).toBe(false);
+    expect(differs(first, stream(firstPart(), call("a", "write", '{"x":1}')))).toBe(true);
+    expect(differs(first, stream(firstPart(), call("a", "read", '{"x":2}')))).toBe(true);
+  });
+
+  it("compares a chat reply with no stream in the same way, also with a stream", () => {
+    const reply = (text: string, extra: object = {}): object => ({ id: "1", created: 1, usage: { total_tokens: 5 }, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: text, ...extra } }] });
+    expect(differs(reply("The answer is 5."), { ...reply("The answer is 5.", { reasoning: "x", reasoning_content: "x", refusal: null }), id: "2", created: 2, usage: { total_tokens: 9 } })).toBe(false);
+    expect(differs(reply("The answer is 5."), usual)).toBe(false);
+    expect(differs(reply("The answer is 5."), reply("The answer is 6."))).toBe(true);
+    expect(differs(choicesReply("x"), choicesReply(null))).toBe(true);
+    const tools = (id: string, args: string): object => ({ ...toolCallsReply([{ name: "read", arguments: args }]), id });
+    expect(differs(tools("1", '{"x":1}'), tools("2", '{"x":1}'))).toBe(false);
+    expect(differs(tools("1", '{"x":1}'), tools("1", '{"x":2}'))).toBe(true);
+  });
+
+  it("compares a whole reply that it cannot read as a complete chat reply", () => {
+    // Clef, a refusal, a reply at the limit, and the older form with no choices.
+    const refusal = (text: string): object => ({ choices: [{ message: { content: null, refusal: text } }] });
+    const cut = (id: string): object => ({ id, choices: [{ finish_reason: "length", message: { content: "x" } }] });
+    const pairs: [unknown, unknown][] = [
+      [clefChoiceReply({ a: 0.9, b: 0.1 }), clefChoiceReply({ a: 0.8, b: 0.2 })],
+      [refusal("no"), refusal("never")],
+      [cut("1"), cut("2")],
+      [cut("1"), choicesReply("x")],
+      [{ response: "x" }, { response: "y" }],
+      [{ ...choicesReply("x"), response: "x" }, { ...choicesReply("x"), response: "y" }],
+    ];
+    expect(pairs.filter(([a, b]) => !differs(a, b))).toEqual([]);
+    expect(pairs.filter(([a]) => differs(a, structuredClone(a)))).toEqual([]);
+  });
+
+  it("compares the whole text of a stream that the reader refuses, or that has no complete answer", () => {
+    const error = (message: string): { sse: string } => stream(textPart("x"), { error: { message } });
+    const noFinish = (id: string): { sse: string } => stream({ ...textPart("x"), id });
+    const noMark = (id: string): { sse: string } => ({ sse: sse({ ...textPart("x", "stop"), id }) });
+    expect(differs(error("one"), error("two"))).toBe(true);
+    expect(differs(noFinish("1"), noFinish("2"))).toBe(true);
+    expect(differs(noMark("1"), noMark("2"))).toBe(true);
+    expect(differs(noMark("1"), stream(textPart("x", "stop")))).toBe(true);
+    expect(differs(error("one"), error("one"))).toBe(false);
   });
 });

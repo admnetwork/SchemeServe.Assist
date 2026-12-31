@@ -32,7 +32,7 @@ The stack-specific sections describe the vitest setup of `ss-assist-app/`, as sl
 
 ## Which tests to run
 
-One full suite at a time can run on this machine. When each task ran the full suite, up to seven sessions waited in the queue.
+By default, one full suite at a time can run on a machine. When each task ran the full suite, up to seven sessions waited in the queue. A machine with more room sets `HARNESS_HEAVY_RUNS` in its own `~/.config/agent-heavy.conf`, outside git. Two e2e runs at the same time need different values of `ASSIST_E2E_PORT` and `ASSIST_E2E_RECORDER_PORT`. Run the live tier with `run-heavy.sh --alone`, so that no other test runs beside it.
 
 | Step | Run | Queue |
 |---|---|---|

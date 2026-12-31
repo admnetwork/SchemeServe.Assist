@@ -41,7 +41,8 @@ function FindingList({
 
 // One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
 // unless showSource is true.
-export function CheckRow({ result, showSource = false }: { result: CheckResult } & CheckListOptions) {
+// from says in plain words where the check comes from, at the end of its head.
+export function CheckRow({ result, from, showSource = false }: { result: CheckResult; from?: string } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
   return (
@@ -50,6 +51,7 @@ export function CheckRow({ result, showSource = false }: { result: CheckResult }
         <span className="check-row__state">{STATE_LABEL[state]}</span>
         <span className="check-row__title">{result.title}</span>
         {state === "problem" && <BlocksSignOff />}
+        {from !== undefined && <span className="check-row__from">{from}</span>}
       </div>
       {showSource && <p className="check-row__source">{result.source}</p>}
       {debug && (

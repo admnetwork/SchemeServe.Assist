@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallCounts } from "../recorder/server";
-import { waitForRunEnd, type WaitOptions } from "./settle";
+import { waitForQuietCalls, waitForRunEnd, type WaitOptions } from "./settle";
 
 // The wait of the live tier for the end of a run (review O5 of Task 29). It is a pure function of the recorder counts,
 // the review state, and a clock, so the test gives a fake clock. sleep moves the clock. No real time passes.
@@ -83,5 +83,30 @@ describe("waitForRunEnd", () => {
     const { options, clock } = scripted([{ at: 0, calls: { attempts: 1 } }], { timeoutMs: 10 * 60_000 });
     expect(await waitForRunEnd(options)).toEqual({ end: "timeout", reviewOpen: false, calls: { ...ZERO, attempts: 1 } });
     expect(clock()).toBeGreaterThanOrEqual(10 * 60_000);
+  });
+});
+
+// The wait of a replay test that has no review to wait for (slice 5 Task 30, review N2): an entry with no recordings, or
+// the strict mocks spec. Its calls miss, so the run stops early. The wait ends when each call has ended and the counts
+// stay the same for the quiet time, so no late miss reaches the next test.
+describe("waitForQuietCalls", () => {
+  it("ends when each call has ended and the counts stay the same for the quiet time", async () => {
+    const { options, clock } = scripted([
+      { at: 0, calls: { attempts: 1 } },
+      { at: 2_000, calls: { attempts: 1, failed: 1 } },
+      { at: 2_500, calls: { attempts: 2, failed: 1 } },
+      { at: 3_000, calls: { attempts: 2, failed: 2 } },
+    ]);
+    const result = await waitForQuietCalls({ status: options.status, now: options.now, sleep: options.sleep, timeoutMs: 60_000, quietMs: 1_000, pollMs: 100 });
+    expect(result).toEqual({ quiet: true, calls: { ...ZERO, attempts: 2, failed: 2 } });
+    expect(clock()).toBeGreaterThanOrEqual(4_000);
+    expect(clock()).toBeLessThan(4_300);
+  });
+
+  it("does not end while a call that started has not ended, and gives quiet false at the timeout", async () => {
+    const { options, clock } = scripted([{ at: 0, calls: { attempts: 1 } }]);
+    const result = await waitForQuietCalls({ status: options.status, now: options.now, sleep: options.sleep, timeoutMs: 10_000, quietMs: 1_000, pollMs: 100 });
+    expect(result).toEqual({ quiet: false, calls: { ...ZERO, attempts: 1 } });
+    expect(clock()).toBeGreaterThanOrEqual(10_000);
   });
 });

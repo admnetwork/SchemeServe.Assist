@@ -26,8 +26,8 @@ const rule = (ruleId: number, priority: number, condition: [string, Record<strin
   };
 };
 const RULES = [
-  rule(48301, 10, ["Always Run", {}], ["Generate Document", { DocumentTemplate: "501" }]),
-  rule(48305, 20, ["Always Run", {}], ["Send Email", { EmailTemplate: "Made-up template 2" }]),
+  rule(48301, 10, ["Always Run", {}], ["Generate Document", { DocumentName: "Made-up template 1", SendEmail: "True", EmailTemplateSystemName: "MadeUpMail", Visible: "True" }]),
+  rule(48305, 20, ["Always Run", {}], ["Send Email", { EmailTemplateSystemName: "Made-up template 2" }]),
   rule(48452, 30, ["Postcode Area Lookup", { QuestionName: "Harbour0_2" }], ["Refer", { Reason: "Flood area", AuthLevel: "2" }]),
 ];
 
@@ -76,6 +76,11 @@ const pick = async () => {
   await proposal().findByRole("button", { name: /^Confirm 1 change on / });
   await new Promise((resolve) => setTimeout(resolve, 1500));
 };
+const typedYes = async () => {
+  await type("Message to Assist", "yes");
+  await press("Send");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+};
 const confirm = async () => {
   await press(/^Confirm 1 change on /, proposal());
   await proposal().findByRole("list", { name: "Results" });
@@ -89,6 +94,16 @@ export const CASE_BOARDS: Record<string, BoardState> = {
   C05: { ...board, environment: "labs", answers: caseAnswers(), steps: [open, pick] },
   C06: { ...board, environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick, confirm] },
   C07: { ...board, environment: "beta", answers: caseAnswers({ holds: true, referred: false }), steps: [open, pick, confirm] },
+  // A typed "yes" beside an open proposal, which writes nothing.
+  C08: { ...board, environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick, typedYes] },
+  // V1 can change a live case (CA13), so this state has the status picker. The artboard is read only.
+  C09: { ...board, environment: "live", answers: caseAnswers({ referred: false }), steps: [open] },
+  // The dark theme of the states that have no dark artboard (slice 19 Task 19).
+  C05Dark: { ...board, like: "C05", theme: "dark", environment: "labs", answers: caseAnswers(), steps: [open, pick] },
+  C06Dark: { ...board, like: "C06", theme: "dark", environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick, confirm] },
+  C07Dark: { ...board, like: "C07", theme: "dark", environment: "beta", answers: caseAnswers({ holds: true, referred: false }), steps: [open, pick, confirm] },
+  C08Dark: { ...board, like: "C08", theme: "dark", environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick, typedYes] },
+  C09Dark: { ...board, like: "C09", theme: "dark", environment: "live", answers: caseAnswers({ referred: false }), steps: [open] },
   C10b: { ...board, environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick] },
   C11a: { ...board, answers: caseAnswers(), steps: [open, openCards] },
   C11b: { ...board, environment: "beta", answers: caseAnswers({ referred: false }), steps: [open, pick] },

@@ -45,6 +45,8 @@ export type PlainItem = {
   text: string;
   rows: PlainRow[];
   details: string[];
+  // The fields of a new question, one line each, for the After box of its card. The Before box says that it does not exist yet.
+  fields?: { label: string; value: string }[];
 };
 
 // The changes on one page, under the page name. A change to the set itself has the page "The question set".
@@ -85,12 +87,16 @@ function joinAnd(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-// The quote types of a question or a page.
-function quoteTypes(item: Pick<Question, QuoteTypeFlag>): string {
+// The quote types of a question or a page: "all quote types", "new business only", or null for none.
+function quoteTypeNames(item: Pick<Question, QuoteTypeFlag>): string | null {
   const shown = QUOTE_TYPE_FLAGS.filter((flag) => item[flag] !== false);
-  if (shown.length === QUOTE_TYPE_FLAGS.length) return "Shown on all quote types.";
-  if (shown.length === 0) return "Not shown on any quote type.";
-  return `Shown on ${joinAnd(shown.map((flag) => QUOTE_TYPE_NAMES[flag]))} only.`;
+  if (shown.length === QUOTE_TYPE_FLAGS.length) return "all quote types";
+  return shown.length === 0 ? null : `${joinAnd(shown.map((flag) => QUOTE_TYPE_NAMES[flag]))} only`;
+}
+
+function quoteTypes(item: Pick<Question, QuoteTypeFlag>): string {
+  const names = quoteTypeNames(item);
+  return names === null ? "Not shown on any quote type." : `Shown on ${names}.`;
 }
 
 type Sets = { before: QuestionSet; after: QuestionSet; lookups?: readonly DataLookup[] };
@@ -112,7 +118,8 @@ function addQuestionItem(question: Question, page: QuestionPage | undefined, set
     quoteTypes(question),
     question.required ? "Required." : "Not required.",
   ];
-  if (hasText(question.fileLookup ?? null)) parts.push(`Uses the lookup ${lookupName(question.fileLookup, sets.lookups)}.`);
+  const lookup = hasText(question.fileLookup ?? null) ? lookupName(question.fileLookup, sets.lookups) : undefined;
+  if (lookup !== undefined) parts.push(`Uses the lookup ${lookup}.`);
   const options = (question.options ?? []).map(optionText);
   return {
     kind: "add",
@@ -121,6 +128,15 @@ function addQuestionItem(question: Question, page: QuestionPage | undefined, set
     text: parts.join(" "),
     rows: [],
     details: options.length > 0 ? [`Options: ${options.join(", ")}`] : [],
+    fields: [
+      { label: "System id", value: question.formName ?? NOT_SET },
+      { label: "Question text", value: plainOf(question.text) || NOT_SET },
+      { label: "Type", value: type },
+      ...(lookup === undefined ? [] : [{ label: "Lookup", value: lookup }]),
+      { label: "Required", value: question.required ? "yes" : "no" },
+      { label: "Position", value: place },
+      { label: "Shown on", value: quoteTypeNames(question) ?? "no quote type" },
+    ],
   };
 }
 
@@ -383,6 +399,16 @@ export function describeChange({ entries, before, after, lookups, insurers, remo
   }
 
   return { groups: [...groups.values()], pages: pages.size, questions: questions.size };
+}
+
+// The short name of a change for the title of its proposal (SE6 of slice 19): "Add question Do you work at height". The system id
+// after the text of a question stays out. Undefined for a change that Assist could not apply.
+export function changeTitle(change: PlainChange): string | undefined {
+  const [first, ...more] = change.groups.flatMap((group) => group.items);
+  if (first === undefined) return undefined;
+  const subject = first.action.endsWith("question") ? first.subject.replace(/ \(\S+\)$/, "") : first.subject;
+  const head = first.subject === SET_GROUP ? first.action : `${first.action} ${subject}`;
+  return more.length === 0 ? head : `${head}, and ${more.length} more ${more.length === 1 ? "change" : "changes"}`;
 }
 
 // The number of business changes: one for each card.

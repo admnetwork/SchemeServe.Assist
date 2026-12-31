@@ -38,7 +38,9 @@ import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
-import { caseSourceCount } from "../jobs/case/case-view";
+import { caseLoad } from "../jobs/case/case-view";
+import { statusNotes } from "../jobs/case/status-notes";
+import { StatusNotes } from "./case/StatusNotes";
 import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
 import { FindCase, FindContext } from "./case/FindCase";
 import { findContextCounts, type FindTab } from "../jobs/case/find-view";
@@ -358,7 +360,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
   const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
-  const stepRunner = useConfirm(session.identity, session);
+  const stepRunner = useConfirm(session.identity, session, userName);
   // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
   const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
   // The presentations of those answer sets (slice 13 Task 38). They stay in its React state only, and go with their set.
@@ -954,14 +956,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
   const schemeOfShown = shown?.scheme;
   const shownSchemeId = schemeOfShown?.schemeId ?? null;
+  const landingIds = shown?.plain?.pageIds;
+  const landingWaits = shown !== undefined && confirmer.runs.get(shown.proposal.id)?.kind !== "finished";
+  const landing = useMemo(() => (landingIds === undefined ? undefined : { pageIds: new Set(landingIds), isWaiting: landingWaits }), [landingIds, landingWaits]);
   const tree = useMemo(
     () =>
       questionSet ? (
         <NotesScope schemeId={shownSchemeId}>
-          <QuestionSetTree set={questionSet} />
+          <QuestionSetTree set={questionSet} landing={landing} />
         </NotesScope>
       ) : undefined,
-    [questionSet, shownSchemeId],
+    [questionSet, shownSchemeId, landing],
   );
   const openRules = rules.open;
   const schemeSource = schemeOfShown
@@ -1580,7 +1585,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   } else if (view.kind === "case") {
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
-    context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    context = <CaseContext key="case" state={cases.state} questions={caseQuestions} />;
     proposal = (
       <CaseColumn
         state={cases.state}
@@ -1840,10 +1845,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const checkInput = statusChange.checkInput(proposalId);
     const counts = consequencesView?.kind === "ready" ? consequencesView.consequences.counts : null;
     const shownProposal = checkInput ? withConsequenceChecks(shown.proposal, checkInput, counts) : shown.proposal;
-    context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    context = <CaseContext key={proposalId} state={cases.state} questions={caseQuestions} proposalOpen />;
     // A later pick, or a new read of the case, blocks Confirm with its reason.
     const blockReason = statusChange.blockReason(proposalId);
     const statusDetail = statusChange.details.get(proposalId);
+    const changeNotes = statusNotes(shownProposal.action.checks ?? [], consequencesView);
     // Only the Confirm button runs the step. The step function is made when the person presses it.
     const onConfirm = () => {
       if (statusChange.blockReason(proposalId)) return;
@@ -1863,7 +1869,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
-        sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
+        sourceCount={caseLoad(cases.state, caseQuestions)}
+        signOff={confirmer.signOffs.get(proposalId)}
+        landed={statusDetail?.result.kind === "held" ? statusDetail.result.landed : undefined}
+        changeNotes={{ count: changeNotes.length, view: <StatusNotes notes={changeNotes} /> }}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -1971,6 +1980,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
         proposal={withIssues(shownProposal, noteWarnings)}
         sourceCount={shownSources.length}
+        signOff={confirmer.signOffs.get(proposalId)}
         number={shown.number}
         session={items}
         onSelect={select}

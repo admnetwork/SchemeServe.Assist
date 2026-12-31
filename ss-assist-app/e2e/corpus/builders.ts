@@ -21,6 +21,8 @@ export type Entry = {
   liveRuns: number;
   // The fixed time of the browser in each test of the entry, as an ISO time in UTC. See SYNTHETIC_CLOCK.
   clock: string;
+  // The faults of the product that the approved baseline holds. Nic approves such a baseline only when the entry names them.
+  knownProblems?: string[];
 };
 
 // The browser time of the synthetic entries. A date default, such as Start_Date "Today", becomes the date of the run, so
@@ -113,6 +115,9 @@ export function presentationEntry(): EntryFiles {
     startMode: "model",
     liveRuns: 3,
     clock: SYNTHETIC_CLOCK,
+    knownProblems: [
+      "The quote check of the Worker drops three true facts of claim 2 in the claims table: settled (No), the reserve (1,250.00), and the total (1,250.00). The headers of these columns wrap over lines. Nic approved the baseline with this problem on 2026-12-30.",
+    ],
   };
   return {
     "entry.json": json(entry),

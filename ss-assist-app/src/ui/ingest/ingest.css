@@ -1129,10 +1129,6 @@
   background: var(--surface);
 }
 
-.quote-result__card > .status-result__reasons {
-  flex: none;
-}
-
 .quote-result__head,
 .work-fold {
   display: flex;

@@ -11,6 +11,7 @@ import { MAP_SUBMISSION_OUTPUT_NAME } from "../../src/worker/prompts/map-submiss
 // - a Clef model id gives choose-option;
 // - a user message with an image gives read-page;
 // - the name of the response_format schema gives extract-facts or map-submission;
+// - the model name toMarkdown gives convert-file: the conversion of a Word submission (slice 5 Task 31);
 // - any other request gives other.
 //
 // The hash covers the whole call: the model, the inputs (messages, schema, effort, and any other field), and the options.
@@ -18,7 +19,7 @@ import { MAP_SUBMISSION_OUTPUT_NAME } from "../../src/worker/prompts/map-submiss
 
 export type ModelCall = { model: string; inputs: Record<string, unknown>; options?: Record<string, unknown> };
 
-export type CallKind = "extract-facts" | "map-submission" | "choose-option" | "read-page" | "other";
+export type CallKind = "convert-file" | "extract-facts" | "map-submission" | "choose-option" | "read-page" | "other";
 
 // id is "<kind>|<unit>|<hash>", with an empty unit when the request names none.
 export type CallKey = { kind: CallKind; unit?: string; hash: string; id: string };
@@ -47,8 +48,12 @@ function sorted(value: unknown): unknown {
   return result;
 }
 
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+export function sha256Hex(text: string): Promise<string> {
+  return sha256HexOf(new TextEncoder().encode(text));
+}
+
+async function sha256HexOf(data: BufferSource): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -68,7 +73,18 @@ function schemaName(call: ModelCall): unknown {
   return isObject(format) && isObject(format.json_schema) ? format.json_schema.name : undefined;
 }
 
+// The conversion of a file, env.AI.toMarkdown(). It has no model id, so its method name stands in the model field. The
+// inputs hold the name, the type, the size, and the SHA-256 hash of the file, never its bytes.
+export const CONVERT_CALL = "toMarkdown";
+
+export async function conversionCall(document: { name: string; blob: Blob }, options?: Record<string, unknown>): Promise<ModelCall> {
+  const bytes = await document.blob.arrayBuffer();
+  const inputs = { name: document.name, type: document.blob.type, bytes: bytes.byteLength, sha256: await sha256HexOf(bytes) };
+  return { model: CONVERT_CALL, inputs, ...(options === undefined ? {} : { options }) };
+}
+
 export function callKind(call: ModelCall): CallKind {
+  if (call.model === CONVERT_CALL) return "convert-file";
   if (call.model === CLEF || call.model === CLEF_FLASH) return "choose-option";
   const messages = messagesOf(call);
   if (messages === undefined) return "other";
@@ -186,6 +202,10 @@ function clefParts(call: ModelCall): Parts {
 function partsOf(call: ModelCall): Parts {
   const kind = callKind(call);
   if (kind === "choose-option") return clefParts(call);
+  if (kind === "convert-file") {
+    const { bytes, sha256, ...rest } = call.inputs;
+    return { transcript: { bytes, sha256 }, settings: { model: call.model, inputs: rest, options: call.options } };
+  }
   const messages = messagesOf(call);
   if (messages === undefined) return { settings: { model: call.model, inputs: call.inputs, options: call.options } };
   if (kind === "extract-facts") return extractFactsParts(call, messages);
@@ -222,6 +242,7 @@ const LABELS: Readonly<Record<PartName, string>> = {
 };
 
 const KIND_LABELS: Readonly<Partial<Record<CallKind, Partial<Record<PartName, string>>>>> = {
+  "convert-file": { transcript: "the submission file", settings: "the settings of the conversion" },
   "map-submission": { context: "the curated context (the facts and the pages)" },
   "choose-option": { system: "the system prompt (the Clef instructions)", transcript: "the transcript (the evidence)", context: "the curated context (the question, the value, and the options)" },
   "read-page": { transcript: "the page image", context: "the curated context (the option words)" },

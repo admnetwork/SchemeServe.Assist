@@ -51,7 +51,7 @@ function setup(insurer: FetchHandler, confirm: Confirm = confirmAll, session: Se
     if (pathname === "/schemes/70002") return json(200, { schemeId: 70002, name: "Synth Home", insurers: [] });
     return json(404, {});
   });
-  const confirmer = { confirm, running: false, runs: new Map() } as ReturnType<typeof useConfirm>;
+  const confirmer = { confirm, running: false, runs: new Map(), signOffs: new Map() } as ReturnType<typeof useConfirm>;
   const { result } = renderHook(() => useImportRun({ session, fetch: fake.fetch, confirmer, storage: localStorage, pauseMs: 0, locks: undefined }));
   const writes = () => fake.calls.filter((call) => call.init.method === "POST" && call.url !== USAGE_ROUTE);
   return { result, fake, writes };
