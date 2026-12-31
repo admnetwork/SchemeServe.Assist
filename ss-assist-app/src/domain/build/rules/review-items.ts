@@ -1,6 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
 import { oncePer } from "../once-per-source";
-import { amountReader, isTimeTitle, validAmounts, type ChosenAmounts, type OpenAmount } from "./which-amount";
+import { amountReader, hasTime, isTimeTitle, timedSentences, validAmounts, type TimedSentence, type ChosenAmounts, type OpenAmount } from "./which-amount";
 import { ruleTexts } from "../../rules/question-text";
 import { ruleQuoteFinder } from "./row-quote";
 import { specOutline } from "../spec-rule-text";
@@ -110,12 +110,12 @@ export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() =
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
 const outlineOf = oncePer(specOutline);
+const plainTitle = (title: string) => title.replace(/^[\s#*_]+|[\s*_]+$/g, "");
 // The titles of a section and of the sections above it, and the sentences above a unit. They can give the period of an amount.
 // The words of the specification are found once, because it takes time. The other texts depend on the results.
 const wordsAboveIn = oncePer((sections: readonly SpecSection[]) => {
   const outline = outlineOf(sections);
-  const byId = new Map(sections.map((section, index) => [section.id, { ...section, parents: outline.parents(index).map((parent) => sections[parent]!.title).filter(isTimeTitle) }]));
-  const plain = (title: string) => title.replace(/^[\s#*_]+|[\s*_]+$/g, "");
+  const byId = new Map(sections.map((section, index) => [section.id, { ...section, above: outline.parents(index).map((parent) => sections[parent]!) }]));
   const inner = specUnits(sections).leftOut.filter(({ reason, sectionTitle, text }) => reason === "title" && !text.includes(sectionTitle));
   const leads = new Map<string, string>();
   // The words above a table can be of a section above. The ones of its own section are in earlierIn.
@@ -124,11 +124,13 @@ const wordsAboveIn = oncePer((sections: readonly SpecSection[]) => {
     const line = outline.before(start).split("\n").filter((one) => one.trim() !== "" && !one.includes("|")).at(-1) ?? "";
     return byId.get(sectionId)?.text.includes(line.trim()) ? "" : line;
   };
+  // sectionIds has the section of the unit and the ones above it. A section beside it is not there.
   return (unit: SpecUnit) => {
     const lead = leads.get(unit.id) ?? find(unit);
     leads.set(unit.id, lead);
-    const titles = inner.filter(({ sectionId, start }) => sectionId === unit.sectionId && start < unit.start).map(({ text }) => plain(text));
-    return { titles: [unit.sectionTitle, ...(byId.get(unit.sectionId)?.parents ?? []), ...titles], lead };
+    const above = byId.get(unit.sectionId)?.above ?? [];
+    const titles = inner.filter(({ sectionId, start }) => sectionId === unit.sectionId && start < unit.start).map(({ text }) => plainTitle(text));
+    return { titles: [unit.sectionTitle, ...above.map(({ title }) => title).filter(isTimeTitle), ...titles], lead, sectionIds: new Set([unit.sectionId, ...above.map(({ id }) => id)]) };
   };
 });
 
@@ -158,7 +160,7 @@ function sharedSentences({ unit, wrong }: MatchedUnit, sources: readonly ItemSou
 }
 const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
 
-export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
+export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[]; timed: TimedSentence[] } {
   const byId = new Map(units.map((one, index) => [one.unit.id, { ...one, index }]));
   const pages = new Map(sections.map((section) => [section.id, pagesOfSection(section, pictures)]));
   const leads = leadsIn(sections, units);
@@ -214,10 +216,15 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   const textOf = new Map(sections.map(({ id, text }) => [id, text]));
   const inUnit = new Map<string, ItemSource[]>();
   for (const source of found) inUnit.set(source.unitId, [...(inUnit.get(source.unitId) ?? []), source]);
-  const shared = units.map((one) => ({ unit: one.unit, text: sharedSentences(one, inUnit.get(one.unit.id) ?? []).join("\n") }));
+  const shared = units.map((one) => ({ unit: one.unit, text: sharedSentences(one, inUnit.get(one.unit.id) ?? []) }));
+  // A title with nothing under it is also a unit. Its words are with the titles.
+  const withTime = shared.flatMap(({ unit, text }) => {
+    const own = plainTitle(unit.text) === unit.sectionTitle ? [] : text.filter(hasTime);
+    return own.length === 0 ? [] : [{ unit, text: own }];
+  });
   const nearTexts = (unit: SpecUnit) => {
-    const { titles, lead } = wordsAbove(unit);
-    const earlier = shared.filter((one) => one.unit.sectionId === unit.sectionId && one.unit.start < unit.start).map(({ text }) => text);
+    const { titles, lead, sectionIds } = wordsAbove(unit);
+    const earlier = withTime.filter((one) => sectionIds.has(one.unit.sectionId) && one.unit.start < unit.start).flatMap(({ text }) => text);
     return { titles, sentence: [...earlier, lead].join("\n") };
   };
   const amountsBy = new Map(found.map((source): [string, Pick<ReviewSource, "amounts" | "chosenAmounts">] => {
@@ -336,5 +343,5 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
 
   const placeOf = ({ sources: [first] }: Draft) => [byId.get(first!.unitId)!.index, first!.quote?.start ?? -1] as const;
   drafts.sort((a, b) => placeOf(a)[0] - placeOf(b)[0] || Number(a.kind === "unit") - Number(b.kind === "unit") || placeOf(a)[1] - placeOf(b)[1]);
-  return { drafts, pairs: split };
+  return { drafts, pairs: split, timed: timedSentences(shared) };
 }
