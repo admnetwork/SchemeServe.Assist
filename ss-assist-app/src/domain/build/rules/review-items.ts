@@ -1,6 +1,8 @@
 import type { QuestionSet } from "../../question-set/types";
 import { oncePer } from "../once-per-source";
-import { specQuoteFinder } from "../spec-quote";
+import { amountReader, validAmounts, type ChosenAmounts, type OpenAmount } from "./which-amount";
+import { ruleTexts } from "../../rules/question-text";
+import { ruleQuoteFinder } from "./row-quote";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
@@ -36,6 +38,8 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
 // - asksDate: a condition has an age or a period, and the text does not say up to which date it counts.
+// - amounts: the amounts of the rule that fit two or more questions, because the text does not say which one it means. chosenAmounts: the
+//   questions that the person chose for them, without a question that is not in the set now.
 // - lead: the sentence above the list of an item, because it can say what to do with the item.
 // - proposed: the number that Assist took from the text (match.ts). doubtful: the numbers of the model that the text does not have.
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
@@ -52,6 +56,8 @@ export type ReviewSource = {
   lead: string | null;
   lacksAction: boolean;
   asksDate: boolean;
+  amounts: OpenAmount[];
+  chosenAmounts: ChosenAmounts;
   proposed: ProposedNumber | null;
   doubtful: DoubtfulNumber[];
   quote: { start: number; end: number } | null;
@@ -105,7 +111,7 @@ const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content
 const outlineOf = oncePer(specOutline);
 const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
 
-export function draftsOf({ units, set, endorsements, sections, pictures, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
+export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
   const byId = new Map(units.map((one, index) => [one.unit.id, { ...one, index }]));
   const pages = new Map(sections.map((section) => [section.id, pagesOfSection(section, pictures)]));
   const leads = leadsIn(sections, units);
@@ -120,6 +126,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     lead: leads.get(unit.id) ?? null,
     lacksAction: false,
     asksDate: false,
+    amounts: [],
+    chosenAmounts: {},
     proposed: null,
     doubtful: [],
     quote: null,
@@ -137,7 +145,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...amountsBy.get(source.id)!, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], narrower: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -154,6 +162,20 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const at = choiceOf(source)?.measuredAt;
     return at === undefined ? [] : [[source.id, at] as const];
   }));
+  const openAmounts = amountReader(set, ruleTexts(set, toPlain));
+  const textOf = new Map(sections.map(({ id, text }) => [id, text]));
+  const inUnit = new Map<string, ItemSource[]>();
+  for (const source of found) inUnit.set(source.unitId, [...(inUnit.get(source.unitId) ?? []), source]);
+  const amountsBy = new Map(found.map((source): [string, Pick<ReviewSource, "amounts" | "chosenAmounts">] => {
+    const { unitId, quote, result } = source;
+    const { unit } = byId.get(unitId)!;
+    if (!RULE_KINDS.includes(result.kind) || result.kind === "warning") return [source.id, { amounts: [], chosenAmounts: {} }];
+    const beside = inUnit.get(unitId)!.filter((other) => other !== source && other.quote.start < quote.end && quote.start < other.quote.end).flatMap((other) => other.result.rules);
+    const saved = choiceOf(source)?.amounts;
+    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
+    return [source.id, { amounts: open, chosenAmounts: validAmounts(open, saved) }];
+  }));
+  const amounts = new Map([...amountsBy].map(([id, { chosenAmounts }]) => [id, chosenAmounts]));
   const endorsementsChosen = new Map(found.flatMap((source) => {
     const endorsement = choiceOf(source)?.endorsement;
     return endorsement === undefined ? [] : [[source.id, endorsement] as const];
@@ -167,8 +189,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
-  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, notWide, notCovered });
+  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "amounts", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
+  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
@@ -197,8 +219,9 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     ...endorsements.built.filter(({ unit }) => byId.has(unit.id)).map((endorsement) => ({ endorsement, refused: undefined, row: endorsement })),
     ...endorsements.refused.filter(({ unit }) => byId.has(unit.id)).map((refused) => ({ endorsement: undefined, refused, row: refused })),
   ].map(({ row, ...one }) => {
-    const id = `${row.unit.id}:record`;
-    const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text]);
+    // One paragraph can have more than one wording.
+    const id = `${row.unit.id}:record${row.quote === undefined ? "" : `:${row.quote.start}`}`;
+    const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text], { quote: row.quote ?? null });
     return { row, draft: draft(id, one.refused === undefined ? "endorsement" : "refused", one.refused === undefined ? null : "refused", [source], one) };
   });
   // The wordings of the person, each at the first text that has the name of its endorsement. A record of the specification has its own text.
@@ -247,7 +270,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
       const count = (seen.get(base) ?? 0) + 1;
       seen.set(base, count);
       const id = count === 1 ? base : `${base}:${count}`;
-      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: specQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
+      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: ruleQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
     });
     drafts.push(...faults);
     const isMissing = state === "not-built" && (faults.length === 0 || notRead > 0);

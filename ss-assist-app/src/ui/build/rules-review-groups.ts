@@ -79,14 +79,15 @@ export function openIn({ singles, pairs, groups }: Decisions, shown: readonly De
 
 // The members that the choice changes. The level itself makes no difference here. When all are out, "leave out" changes nothing.
 export function changedBy(group: DecisionGroup, answer: GroupAnswer): GroupMember[] {
-  const members = actsOn(group, answer === "set-level" ? { level: 1 } : answer);
+  const members = actsOn(group, answer === "set-level" ? { level: 1 } : answer === "set-question" ? { question: "" } : answer);
   return answer === "leave-out-all" && members.every(({ isOut }) => isOut) ? [] : members;
 }
 
 // The answers of the members that are not open. A default has no answer of the person.
-export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {
+export function answerOf({ kind, members, questions = [] }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {
   const levels = new Map<number, number>();
-  const answer = { built: 0, referred: 0, declined: 0, leftOut: 0, keptBoth: 0, keptOne: 0, atStart: 0, atToday: 0, levels };
+  const chosen = new Map<string, number>();
+  const answer = { built: 0, referred: 0, declined: 0, leftOut: 0, keptBoth: 0, keptOne: 0, atStart: 0, atToday: 0, levels, questions: chosen };
   for (const member of members) {
     const row = rows.get(member.id);
     if (member.isOpen) continue;
@@ -98,6 +99,9 @@ export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<str
     } else if (member.isOut) answer.leftOut++;
     else if (kind === "level") {
       if (row?.choice.level !== undefined) levels.set(row.choice.level, (levels.get(row.choice.level) ?? 0) + 1);
+    } else if (kind === "amount") {
+      const text = questions.find(({ name }) => name === member.amount)?.text;
+      if (text !== undefined) chosen.set(text, (chosen.get(text) ?? 0) + 1);
     } else if (kind === "measured-at") {
       if (member.measuredAt !== undefined) answer[member.measuredAt === "today" ? "atToday" : "atStart"]++;
     } else if (kind === "no-action" && row?.choice.isAccepted) answer[row.rule?.result.kind === "decline" ? "declined" : "referred"]++;

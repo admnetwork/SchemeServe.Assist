@@ -5,6 +5,7 @@ import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
+import { leftOutWords, ruleQuoteFinder } from "./row-quote";
 import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
 import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
 import { shownWhen } from "./shown-when";
@@ -103,12 +104,15 @@ function withAllRows(result: CheckedResult, words: string): CheckedResult {
   return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
 }
 
+// The words of a row that the quote does not have ask the person, as a part of the text that no condition tests.
+const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult => (text === null ? result : { ...result, untested: result.untested === null ? text : `${result.untested} ${text}` });
+
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
   // Most units have no rule, and the two finders below take most of the time of a check.
   if (given === null || given.length === 0) return { results, wrong };
-  const find = specQuoteFinder(unit.text);
+  const find = ruleQuoteFinder(unit.text);
   const identifierNear = finderIn([...above, unit.sectionTitle, before, unit.text].join("\n"));
   for (const one of given) {
     const { quote: words, ...fields } = one;
@@ -118,8 +122,10 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
     const known = one.endorsement === null ? null : (isWording ? identifierNear : identifierIn)(one.endorsement);
     const checked = checkResult({ unitId: unit.id, ...fields }, { set, endorsements: known === null ? [] : [known] });
     if (quote !== null && checked.ok) {
-      const doubtful = doubtfulNumbers(one, set);
-      results.push({ given: one, result: withAllRows(checked.result, words), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+      // The quote of a row can lack the words in quotation marks.
+      const said = unit.text.slice(quote.start, quote.end);
+      const doubtful = doubtfulNumbers({ ...one, quote: said }, set);
+      results.push({ given: one, result: withLeftOut(withAllRows(checked.result, said), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
     }
     else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
       if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };
@@ -213,7 +219,7 @@ const ruleOf = ({ kind, anyOf, authorityLevel, endorsement }: GivenResult) =>
 // - A new result answers a wrong one of the same kind when their quotes touch. A wrong quote has no place in the text, so each new
 //   result of the kind can answer it.
 function answersOf(text: string, done: readonly GivenResult[], wrong: readonly GivenResult[], added: readonly GivenResult[]) {
-  const find = specQuoteFinder(text);
+  const find = ruleQuoteFinder(text);
   const read = (one: GivenResult) => ({ one, kind: one.kind, rule: ruleOf(one), at: find(one.quote) });
   type Read = ReturnType<typeof read>;
   const touches = ({ at: a }: Read, { at: b }: Read) => a !== null && b !== null && a.start < b.end && b.start < a.end;
@@ -329,7 +335,7 @@ export type MatchedUnit = {
 
 function openLinesOf(text: string, given: readonly GivenResult[]): string[] {
   if (given.length === 0 || !text.includes("\n")) return [];
-  const find = specQuoteFinder(text);
+  const find = ruleQuoteFinder(text);
   const quotes = given.flatMap(({ quote }) => find(quote) ?? []);
   let after = 0;
   const lines = text.split("\n").map((line) => ({ line, start: after, end: (after += line.length + 1) - 1 }));
