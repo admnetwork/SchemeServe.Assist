@@ -118,23 +118,31 @@ describe("The numbers above the last band", () => {
   });
 });
 
-// One stated condition changes nothing for the other values. Only a count that stops, and a scale of bands, say nothing about a higher number.
+// One open limit, such as "before 1950", says that a higher number is another case. A band that stops says nothing about a higher number.
 describe("A loading with one condition on a year, a period, or an amount", () => {
   const YEAR = "Year that the barn went up";
   const setOf = (text: string, controlType: string): QuestionSet => ({ ...schoolSet, questionPages: schoolSet.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...question("Fact", controlType), text }] } : page)) });
   const cells = (asked: string, source: string, bands: Band[], controlType = "Number") =>
     cellsOf(school((items, id: UnitId) => [...items, givenItem("Extra", "loading", bands.map((one, index) => given(one, id("- Extra"), index)), { factors: [{ question: "Fact", fact: "The fact" }] })], `- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. ${source}`, undefined, setOf(asked, controlType)));
 
-  it("asks nothing for a year before a limit", () => {
-    expect(cells(YEAR, "A barn from before 1950 adds 10%", [[band(null, "1949"), "10"]])).toEqual([]);
+  it.each<[string, string, Band[], string?]>([
+    [YEAR, "A barn from before 1950 adds 10%", [[band(null, "1949"), "10"]]],
+    ["Age of the groom", "Under 25 adds 10%", [[band(null, "24"), "10"]]],
+    ["Ticket sales of last year", "Sales below £5,000 add 10%", [[band(null, "4999.99"), "10"]], "Money"],
+  ])("asks nothing for one open limit: %s, %s", (asked, source, bands, type) => {
+    expect(cells(asked, source, bands, type)).toEqual([]);
   });
 
   it.each<[string, string, Band[], string, string?]>([
     [YEAR, "A barn from 1950 to 1960 adds 10%", [[band("1950", "1960"), "10"]], "1961"],
     ["Years in business", "One year adds 10%", [[band("1"), "10"]], "2"],
+    [YEAR, "A barn from 1950 and before 1960 adds 10%", [[band("1950", "1959"), "10"]], "1960"],
     ["Ticket sales of last year", "Sales up to £5,000 add 10%", [[band(null, "5000"), "10"]], "5000.01", "Money"],
-  ])("gives no loading and says so for: %s, %s", (asked, source, bands, from, type) => {
-    expect(cells(asked, source, bands, type)).toEqual([[`${from} or more`, "not-built"]]);
+    ["Total of the claims", "Claims of £3,000 to £9,000 add 20%", [[band("3000", "9000"), "20"]], "9000.01", "Money"],
+    ["Total of the claims", "Claims under £9,000 add 20%", [[band(null, "8999.99"), "20"]], "9000", "Money"],
+    ["The share of the grass", "10% to 30% adds 20%", [[band("10", "30"), "20"]], "30.01", "Percentage"],
+  ])("refers above a band that stops: %s, %s", (asked, source, bands, from, type) => {
+    expect(cells(asked, source, bands, type)).toEqual([[`${from} or more`, "refer"]]);
   });
 
   it.each<[string, string, Band[], string]>([
