@@ -68,6 +68,16 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
             { label: "Add", isOn: settings.loadings === "add", onPick: () => setSettings({ loadings: "add" }) },
           ]}
         />
+        {review.spec.items.some(({ share }) => share !== undefined && share.on === undefined) && (
+          <Choice
+            legend="A percentage of the premium of other covers"
+            effect={effects.shareOn}
+            options={[
+              { label: "On the premium with its loadings (default)", isOn: settings.shareOn === "loaded", onPick: () => setSettings({ shareOn: "loaded" }) },
+              { label: "On the premium without its loadings", isOn: settings.shareOn === "base", onPick: () => setSettings({ shareOn: "base" }) },
+            ]}
+          />
+        )}
         {review.spec.items.some(({ basis, appliesTo }) => basis === "loading" && appliesTo === "renewal") && (
           <div className="rating-switch">
             <span className="export-card__label">Renewal uplift</span>

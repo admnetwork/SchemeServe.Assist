@@ -139,17 +139,23 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
 
   const loads: PreparedLoad[] = [];
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
+  const isOnBase = ({ share }: RatingItem) => share !== undefined && (share.on ?? settings.shareOn) === "base";
+  // A percentage on the base premium is an amount, and no other loading changes it. So it comes after the other ones of its property. A
+  // loading of the group would change it, so each loading is then on the property.
+  const hasBase = loadings.some(isOnBase);
+  const others = loadings.filter((one) => !isUplift(one));
   // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
-  for (const item of [...loadings.filter((one) => !isUplift(one)), ...loadings.filter(isUplift)]) {
+  for (const item of [...others.filter(({ share }) => share === undefined), ...others.filter(({ share }) => share !== undefined), ...loadings.filter(isUplift)]) {
     // Loadings that add are amounts on the charge of a property, so each one is on the property.
-    const isAmount = settings.loadings === "add" && !isUplift(item);
+    const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) : isOnBase(item);
+    const isOnProperty = !isUplift(item) && (isAmount || item.share !== undefined || hasBase);
     const isOfProperty = hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
       // A fixed premium has no property, so a loading of a property cannot change it.
       if (group === undefined || (group.isFixed && isOfProperty)) continue;
-      if (table !== undefined && (isAmount || isOfProperty)) {
+      if (table !== undefined && (isOnProperty || isOfProperty)) {
         const base = `${pascal(nameWords(item.id))}${pascal(cover)}`;
         const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;
         const load: TableDiscount = { discountOrLoad: "Load", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: group.name, name: item.label, formName };

@@ -17,6 +17,9 @@ export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { qu
 // - minimum, fee, commission, tax: one number for the policy.
 export type Basis = "per-1000" | "percent" | "fixed" | "loading" | "minimum" | "fee" | "commission" | "tax";
 
+// loaded: the premium with its other loadings. base: the premium of the rate only.
+export type ShareOn = "loaded" | "base";
+
 export type Factor = { question: QuestionName; kind: "answers" | "range" };
 
 // What an answer must be. A range includes its two ends. A range with no `from` or no `to` is open at that end.
@@ -45,6 +48,9 @@ export type RatingItem = {
   appliesTo?: "adjustment" | "renewal";
   // For a loading only: the covers that it changes. Undefined: the covers of the settings (settings.ts, question 7).
   covers?: string[];
+  // For a loading only: it is the price of a cover, as a percentage of the premium of the covers in the list. on: the words of the
+  // specification for the order. Undefined: the settings give it (shareOn).
+  share?: { cover: string; on?: ShareOn };
   // For a loading only: the specification says that it changes the theft-exposed covers.
   theftExposedOnly?: true;
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.

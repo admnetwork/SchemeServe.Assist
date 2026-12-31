@@ -188,13 +188,21 @@ function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
   }));
 }
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[]): Pick<RatingReview, "open" | "agreed"> {
+// The order of a percentage among the loadings changes the price, and a specification often leaves it out.
+const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDecision[] =>
+  items.flatMap(({ id, label, share, covers = [] }) =>
+    share === undefined || share.on !== undefined
+      ? []
+      : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }],
+  );
+
+function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[]): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
   const agreementOf = ({ item, label, reason }: OpenDecision) => edits.find((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -252,7 +260,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, edits, noPrice, cells),
+    ...openQuestions(spec, set, settings, edits, noPrice, cells),
     noPrice,
     referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),
@@ -272,7 +280,7 @@ export const specPrices = (read: RatingSpec, set: QuestionSet, cases: readonly E
 // What the other choice of a switch does to the total, on the example that it changes most.
 export type SettingEffect = { change: string; example: string } | null;
 export type CoverSetting = "loadingCovers" | "theftExposedCovers";
-export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
+export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect; shareOn: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
 
 // all has the covers of the rating. "all" leaves out the ones with a fixed price.
 export const coversOf = (choice: CoverChoice, all: readonly Cover[]): readonly string[] => (choice === "all" ? all.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [] : [name])) : choice);
@@ -296,6 +304,7 @@ export function settingEffects({ read: source, set, edits, settings, cases }: Re
   const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers) })]));
   return {
     loadings: effect({ loadings: settings.loadings === "multiply" ? "add" : "multiply" }),
+    shareOn: effect({ shareOn: settings.shareOn === "base" ? "loaded" : "base" }),
     iptOnFee: effect({ iptOnFee: !settings.iptOnFee }),
     loadingCovers: covers("loadingCovers"),
     theftExposedCovers: covers("theftExposedCovers"),

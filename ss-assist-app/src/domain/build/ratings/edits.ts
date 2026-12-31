@@ -213,6 +213,12 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
   if (left.size > 0) {
     // A price without the item names it.
     spec.notBuilt = [...(spec.notBuilt ?? []), ...spec.items.filter(({ id }) => left.has(id)).map(({ id, label }) => ({ label, reason: LEFT_OUT, item: id }))];
+    // The cover of a percentage has no price then, so its case refers.
+    const open = spec.items.flatMap(({ id, share, factors, cells }) => {
+      const [match] = cells.find(({ state }) => state !== "not-built")?.when ?? [];
+      return left.has(id) && share !== undefined ? [{ name: share.cover, chosenBy: match?.kind === "answers" ? match.answers.map((answer) => ({ question: factors[0]!.question, answer })) : [] }] : [];
+    });
+    if (open.length > 0) spec.noPrice = [...(spec.noPrice ?? []), ...open];
     spec.items = spec.items.filter(({ id }) => !left.has(id));
   }
   return { spec, places };

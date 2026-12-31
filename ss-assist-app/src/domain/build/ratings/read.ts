@@ -231,7 +231,8 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // Such as a default limit that the insurer must confirm.
   const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0 && !defaults.some((text) => one.unit.text.includes(text)));
   const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
-  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  // A cover with a percentage of other premiums has its price in the premiums of the other covers.
+  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
   // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
   const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
   const rowRules = states.filter((one) => one.state === "no-rate" && one.reason === "rule");

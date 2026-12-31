@@ -702,7 +702,9 @@ Status (2026-12-31): the fixed amounts work in the tests, with two made-up schem
 - A premium for each vehicle, each employee, or each property is "not built" with the reason.
 - The premium is in the main rating and not in a rating of its own group. It is a question of the group "Calculation" on the page of the totals. F31 and F32 in `engine-facts.ts` give the sources.
 
-Not done: loss of rent, accidental damage, an add-on with its own rating, and the suggested question. Nobody posted such a rating to dev.
+Accidental damage also works, as a percentage of the premium of the covers that the text names. SchemeServe gets it as a loading of these covers, for each property that has the cover. So its amount is in the premiums of buildings and contents, and it has no line of its own. The specification does not say if the percentage is on the premium with its loadings. The default is with them, and a switch changes it. When the text says it, Assist uses the words of the text and shows no switch.
+
+Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.
 
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.

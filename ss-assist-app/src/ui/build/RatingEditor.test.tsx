@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
-import { garage, garageSet } from "../../../test/rating-fixed";
+import { garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
@@ -273,6 +273,19 @@ describe("A cover with a fixed price", () => {
     fireEvent.click(covers.getByRole("checkbox", { name: "Breakdown" }));
     expect(covers.getByRole<HTMLInputElement>("checkbox", { name: "Breakdown" }).checked).toBe(true);
   });
+});
+
+it("offers the order of a percentage of other premiums only when the specification does not say it", () => {
+  const Workshop = ({ order }: { order?: string }) => <RatingEditor job={useRatingEdits({ read: orders[order ?? ""]!, set: workshopSet() })} />;
+  const orders: Record<string, RatingSpec> = { "": workshop().spec, " after the loadings": workshop(" after the loadings").spec };
+  const { unmount } = render(<Workshop />);
+  const order = within(screen.getByRole("group", { name: "A percentage of the premium of other covers" }));
+  expect(order.getByRole<HTMLInputElement>("radio", { name: /default/ }).checked).toBe(true);
+  fireEvent.click(order.getByRole("radio", { name: "On the premium without its loadings" }));
+  expect(within(screen.getByRole("region", { name: "Decisions" })).getByRole("button", { name: "Use the premium without its loadings" })).toBeTruthy();
+  unmount();
+  render(<Workshop order=" after the loadings" />);
+  expect(screen.queryByRole("group", { name: "A percentage of the premium of other covers" })).toBeNull();
 });
 
 describe("Work in progress", () => {

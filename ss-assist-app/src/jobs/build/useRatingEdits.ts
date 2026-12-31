@@ -12,8 +12,8 @@ import type { QuestionSet } from "../../domain/question-set/types";
 // so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
 
 export type RatingRow = { item: string; cell: number };
-export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
-const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
+export type SwitchKey = "loadings" | "shareOn" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "shareOn", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
 
 export { ROW_CASE };
 

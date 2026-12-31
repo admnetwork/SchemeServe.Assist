@@ -42,6 +42,7 @@ function numberWords(item: RatingItem, cell: Extract<Cell, { state: "built" }>):
   if (item.basis === "loading") {
     if (isCommission(text)) return { faults: [`The text gives ${cell.value} as a commission, and the basis of the item is loading.`], asked: [] };
     const direction = directionOf(value, text, [...(item.source.header ?? []), item.source.section]);
+    if (item.share !== undefined) return found;
     if (direction === undefined) ask(`The text does not say if ${cell.value} for ${cell.label} makes the premium higher or lower.`);
     else if ((direction === "discount") !== (cell.discount === true)) found.faults.push(`The text gives ${cell.value} as a ${direction}, and the cell ${cell.label} ${cell.discount === true ? "is a discount" : "does not"}.`);
   }

@@ -2,7 +2,7 @@
 // defaults of 7 and 9 on 2026-12-31, and the person can switch each one that SchemeServe can do. Assist shows the effect of
 // a default in pounds, and it does not stop. Question 11 is still open.
 
-import type { Basis } from "./items";
+import type { Basis, ShareOn } from "./items";
 
 // "all": each cover with a rate for its sum insured. A cover with a fixed price is in a list only, because no loading changes it by default.
 export type CoverChoice = readonly string[] | "all";
@@ -15,6 +15,8 @@ export type RatingSettings = {
   // Question 8: multiply: 25% and then 10% give 37.5%, which is what SchemeServe does with rates. add: they give 35%, and
   // the rating then sets each loading as an amount.
   loadings: "multiply" | "add";
+  // A cover with a percentage of the premium of other covers: the premium that the percentage is on.
+  shareOn: ShareOn;
   // Question 9: true: IPT is also on the policy fee. The rating then sets IPT as an amount, so it needs the IPT rate.
   iptOnFee: boolean;
   // Question 10: the price that the renewal percentage changes. Assist offers only the current rates, because nobody proved that a rating can
@@ -42,6 +44,7 @@ export const RATING_SETTINGS: RatingSettings = {
   loadingCovers: "all",
   theftExposedCovers: ["Contents"],
   loadings: "multiply",
+  shareOn: "loaded",
   iptOnFee: false,
   renewalLoadingOn: "current-rates",
   pricedWithout: [],

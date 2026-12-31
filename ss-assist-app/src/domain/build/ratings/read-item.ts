@@ -2,7 +2,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
-import type { Basis, Cell, Cover, Match, RatingItem } from "./items";
+import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
@@ -89,10 +89,6 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
 }
 
 const QUOTE_TEXT = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
-const UNBUILT_TEXT: Partial<Record<GivenItem["basis"], string>> = {
-  "percent-of-premium": "Assist cannot build a percentage of the premium of another cover yet.",
-};
-
 // "£27 for each boiler" is not one amount for the policy. A limit for each claim says nothing about the price.
 const FOR_EACH = /\b(?:per|for (?:each|every)|each|every)\s+(?!policy|year|annum|case|quote|client|insured|other|claim|occurrence|event|incident|loss)(£[\d,]+|[a-z][a-z-]*)/i;
 
@@ -127,10 +123,8 @@ function plainFixed(given: GivenItem, cover: GivenCover | undefined): { given: G
 function asideReasons(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
-  const unbuilt = UNBUILT_TEXT[given.basis];
   return [
     ...(given.basis === "tax" && given.appliesTo !== "new-business" ? ["Assist uses one IPT rate for each type of quote."] : []),
-    ...(unbuilt === undefined ? [] : [unbuilt]),
     ...(given.basis === "minimum" && given.target !== "policy" ? [`SchemeServe has no action for a minimum for each ${given.target}.`] : []),
     ...(ONE_NUMBER.includes(given.basis) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.`] : []),
     ...(ONE_NUMBER.includes(given.basis) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
@@ -192,6 +186,42 @@ function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions:
   };
 }
 
+const OWN_LIMIT = /\b(?:minimum|maximum|at least|at most|capped|subject to|no less than|no more than)\b/i;
+// The words after "% of" name the premium. The name of the cover itself can have the name of another cover in it.
+const premiumWords = (text: string) => /(?:%|\bper ?cent)\s+of\s+(.*)/i.exec(text)?.[1] ?? "";
+const orderOf = (text: string): ShareOn | undefined => (/\bbefore (?:the |any |all |other )*(?:loading|discount)|\b(?:base|unloaded) premium\b/i.test(text) ? "base" : /\b(?:after|with|including) (?:the |any |all |other |its )*(?:loading|discount)|\bloaded premium\b/i.test(text) ? "loaded" : undefined);
+
+// A cover with a percentage of the premium of other covers. For SchemeServe it is a loading of those covers, for each property or policy
+// that has the cover. So its amount is in the premiums of the other covers. Or the reason why Assist cannot build it.
+function shareOf(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): { item: RatingItem } | { reason: string } {
+  const cover = coverOf(context, given.cover ?? "");
+  const [cell, ...others] = given.cells;
+  const asked = given.factors.filter(({ question }) => question !== cover?.chosenBy?.question);
+  if (cover === undefined || cell === undefined || others.length > 0 || cell.result !== "number" || asked.length > 0) return { reason: "Assist can build one percentage of the premium of other covers only, with no other condition." };
+  if (cover.chosenBy === null) return { reason: `No question says that the client wants ${cover.name}.` };
+  const text = context.units.get(cell.unitId)!.text;
+  if (OWN_LIMIT.test(text)) return { reason: "The percentage has its own minimum or maximum, and Assist cannot build that yet." };
+  const words = wordsOf(premiumWords(text));
+  const named = context.covers.filter((other) => other !== cover && hasWords(words, wordsOf(other.name)));
+  if (named.length === 0) return { reason: "The text does not name the covers whose premium the percentage uses." };
+  const open = named.find((other) => pricedCover(other, context) === undefined);
+  if (open !== undefined) return { reason: `${open.name} has no price, and the percentage uses its premium.` };
+  const { question, answer } = cover.chosenBy;
+  const rest = (questions.get(question)?.answers ?? []).filter((one) => one !== answer);
+  const on = orderOf(text);
+  const base = itemOf({ ...given, cover: null, factors: [], cells: [{ ...cell, when: [] }] }, "loading", context, questions, id);
+  const [built] = base.cells;
+  return {
+    item: {
+      ...base,
+      covers: [...new Set(named.map(({ name }) => name))],
+      share: { cover: cover.name, ...(on === undefined ? {} : { on }) },
+      factors: [{ question, kind: "answers" }],
+      cells: [{ ...built!, when: [{ kind: "answers", answers: [answer] }] }, ...(rest.length === 0 ? [] : [{ label: `No ${cover.name}`, when: [{ kind: "answers" as const, answers: rest }], state: "not-built" as const, reason: "The client does not want the cover." }])],
+    },
+  };
+}
+
 function choiceOf(given: GivenItem, plain: GivenItem, context: ItemContext): Pick<RatingItem, "choice"> {
   const labels = plain.cells.map(({ label }) => label);
   const sections = new Set(unitsOf(given).map((unitId) => context.units.get(unitId)?.sectionId));
@@ -208,9 +238,11 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   const plain = given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
   const reasons = asideReasons(plain.given, context, questions);
+  const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
+  if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
-  if (reasons.length > 0 || basis === undefined) return { state: "aside", given, reasons };
-  const item: RatingItem = { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}) };
+  if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
+  const item: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}) };
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const own = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return own.length > 0 ? { state: "wrong", given, faults: own.map(({ message }) => message) } : { state: "built", given, item };
