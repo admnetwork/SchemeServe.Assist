@@ -30,7 +30,7 @@ Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state
 - [x] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
 - [x] Git ignores the pictures, and the build does not contain the script or the states.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -66,7 +66,7 @@ Add `src/jobs/`, the test for its imports, and `src/jobs/off.ts`. Move the rules
 - [x] The test has the list of panels that are not split yet.
 - [x] Each reason for "off" is the same as before, with a test for each one.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -81,7 +81,7 @@ Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the
 - [x] The export is no longer on the list of panels that are not split.
 - [x] The endorsement export goes to `src/jobs/export/` too.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** M.
 
@@ -105,7 +105,7 @@ Move the load, the target, the mappings, the choices, the edits, and the run of 
 - [x] The choices and the edits stay as before when the person closes and opens the panel.
 - [x] The existing import tests pass with the same checks.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** L.
 
@@ -120,7 +120,7 @@ One small question opens when a click leaves work that the person did not finish
 - [x] A run in progress keeps its present rule: the buttons that leave are off.
 - [x] One part gives the question for every panel, and V2 can use the same answer.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
+Status: done on 2026-12-30, and on `main`. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
 
 Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes more than a few seconds to do again, or when the person typed it. So these five cases do not ask:
 
@@ -144,7 +144,7 @@ Match the drop, the summary, and the mapping review to `E07` to `E11`.
 - [ ] The pictures of `E07` to `E11` and `E18b` agree with the marked list.
 - [x] The count of open choices goes to each open choice, when Nic marks that row "fix".
 
-**State, 2026-12-30:** joined on `feat/slice-19`, and not on `main` yet. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
+**State, 2026-12-30:** on `main`. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
@@ -219,9 +219,9 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 
 #### Task 10: List the differences of the submission and the quote
 
-Nic records parts 2 and 14 of the checklist. Add the rows to `design/DIFFERENCES.md`.
+Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
-- [ ] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
+- [x] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
@@ -256,7 +256,7 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 
 #### Task 14: List the differences of the build
 
-Nic records parts 1, 11, and 13 of the checklist. Mark each row for V1 or for V2.
+Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
 - [ ] The list says which parts of the build have no artboard.
 - [ ] Nic marks each row.
@@ -289,7 +289,7 @@ Make only the fixes that Nic marks for V1.
 
 #### Task 17: Add the checklist parts for rules, cases, and scheme edit
 
-The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic records them, and the rows go in `design/DIFFERENCES.md`.
+The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
 - [ ] Each part uses a dev test scheme or a dev test case for its writes.
 - [ ] Nic marks each row.

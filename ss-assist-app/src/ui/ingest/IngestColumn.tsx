@@ -12,6 +12,7 @@ import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
+import { addValueOf } from "./AddLookupValue";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
@@ -526,6 +527,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                           values={values}
                           lookup={row.control.kind === "lookup" && row.control.lookupId !== null ? lookups.get(row.control.lookupId) : undefined}
                           onAnswer={ingest.answer}
+                          addValue={addValueOf(ingest.lookupWrite, row)}
                         />
                       </li>
                     ))}
@@ -547,7 +549,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running" || ingest.addingValue} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
