@@ -33,7 +33,7 @@ describe("the facts for one insurer", () => {
     const rules = ofKind(versionOf().facts, "rule");
     expect(rules.map(({ data, source }) => [data.ruleId, source.id, data.position, data.words])).toEqual([
       [1, "1", 1, "Refers when the answer to “Shop type” is Retail"],
-      [2, "2", 2, "Generates document General schedule when the answer to “Shop type” is Retail"],
+      [2, "2", 2, "Generates document General schedule, sends email when the answer to “Shop type” is Retail"],
       [3, "3", 3, "Declines when the answer to “Shop type” is Wholesale"],
       [4, "4", 4, "Adds endorsement MUT1 when the answer to “Shop type” is Retail"],
     ]);
