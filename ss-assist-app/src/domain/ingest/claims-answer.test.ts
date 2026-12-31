@@ -30,6 +30,11 @@ describe("asksForClaims", () => {
     "Have there been claims in the past 5 years?",
     "Previous claims?",
     "Have you claimed in the last 5 years?",
+    "Any claims over the last 5 years?",
+    "Have you had any losses over the past 3 years?",
+    "Any claims over 5 years?",
+    "Have you suffered any losses or made any claims in the last 5 years? If yes, details required",
+    "Are you aware of any claims in the last 5 years?",
   ])("is true for %s", (text) => expect(asksForClaims(text)).toBe(true));
 
   it.each([
@@ -43,6 +48,7 @@ describe("asksForClaims", () => {
     "Are you aware of any incidents that may give rise to a claim?",
     "Any claims over £10,000 in the last 5 years?",
     "Any loss prevention measures?",
+    "Has any insurer ever cancelled a policy or imposed terms due to claims?",
     "Is cover required for any loss or damage in transit?",
     "Any convictions?",
   ])("is false for %s", (text) => expect(asksForClaims(text)).toBe(false));
@@ -53,7 +59,7 @@ describe("listedClaim", () => {
   const count = (quote: string) => fact("count", quote, quote, "Claims history");
   const dated = (quote: string, label = "Claim 1 date") => fact("d", quote, quote, label);
 
-  it.each(["Claims History [2 Claims]", "Number of claims: 3", "Two previous claims", "2 x claims", "2 water damage claims"])("finds the count of %s", (quote) => expect(find([count(quote)])).toBe("count"));
+  it.each(["Claims History [2 Claims]", "Number of claims: 3", "Two previous claims", "2 x claims", "2 water damage claims", "Claims history: No. of claims 2", "2 claims, both settled, excess £500", "1 claim since inception"])("finds the count of %s", (quote) => expect(find([count(quote)])).toBe("count"));
 
   it.each([
     ["14 Mar 2022", "Claim 1 date"],
@@ -62,6 +68,10 @@ describe("listedClaim", () => {
     ["March 2024 - storm claim £4,500", "Storm"],
     ["14/03/24 escape of water claim", "Water"],
     ["14.03.2024 escape of water claim", "Water"],
+    ["Claim No. 1 | 14/03/2024 | Water damage | £4,500", "Water"],
+    ["Claim no 12345 dated 14/03/2024", "Water"],
+    ["Claim 14/03/2024 storm £4,500 less £250 excess", "Storm"],
+    ["Accidental damage claim 03/2024 £900", "Damage"],
   ])("finds the dated claim %s", (quote, label) => expect(find([dated(quote, label)])).toBe("d"));
 
   it("finds a dated claim when only its value names the claim", () => {
@@ -107,7 +117,20 @@ describe("listedClaim", () => {
     "Claims made basis from 01/01/2026",
     "Section 5 Claims History: none",
     "5 years claims history",
+    "2024 | 0 claims | £0",
+    "Claims in 2024 | 0",
+    "Claims paid 2024: £0.00",
+    "Claims experience 2021 to 2026: clear",
+    "Never had a claim, trading from 01/04/2024",
+    "The client has not had any claims. Company formed 01/04/2024",
+    "24 hour claims helpline",
   ])("finds nothing for %s", (quote) => expect(find([fact("x", quote, quote, "Section")])).toBeNull());
+});
+
+describe("a No to another question about claims", () => {
+  it.each(["4 Any losses not reported to insurers | No", "12 Any claims declined by an insurer? | No", "7 Previous claims refused | No", "Any claims in 2024 | No"])("is no listed claim: %s", (quote) =>
+    expect(listedClaim({ question: QUESTION, facts: [fact("x", quote, "No", "Section")], days: ["2026-12-31"] })).toBeNull(),
+  );
 });
 
 describe("a No to claims in the mapping", () => {

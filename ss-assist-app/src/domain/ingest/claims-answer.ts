@@ -4,7 +4,8 @@ import { foldWhiteSpace, quotePieces, type Fact } from "./facts";
 // in the last five years?" and listed two claims. In 3 of 6 live runs the model sent the No with no word about the claims. Code
 // now finds the listed claim, and the person picks the answer. Code never picks it: a claim can be of another person.
 // Known limits: a claim that names no claim, loss, or incident in its label, quote, or value is not found. A question about one
-// kind of claim, such as theft, takes a listed claim of any kind.
+// kind of claim, such as theft, takes a listed claim of any kind. A No that already waits for the person, as a value that code
+// cannot prove or as one of more answers of a fact, does not get the claim beside it.
 
 const CLAIM_WORD = String.raw`(?:claims?|claimed|loss(?:es)?|incidents?)\b`;
 const CLAIM = new RegExp(String.raw`\b${CLAIM_WORD}`, "iu");
@@ -12,7 +13,7 @@ const COVER_FOR_LOSS = String.raw`\bloss(?:es)?\s+of\s+(?:licen[cs]e|rent|income
 const PAST = /\b(?:any|had|made|suffered|sustained|reported|been|previous|past|last|ever|claimed)\b/iu;
 // A question about the claims themselves, a cover, a prevention, or a limit. "No claims" turns the answer round.
 const OTHER_SUBJECT = new RegExp(
-  `${COVER_FOR_LOSS}|${String.raw`\b(?:refused?|declined?|rejected|repudiated|outstanding|unsettled|aware|cover|required|over|exceed(?:s|ing)?|more\s+than|above|give\s+rise\s+to\s+a|loss\s+(?:prevention|adjust\p{L}*|assess\p{L}*|control)|no\s+(?:claims?|loss(?:es)?|incidents?)|claims?[\s-]+free)\b`}`,
+  `${COVER_FOR_LOSS}|${String.raw`\b(?:refused?|declined?|rejected|repudiated|cancelled|imposed|outstanding|unsettled|cover|exceed(?:s|ing)?|(?:over|above|more\s+than)\s+[£$€]?\s*\d[\d,]*(?!\s*(?:years?|yrs?|months?))|(?:may|might|could)\s+give\s+rise|loss\s+(?:prevention|adjust\p{L}*|assess\p{L}*|control)|no\s+(?:claims?|loss(?:es)?|incidents?)|claims?[\s-]+free)\b`}`,
   "iu",
 );
 
@@ -28,25 +29,32 @@ const MONTH_WORD = String.raw`(?:${MONTHS.join("|")})\p{L}*`;
 // Words that show that the fact lists no claim: a policy term, a document date, or a statement of no claims.
 const NOT_A_CLAIM = new RegExp(
   [
-    String.raw`\b(?:free|signed|signature|declaration|since|expiry|expires|renewal|inception|excess|limit|indemnity|premium|confirmed|dated|as\s+at|claims?\s+made)\b`,
+    String.raw`\b(?:free|clear|never|signed|signature|declaration|limit|indemnity|premium|confirmed|as\s+at|claims?\s+made)\b`,
+    String.raw`\b(?:experience|history|report)\b[^|]*\bdated\b|\bexcess\b[^|]*\b${CLAIM_WORD}|\bclaims?\s+excess\b`,
+    String.raw`\bnot\s+(?:had|made|suffered|reported)\s+(?:any|a)\b|(?<![\d.,])0\s+${CLAIM_WORD}|[:|]\s*[£$€]?0(?:\.0+)?\s*(?:$|\|)`,
     String.raw`\b(?:any\s+one|each|per)\s+(?:\p{L}+\s+)?${CLAIM_WORD}`,
-    String.raw`\b(?:no|nil|zero|without)\s+(?:[\p{L}'’-]+\s+){0,2}?${CLAIM_WORD}`,
-    String.raw`\b${CLAIM_WORD}(?:\s+(?:history|experience|records?|details))?[\s:|–-]*(?:none|nil|no|n\/a|0)\b`,
+    String.raw`\b(?:no(?!\s+of\b)|nil|zero|without)\s+(?:[\p{L}'’-]+\s+){0,2}?${CLAIM_WORD}`,
+    String.raw`\b${CLAIM_WORD}(?:\s+(?:history|experience|records?|details))?[\s:|–-]*(?:none|nil|no(?!\.?\s*(?:\d|of\b))|n\/a|0)\b`,
     String.raw`\b(?:none|nil)\W*$`,
     COVER_FOR_LOSS,
   ].join("|"),
   "iu",
 );
+// A fact with one of these values lists no claim, such as No to another question about claims.
+const NO_VALUE = /^\W*(?:no|none|nil|n\/a|0(?:\.0+)?)\W*$/iu;
+// A date beside these words is not the date of a claim. A count of claims beside them still counts.
+const NOT_A_DATE = /\b(?:since|expiry|expires|renewal|inception)\b/iu;
 // "2 claims", "2 x claims", "2 water damage claims". Not a section number, an amount, a part of a date, or "5 years claims".
 const COUNT_BEFORE = new RegExp(
-  String.raw`(?<![\d.,/£$€-])(?<!\b(?:section|page|question|item|part|clause|no\.?)\s+)\b${COUNT}\s+(?:x\s+)?(?:(?!(?:years?|yrs?|months?|days?|${MONTH_WORD})\b)\p{L}+\s+){0,2}?(?:claims?|loss(?:es)?|incidents?)\b`,
+  String.raw`(?<![\d.,/£$€-])(?<!\b(?:section|page|question|item|part|clause|no\.?)\s+)\b${COUNT}\s+(?:x\s+)?(?:(?!(?:any|years?|yrs?|months?|days?|hours?|${MONTH_WORD})\b)\p{L}+\s+){0,2}?(?:claims?|loss(?:es)?|incidents?)\b`,
   "iu",
 );
-const COUNT_AFTER = new RegExp(String.raw`\bnumber\s+of\s+(?:claims?|loss(?:es)?|incidents?)[\s|:*]*${COUNT}(?![\d.,/])\b`, "iu");
+const COUNT_AFTER = new RegExp(String.raw`\b(?:number|no\.?)\s+of\s+(?:claims?|loss(?:es)?|incidents?)[\s|:*]*${COUNT}(?![\d.,/])\b`, "iu");
 
 const FULL_DATE = /(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/gu;
 const ISO_DATE = /(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])/gu;
 const NAMED_DATE = new RegExp(String.raw`(?<!\d)(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?\b(${MONTHS.join("|")})\p{L}*\.?,?\s+(\d{4})(?!\d)`, "giu");
+const MONTH_YEAR = /(?<![\d/.-])(\d{1,2})\/((?:19|20)\d{2})(?![\d/-])/gu;
 const YEAR = /(?<![\d.,/£$€-])(?:19|20)\d{2}(?![\d/%-]|[.,]\d)/gu;
 
 // A date as the first and the last day that it can be, each as yyyymmdd.
@@ -68,7 +76,8 @@ function spansOf(text: string): Span[] {
     const month = MONTHS.indexOf(name!.toLowerCase()) + 1;
     return day === undefined ? [{ from: order(Number(year), month, 1), to: order(Number(year), month, 31) }] : whole(Number(year), month, Number(day));
   });
-  const dates = [...full, ...iso, ...named];
+  const months = [...text.matchAll(MONTH_YEAR)].flatMap(([, month, year]): Span[] => (Number(month) >= 1 && Number(month) <= 12 ? [{ from: order(Number(year), Number(month), 1), to: order(Number(year), Number(month), 31) }] : []));
+  const dates = [...full, ...iso, ...named, ...months];
   if (dates.length > 0) return dates;
   return [...text.matchAll(YEAR)].map(([year]) => ({ from: order(Number(year), 1, 1), to: order(Number(year), 12, 31) }));
 }
@@ -114,11 +123,11 @@ export function listedClaim(input: { question: string; facts: readonly Fact[]; d
     const quote = plain(quotePieces(fact).join(" "));
     // The label of the model can say that a date is the date of a claim. It opens a question only, so it needs no proof.
     const about = `${plain(fact.label)} | ${quote}`;
-    if (!CLAIM.test(`${about} | ${plain(fact.value)}`) || NOT_A_CLAIM.test(about)) continue;
+    if (NO_VALUE.test(plain(fact.value)) || !CLAIM.test(`${about} | ${plain(fact.value)}`) || NOT_A_CLAIM.test(about)) continue;
     const count = countOf(COUNT_BEFORE.exec(quote)?.[1] ?? COUNT_AFTER.exec(quote)?.[1] ?? "0");
     if (counted === null && count > 0) counted = { fact, count };
     const spans = spansOf(quote);
-    if (spans.length === 0) continue;
+    if (spans.length === 0 || NOT_A_DATE.test(about)) continue;
     if (from !== null && spans.some((span) => span.to >= from && span.from <= to)) dated ??= fact;
     else for (const span of spans) outside.add(`${span.from} ${span.to}`);
   }
