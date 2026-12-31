@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { itemOf, specItems, specSet } from "../../../../test/rating-items";
 import { checkItems } from "./check-items";
-import { agree, applyEdits, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, placeOf, resultFromText, undoEdit, type RatingEdit } from "./edits";
+import { agree, applyEdits, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, placeOf, resultFromText, stateOf, undoEdit, undoPart, type RatingEdit } from "./edits";
 import type { RatingSpec } from "./items";
 
 // The changes of a person to the rating items (slice 12 Part B Task 20).
@@ -89,7 +89,7 @@ describe("The other changes", () => {
     const read = specItems();
     const { spec } = applyEdits(read, leaveOut(read, [], "claims"));
     expect(spec.items.map(({ id }) => id)).not.toContain("claims");
-    expect(spec.notBuilt).toEqual([{ label: "Claims history", reason: "You left it out." }]);
+    expect(spec.notBuilt).toEqual([{ label: "Claims history", reason: "You left it out.", item: "claims" }]);
   });
 
   it("agree with a question of the checks", () => {
@@ -168,5 +168,77 @@ describe("The text of a cell", () => {
     expect(bandFromText("10,000")).toEqual({ ok: true, to: "10000" });
     expect(bandFromText(" ")).toEqual({ ok: true, to: null });
     expect(bandFromText("many")).toMatchObject({ ok: false });
+  });
+});
+
+// The review of the editor (2026-12-31).
+describe("A change after a new read of its row", () => {
+  const withBand = (to: string) => {
+    const next = specItems();
+    itemOf(next, "claims").cells.forEach((cell) => cell.when.forEach((match) => match.kind === "range" && match.to === "2" && (match.to = to)));
+    return next;
+  };
+
+  it("stays one change of the same row when the band of the row changes, and the person can go back", () => {
+    const at = specItems().items.find(({ id }) => id === "claims")!.cells.findIndex(({ state, when }) => state === "built" && when.some((match) => match.kind === "range" && match.to === "2"));
+    const edits = changeResult(specItems(), [], "claims", at, { state: "built", value: "18" });
+    const next = withBand("3");
+    const [place] = applyEdits(next, edits).places;
+    expect(place).toMatchObject({ row: at });
+    const again = changeResult(next, edits, "claims", at, { state: "built", value: "20" });
+    expect(again).toHaveLength(1);
+    expect(changeResult(next, again, "claims", at, stateOf(itemOf(next, "claims").cells[at]!))).toEqual([]);
+  });
+
+  it("asks nothing when the specification now has the value of the person", () => {
+    const next = specItems();
+    Object.assign(cellOf(next, "buildings-rate", "House"), { value: "0.95" });
+    expect(applyEdits(next, toHouse("0.95")).places).toEqual([]);
+  });
+});
+
+describe("Going back", () => {
+  const fee = { state: "built", value: "5", discount: true } as const;
+  const read = () => {
+    const spec = specItems();
+    const cells = itemOf(spec, "alarm").cells;
+    cells[0] = { label: cells[0]!.label, when: cells[0]!.when, ...fee };
+    return spec;
+  };
+
+  it("takes back a referral, and the discount stays a discount", () => {
+    const refer = changeResult(read(), [], "alarm", 0, { state: "refer" });
+    expect(undoPart(read(), refer, "alarm", 0, "value")).toEqual([]);
+  });
+
+  it("takes back the value or the direction, and keeps the other one", () => {
+    const both = changeResult(read(), [], "alarm", 0, { state: "built", value: "6" });
+    expect(undoPart(read(), both, "alarm", 0, "value")).toMatchObject([{ to: { state: "built", value: "5" } }]);
+    expect(undoPart(read(), both, "alarm", 0, "direction")).toMatchObject([{ to: { state: "built", value: "6", discount: true } }]);
+  });
+
+  it("removes a change of the covers that gives the default covers again", () => {
+    const off = changeCovers(specItems(), [], "claims", ["Buildings"], ["Buildings", "Contents"]);
+    expect(off).toHaveLength(1);
+    expect(changeCovers(specItems(), off, "claims", ["Contents", "Buildings"], ["Buildings", "Contents"])).toEqual([]);
+  });
+});
+
+describe("The text of a number", () => {
+  const discount = { state: "built", value: "5", discount: true } as const;
+  it("can start with a point, and a minus can be the typographic one", () => {
+    expect(resultFromText(".85", "per-1000", { state: "refer" })).toMatchObject({ ok: true, to: { value: "0.85" } });
+    expect(resultFromText("\u22126", "loading", { state: "built", value: "4" })).toMatchObject({ ok: true, to: { value: "6", discount: true } });
+    expect(resultFromText("\u22126", "fee", { state: "built", value: "4" }).ok).toBe(false);
+    expect(bandFromText(".5")).toEqual({ ok: true, to: "0.5" });
+  });
+
+  it("is refused when a comma is not a comma of thousands", () => {
+    for (const text of ["0,850", "1,2", "12,34", "1,2345"]) expect(resultFromText(text, "per-1000", { state: "refer" }).ok, text).toBe(false);
+    expect(resultFromText("1,234,567.50", "fee", { state: "refer" })).toMatchObject({ ok: true, to: { value: "1234567.50" } });
+  });
+
+  it("takes the direction and the referral of the specification after a referral of the person", () => {
+    expect(resultFromText("6", "loading", { state: "refer" }, discount)).toEqual({ ok: true, to: { state: "built", value: "6", discount: true } });
   });
 });

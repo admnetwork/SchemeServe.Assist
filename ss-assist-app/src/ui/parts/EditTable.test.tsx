@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const SPEC = [["A", "1"], ["B", "2"], ["C", "3"]] as const;
 
-function Demo({ onDraft, onBack = () => {} }: { onDraft?: (has: boolean) => void; onBack?: () => void }) {
+function Demo({ onDraft, onBack = () => {} }: { onDraft?: (rows: readonly string[]) => void; onBack?: () => void }) {
   const [values, setValues] = useState<string[]>(SPEC.map(([, value]) => value));
   const [effect, setEffect] = useState("loading");
   const rows: EditTableRow[] = SPEC.map(([name, was], index) => ({
@@ -35,7 +35,7 @@ function Demo({ onDraft, onBack = () => {} }: { onDraft?: (has: boolean) => void
         : { text: "" },
     ],
   }));
-  return <EditTable label="Rates" columns={[{ id: "name", head: "Name" }, { id: "rate", head: "Rate", isNumber: true }, { id: "effect", head: "Effect" }]} rows={rows} onDraft={onDraft} />;
+  return <EditTable label="Rates" columns={[{ id: "name", head: "Name", isHead: true }, { id: "rate", head: "Rate", isNumber: true }, { id: "effect", head: "Effect" }]} rows={rows} onDraft={onDraft} />;
 }
 
 const cell = (row: number, column: number) => screen.getByRole("grid").querySelectorAll("tbody tr")[row]!.querySelectorAll<HTMLElement>("[data-column]")[column]!;
@@ -112,15 +112,17 @@ describe("A value of the table", () => {
     render(<Demo onDraft={onDraft} />);
     fireEvent.doubleClick(cell(0, 1));
     fireEvent.change(input(), { target: { value: "x" } });
-    expect(onDraft).toHaveBeenLastCalledWith(true);
+    expect(onDraft).toHaveBeenLastCalledWith(["A"]);
     fireEvent.blur(input());
     expect(screen.getByRole("alert").textContent).toBe("Enter a number.");
     expect(input().value).toBe("x");
     expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(input().getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    expect(screen.getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["A", "B", "C"]);
     fireEvent.change(input(), { target: { value: "4" } });
     fireEvent.blur(input());
     expect(cell(0, 1).textContent).toContain("4");
-    expect(onDraft).toHaveBeenLastCalledWith(false);
+    expect(onDraft).toHaveBeenLastCalledWith([]);
   });
 
   it("has a mark, the old value, and a way back after a change", () => {

@@ -149,7 +149,7 @@ describe("The decisions", () => {
     view.rerender(<Page read={next} />);
     const decisions = screen.getByRole("region", { name: "Decisions" });
     expect(decisions.textContent).toContain("Kennel buildings, Brick: you have 1.30, and the specification now has 1.25.");
-    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm has no place now: 6, Discount.");
+    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
     fireEvent.click(within(decisions).getByRole("button", { name: "Use 1.25" }));
     expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.25");
     fireEvent.click(within(decisions).getByRole("button", { name: "Remove the change" }));
@@ -210,5 +210,132 @@ describe("Work in progress", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go back to the specification" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, remove it" }));
     expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.20");
+  });
+});
+
+// The review of the editor (2026-12-31).
+const TWO_COVERS = "Contents";
+const refused = (table: string, name: string) => {
+  fireEvent.doubleClick(cellOf(table, name, "value"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "abc" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+};
+const decisions = () => screen.getByRole("region", { name: "Decisions" });
+const button = (name: string) => screen.getByRole("button", { name });
+
+describe("Going back after Refer", () => {
+  it("removes the change, so that a discount is a discount and nothing refers", () => {
+    open();
+    type("Alarm", "Monitored alarm", "value", "Refer");
+    fireEvent.click(button("Go back to 5 for Monitored alarm"));
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toBe("Discount");
+    type("Kennel buildings", "Brick", "value", "Refer");
+    fireEvent.click(button("Go back to 1.20 for Brick"));
+    expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.20");
+    expect(cellOf("Kennel buildings", "Brick", "referral").textContent).toBe("");
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+  });
+});
+
+describe("The effect of a change", () => {
+  it("stays in view when Enter moves to the next row, and a live region says it", () => {
+    open();
+    cellOf("Kennel contents", "Boarding", "value").focus();
+    type("Kennel contents", "Boarding", "value", "5.00");
+    expect(document.activeElement).toBe(cellOf("Kennel contents", "Breeding", "value"));
+    // 50 x 2.50 = 125.00 more, and IPT of 15.00.
+    expect(example("The row Boarding").textContent).toContain("+£140.00");
+    expect(within(prices()).getByRole("status").textContent).toContain("+£140.00");
+    // 22.5% of 480.00.
+    expect(example(ONE).textContent).toContain("commission £108.00");
+  });
+
+  it("says that no example uses a switch, and has an example with a loading and a discount", () => {
+    const read = kennelSpec();
+    read.items = read.items.filter(({ id }) => id !== "alarm");
+    const { unmount } = render(<Page read={read} />);
+    expect(screen.getByRole("group", { name: "Two loadings on one case" }).textContent).toContain("No example uses this");
+    unmount();
+    open();
+    expect(example("One property, each cover, with loadings and a discount").textContent).toContain("£806.19");
+    expect(screen.getByRole("group", { name: "Covers of an alarm discount" }).textContent).not.toContain("No example");
+    expect(screen.getByRole("group", { name: "Two loadings on one case" }).textContent).toContain("25% and then 10% give 37.5%");
+  });
+});
+
+describe("The questions", () => {
+  it("say what Assist does, use the text of a question, and have a way back for each answer", () => {
+    const read = kennelSpec();
+    delete read.covers[1]!.selectedBy;
+    render(<Page read={read} />);
+    expect(decisions().textContent).toContain(`No question says that the client wants ${TWO_COVERS}`);
+    fireEvent.click(button("Price it in each case"));
+    expect(decisions().textContent).not.toContain("no longer has this row");
+    expect(screen.queryByRole("button", { name: "Price it in each case" })).toBeNull();
+    fireEvent.click(button("Ask again: Contents"));
+    expect(button("Price it in each case")).toBeTruthy();
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/MP_/);
+  });
+
+  it("name a gap between two bands, and a very high rate", () => {
+    open();
+    type("Number of dogs", "21 to 50 dogs", "to-0", "45");
+    expect(decisions().textContent).toContain('No row gives a loading for 46 to 50 in "Number of dogs".');
+    expect(button("Give no loading")).toBeTruthy();
+    type("Kennel buildings", "Brick", "value", "850");
+    expect(decisions().textContent).toContain("850 is very high");
+    fireEvent.click(button("Use the rate"));
+    expect(decisions().textContent).toContain("Kennel buildings, Brick");
+    expect(screen.queryByRole("button", { name: "Use the rate" })).toBeNull();
+  });
+
+  it("say that a cover has no rate when the person leaves out its only rate", () => {
+    open();
+    fireEvent.click(button("Leave out Kennel contents"));
+    expect(decisions().textContent).toContain("No rate item gives the price of Contents.");
+    fireEvent.click(within(decisions()).getByRole("button", { name: "Put Kennel contents back" }));
+    expect(grid("Kennel contents")).toBeTruthy();
+  });
+});
+
+describe("What is not in the rating", () => {
+  it("has the source text of each item that Assist did not build", () => {
+    const read = kennelSpec();
+    read.notBuilt = [{ label: "Hot tubs", reason: "The question set has no question for it.", source: "A hot tub: 10% loading" }];
+    render(<Page read={read} />);
+    expect(screen.getByRole("region", { name: "Not in the rating" }).textContent).toContain("A hot tub: 10% loading");
+  });
+
+  it("puts the right item back when two items have one label", () => {
+    const read = kennelSpec();
+    read.items[5]!.label = "Alarm";
+    render(<Page read={read} />);
+    screen.getAllByRole("button", { name: "Leave out Alarm" }).forEach((one) => fireEvent.click(one));
+    fireEvent.click(screen.getAllByRole("button", { name: "Put Alarm back" })[1]!);
+    expect(screen.queryByRole("grid", { name: "Alarm" })).toBeNull();
+    expect(cellOf("The policy", "Policy fee", "value").textContent).toContain("35");
+  });
+});
+
+describe("A text that the rating does not have yet", () => {
+  it("asks before its table or its row goes, and then no longer counts", () => {
+    const onUnsent = vi.fn();
+    open({ onUnsent });
+    refused("Alarm", "Monitored alarm");
+    fireEvent.click(button("Leave out Alarm"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    expect(grid("Alarm")).toBeTruthy();
+    fireEvent.click(button("Leave out Alarm"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, leave it out" }));
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    fireEvent.click(button("Put Alarm back"));
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    refused("The policy", "Policy fee");
+    fireEvent.click(button("Leave out Smallest premium"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(button("Leave out Policy fee"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, leave it out" }));
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 2);
   });
 });

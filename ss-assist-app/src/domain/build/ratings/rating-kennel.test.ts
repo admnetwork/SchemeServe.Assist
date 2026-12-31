@@ -20,6 +20,8 @@ describe("The kennel specification", () => {
       { net: "605.00", ipt: "72.60", total: "712.60" },
       // 15% on each cover: 552.00 and 143.75 give 695.75. IPT 83.49.
       { net: "695.75", ipt: "83.49", total: "814.24" },
+      // The alarm also takes 5% off the contents: 143.75 less 7.19 is 136.56. 688.56 with IPT of 82.63 and the fee.
+      { net: "688.56", ipt: "82.63", total: "806.19" },
     ]);
   });
 });

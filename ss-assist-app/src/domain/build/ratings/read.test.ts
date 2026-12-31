@@ -156,3 +156,17 @@ describe("ratingSpecOf", () => {
     expect(aside.map(({ reasons }) => reasons)).toContainEqual(["Assist cannot build a fee that depends on an answer yet."]);
   });
 });
+
+// The review of the editor, E-6: a loading that is not in the rating makes the price wrong, so the editor names it.
+describe("What the rating does not have", () => {
+  it("names an item with a fault, an item with no question, and a text with no item, each with its source text", () => {
+    const wrong = { ...GOOD.items[1]!, cells: [{ ...GOOD.items[1]!.cells[0]!, isDiscount: true }, GOOD.items[1]!.cells[1]!] };
+    const twice = record(record(start, { ...GOOD, items: GOOD.items.map((item, index) => (index === 1 ? wrong : item)) }), { covers: [], items: [wrong], noRate: [] });
+    expect(ratingSpecOf(twice, set).spec.notBuilt).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Listed building", source: expect.stringContaining("Grade II costs 10% more") })]));
+    const noQuestion = { ...GOOD.items[1]!, factors: [{ question: null, fact: "The grade" }] };
+    const aside = ratingSpecOf(record(start, { ...GOOD, items: GOOD.items.map((item, index) => (index === 1 ? noQuestion : item)) }), set).spec.notBuilt;
+    expect(aside).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Listed building", reason: expect.stringMatching(/question/), source: expect.stringContaining("Grade II costs 10% more") })]));
+    const lost = { ...GOOD, items: GOOD.items.filter((_, index) => index !== 1) };
+    expect(ratingSpecOf(record(record(start, lost), { covers: [], items: [], noRate: [] }), set).spec.notBuilt).toEqual(expect.arrayContaining([expect.objectContaining({ reason: READ_PROBLEM.missing, source: expect.stringContaining("Grade II costs 10% more") })]));
+  });
+});

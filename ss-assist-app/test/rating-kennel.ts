@@ -6,18 +6,29 @@ import { column, question } from "./question-set-builder";
 // A made-up specification of a kennel scheme with prices, for the rating editor of slice 12 Task 20b and its design state. Each
 // name and each number is made up. Nothing comes from inputs/.
 
-const choice = (formName: string, ...values: string[]): TableColumn => ({ ...column(formName, "DropDown"), options: values.map((value) => ({ key: value, value })) });
+const TEXTS: Record<string, string> = {
+  BuildingsCover: "Do you want cover for the buildings?",
+  ContentsCover: "Do you want cover for the contents?",
+  BuildingsSI: "Buildings sum insured",
+  ContentsSI: "Contents sum insured",
+  KennelType: "Type of kennel",
+  KennelUse: "Use of the kennel",
+  NumberOfDogs: "Number of dogs",
+  Alarm: "Alarm",
+};
+const field = (formName: string, controlType: string): TableColumn => ({ ...column(formName, controlType), text: TEXTS[formName] });
+const choice = (formName: string, ...values: string[]): TableColumn => ({ ...column(formName, "DropDown"), text: TEXTS[formName], options: values.map((value) => ({ key: value, value })) });
 
 export function kennelSet(): QuestionSet {
   const set = newSchemeSet();
   const sites = question("MP", "MultiPage", [
     choice("BuildingsCover", "Yes", "No"),
     choice("ContentsCover", "Yes", "No"),
-    column("BuildingsSI", "Money"),
-    column("ContentsSI", "Money"),
+    field("BuildingsSI", "Money"),
+    field("ContentsSI", "Money"),
     choice("KennelType", "Brick", "Timber", "Brick and timber", "Other"),
     choice("KennelUse", "Boarding", "Breeding", "Rescue"),
-    column("NumberOfDogs", "Number"),
+    field("NumberOfDogs", "Number"),
     choice("Alarm", "None", "Monitored"),
   ]);
   const [first, ...rest] = set.questionPages;
