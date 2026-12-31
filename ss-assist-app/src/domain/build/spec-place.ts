@@ -491,9 +491,10 @@ function givenDoubt(name: string, sectionId: string, places: readonly CoverPlace
   const given = placeOfTitle(checklist.sections.find((section) => section.sectionId === sectionId)?.title ?? "", places);
   const page = build.set.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === name));
   const question = page?.questions.find(({ formName }) => formName === name);
-  if (given === null || question === undefined || isMultiRow(question.controlType) || NO_QUESTION.includes(parseControlType(question.controlType)) || RESERVED_PAGE_IDS.includes(page?.questionPageId ?? "")) return null;
+  if (given === null || given.noun === null || question === undefined || isMultiRow(question.controlType) || NO_QUESTION.includes(parseControlType(question.controlType)) || RESERVED_PAGE_IDS.includes(page?.questionPageId ?? "")) return null;
   const text = question.text ?? "";
-  const found = allQuestions(build.set).filter((table) => isMultiPage(table) && isItemOf(given.noun, table.text ?? ""));
+  const { noun } = given;
+  const found = allQuestions(build.set).filter((table) => isMultiPage(table) && isItemOf(noun, table.text ?? ""));
   const tableText = found.length === 1 ? (found[0]!.text ?? "") : null;
   const row = rowOf(name, facts);
   if (isTotalText(text) || placeWords(checklist, { text, sectionId, rows: row === undefined ? [] : [row] }, tableText ?? "").policy === "here") return null;

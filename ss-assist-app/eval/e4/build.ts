@@ -18,6 +18,7 @@ import { leftOutAsks, placeAsked, planQuestions, type PlacedSection } from "../.
 import type { Change } from "../../src/domain/build/spec-changes";
 import { withNeeded } from "../../src/domain/build/spec-needed";
 import { dividedOf, generalOf, type GeneralSentence } from "../../src/domain/build/spec-general";
+import { coverRowOf } from "../../src/domain/build/spec-cover-places";
 import { referencesOf } from "../../src/domain/build/spec-references";
 import { specSections, startOnly, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
@@ -182,7 +183,7 @@ export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Li
   const section = input.sections.find(({ id }) => id === call.sectionId);
   if (section === undefined) throw new Error("The plan names a section that is not in the specification.");
   const { others, ...place } = placeOf(draftOf(plan, lines, input), call.sectionId, caseId.endsWith(AGAIN));
-  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...dividedOf(input.division !== undefined, input.general, section, input.changes), ...referencesOf(input.sections, section) };
+  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...dividedOf(input.division !== undefined, input.general, section, input.changes), ...coverRowOf(input.sections, section), ...referencesOf(input.sections, section) };
 }
 
 // The line of a call that can run at the same time as others. runAt is the start of the run of these calls, on the clock of the
@@ -354,7 +355,7 @@ export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: 
   const state = correctionsOf(plan, lines, input);
   const body = correctionInputOf(state, input.sections);
   const section = input.sections.find(({ id }) => id === state.next?.sectionId);
-  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...dividedOf(input.division !== undefined, input.general, section, input.changes), ...(section === undefined ? {} : referencesOf(input.sections, section)) } };
+  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...dividedOf(input.division !== undefined, input.general, section, input.changes), ...(section === undefined ? {} : { ...coverRowOf(input.sections, section), ...referencesOf(input.sections, section) }) } };
 }
 
 // - built: at least one change came from the section.
