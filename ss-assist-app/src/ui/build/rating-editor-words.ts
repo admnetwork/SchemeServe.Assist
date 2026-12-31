@@ -109,7 +109,7 @@ export const noPriceLine = (view: NoPriceView): string => {
 };
 
 // A cell with no switch.
-export const cellLine = (view: ReferCellView): string => `${view.label}: ${view.state === "refers-already" ? `a rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers this case.` : view.state === "no-rule" ? view.reason : ""}`;
+export const cellLine = (view: ReferCellView): string => `${view.label}: ${view.isPriced && view.state === "refers-already" ? RATING_TEXT.stillRefers(view.references, "") : view.state === "refers-already" ? `a rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers this case.` : view.state === "no-rule" ? view.reason : ""}`;
 
 export const changesText = (count: number): string => `${count} ${count === 1 ? "change" : "changes"}`;
 
