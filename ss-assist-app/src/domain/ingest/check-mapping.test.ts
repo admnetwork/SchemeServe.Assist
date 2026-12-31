@@ -762,12 +762,14 @@ describe("checkMapping: review fixes", () => {
   it("blocks two facts that give a cover date with no question different values", () => {
     const set = setOf([page("Page1", [q("Employees", "Number")])]);
     const a = fact("2026-12-01", "Cover to start on 2026-12-01.");
-    const b = fact("2026-12-02", "Cover to start on 2026-12-01.");
+    const revised = "Revised start: 2026-12-02.";
+    const b = fact("2026-12-02", revised);
     const destination: Destination = { kind: "cover", field: "inceptionDate" };
-    const result = checkMapping({ facts: [a, b], dispositions: [mapped(a, destination), mapped(b, destination, "2026-12-02")] }, SUBMISSION, set, "FirstPremium", { now: NOW });
+    const result = checkMapping({ facts: [a, b], dispositions: [mapped(a, destination), mapped(b, destination, "2026-12-02")] }, `${SUBMISSION}\n${revised}`, set, "FirstPremium", { now: NOW });
     expect(result.issues).toEqual([expect.objectContaining({ kind: "conflict", factId: b.id, with: a.id, blocking: true, name: "inceptionDate" })]);
     expect(result.cover).toEqual({ inceptionDate: { factId: a.id, value: "2026-12-01" } });
-    const same = checkMapping({ facts: [a, b], dispositions: [mapped(a, destination), mapped(b, destination, "2026-12-01", "The same date.")] }, SUBMISSION, set, "FirstPremium", { now: NOW });
+    const repeat = fact("1 December 2026", "Cover to start on 2026-12-01.");
+    const same = checkMapping({ facts: [a, repeat], dispositions: [mapped(a, destination), mapped(repeat, destination, "2026-12-01", "The same date.")] }, SUBMISSION, set, "FirstPremium", { now: NOW });
     expect(same.issues).toEqual([]);
   });
 

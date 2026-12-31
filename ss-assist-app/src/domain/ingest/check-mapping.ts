@@ -132,6 +132,13 @@ export type FormFailed = { value: string; form: "number" | "date"; proof: string
 // offers the value that the quote states, when it states exactly one.
 export type Misread = { value: string; offered: boolean };
 
+// The text of a misread value. value is the value that the issue offers.
+export function misreadText(value: string, misread: Misread): string {
+  return misread.offered
+    ? `The submission says ${value}, but the model read ${misread.value}. Accept the value of the submission, or enter another.`
+    : `The model gave ${misread.value}, but code did not find it in the quote. Check the submission, then accept the value or enter another.`;
+}
+
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
 
@@ -637,9 +644,9 @@ function checkMapped(
   }
 
   // The fact value is model text too. So a number or a date must be in the quote, also when it is equal to the fact value.
-  // A value that already waits for the person's accept (unproven) keeps its own decision.
+  // A value that already waits for the person's accept (unproven) keeps its own decision, unless it looks like a slip.
   const only = parts.length === 1 && parts[0]![0] === null ? parts[0]![1] : null;
-  const wholeKind = only === null || codeFilled || remainder !== null || unproven !== null ? null : proofKind(target);
+  const wholeKind = only === null || codeFilled || remainder !== null || unsure !== null ? null : proofKind(target);
   const wrong = wholeKind === null || only === null ? null : misreadValue(wholeKind, [...quotePieces(fact)], foldWhiteSpace(only));
 
   const answers: MappedAnswer[] = [];
@@ -666,7 +673,7 @@ function checkMapped(
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
   }
-  if (wrong !== null && answers.length === 1) {
+  if (wrong !== null && answers.length === 1 && (unproven === null || wrong.stated !== null)) {
     const { name, value: read } = answers[0]!;
     const offered = wrong.stated !== null && formIssue(fact.id, target, null, name, wrong.stated, context.options) === null;
     const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: offered ? wrong.stated! : read, conversion: disposition.conversion ?? "", misread: { value: read, offered } };
@@ -720,13 +727,14 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
-  if (!differs || disposition.conversion === undefined) return { answers: [], disposition, issue: null, sent: value };
-  const proof = provenConversion("date", proofTexts(fact), value);
+  const wrong = misreadValue("date", [...quotePieces(fact)], value);
+  if (wrong === null && (!differs || disposition.conversion === undefined)) return { answers: [], disposition, issue: null, sent: value };
+  const proof = wrong === null ? provenConversion("date", proofTexts(fact), value) : null;
   if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
   // The person's answer to the decision, when it is a date that the request can take.
   const name = coverAnswerName(field);
   const given = Object.entries(options.answers ?? {}).find(([key]) => fold(key) === fold(name))?.[1];
-  const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value, conversion: disposition.conversion, cover: field };
+  const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: wrong?.stated ?? value, conversion: disposition.conversion ?? "", cover: field, ...(wrong === null ? {} : { misread: { value, offered: wrong.stated !== null } }) };
   return given !== undefined && isIsoDate(given) ? { answers: [], disposition, issue, sent: given } : { answers: [], disposition, issue };
 }
 
@@ -860,6 +868,7 @@ function messageOf(issue: Draft): string {
     case "unproven-conversion":
       if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
+      if (issue.misread !== undefined) return misreadText(issue.value, issue.misread);
       return "The submission does not give the value in this form. Accept the value of the model, or enter another.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
@@ -1338,6 +1347,8 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   if (issue.kind === "unproven-conversion" && issue.formFailed !== undefined) {
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "bad-form", factId: fact.id, blocking: true, name: issue.name, form: issue.formFailed.form, value: issue.formFailed.value }) }, target };
   }
+  // The pick shows the model's value, so it cannot offer the value of the submission. The person enters the value.
+  if (issue.kind === "unproven-conversion" && issue.misread !== undefined) return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   // An unclear text for a tick box gets the control of the box, which has no option list.
@@ -1630,7 +1641,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) {
             const entry = { factId: fact.id, target: resolved.target, answers: [] as MappedAnswer[] };
             targets.push(entry);
-            if (outcome.issue.kind === "unproven-conversion" && outcome.issue.formFailed !== undefined) offers.push({ issue: outcome.issue, entry });
+            if (outcome.issue.kind === "unproven-conversion" && (outcome.issue.formFailed !== undefined || outcome.issue.misread !== undefined)) offers.push({ issue: outcome.issue, entry });
           }
           break;
         }
@@ -1649,7 +1660,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // does not let the offered value put the row in play, because a value that the person did not accept must not drive
   // a trigger.
   for (const { issue, entry } of offers) {
-    if (issue.kind !== "unproven-conversion" || issue.formFailed === undefined) continue;
+    if (issue.kind !== "unproven-conversion" || (issue.formFailed === undefined && issue.misread === undefined)) continue;
     const at = issues.indexOf(issue);
     const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && answer.value === issue.value);
     if (same && issue.factId !== null) {
@@ -1664,7 +1675,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const prefix = fold(`${scoped.parent}_`);
     const inRow = (name: string) => fold(name).startsWith(prefix) && rowOf(fold(name)) === row;
     if (answers.some((answer) => inRow(answer.name)) || Object.keys(options.answers ?? {}).some(inRow)) continue;
-    issues.splice(at, 1, { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
+    issues.splice(at, 1, issue.formFailed === undefined ? { kind: "bad-value", factId: issue.factId, blocking: true, name: issue.name } : { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
     targets.splice(targets.indexOf(entry), 1);
   }
 

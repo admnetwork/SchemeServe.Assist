@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type Misread, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, misreadText, type Misread, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
@@ -216,6 +216,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "conversion":
       if (detail.notRestored) return NOT_RESTORED_MESSAGE;
       if (detail.formFailed !== undefined) return FORM_OFFER_MESSAGE;
+      if (detail.misread !== undefined) return misreadText(detail.value, detail.misread);
       return "The submission does not give the value in this form. Accept the value of the model, or enter another.";
   }
 }
@@ -759,11 +760,10 @@ function derivedOf(
     return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion" && item.detail.notRestored) return { derived: null, derivedRefused: null };
-  // The quote does not state the model's number or date.
+  // The quote does not state the model's number or date. A value of the submission that code offers is not the model's.
   if (item.detail.kind === "conversion" && item.detail.misread !== undefined) {
     const { value, misread } = item.detail;
-    const note = misread.offered ? `The submission says ${value}, but the model read ${misread.value}. Check the submission.` : `The model read ${misread.value}, but the submission does not say that. Check the submission.`;
-    return { derived: { value, computed: null, note, preselected: true, by: "model" }, derivedRefused: null };
+    return { derived: { value, computed: null, note: misreadText(value, misread), preselected: true, ...(misread.offered ? {} : { by: "model" as const }) }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;

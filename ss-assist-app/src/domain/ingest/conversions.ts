@@ -557,37 +557,70 @@ export function provenConversion(kind: ProofKind, texts: readonly string[], valu
   }
 }
 
-// Every number of a text, read loosely: digits with thousands commas or spaces, a decimal part, and a k, m, thousand, or
-// million after it. A comma after four digits, as in "03/02/2024,410.50", separates two values. A unit such as "yrs" or a percent sign does not hide the number.
-const LOOSE_NUMBER = /(?<![\d.])(?<!(?<!\d)\d{1,3}(?:,\d{3})*,)(\d{1,3}(?:[ ,]\d{3})+(?!\d)|\d+)(\.\d+)?(?:\s?(k|thousand|mn?|million)(?![\p{L}]))?/giu;
-const SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const NOTHING = /\b(?:no|none|nil|never|not|n\/a)\b/iu;
+// Every number of a text, read loosely: an optional currency, digits with thousands commas, spaces, or points, a decimal
+// part, and a unit after it. A comma after four digits, as in "03/02/2024,410.50", separates two values. A unit such as
+// "yrs" or a percent sign does not hide the number.
+const LOOSE_NUMBER =
+  /([£$€]\s?|\b(?:GBP|USD|EUR)\s?)?(?<![\d.])(?<!(?<!\d)\d{1,3}(?:,\d{3})*,)(\d{1,3}(?:(?:,\d{3})+|(?: \d{3})+|(?:\.\d{3}){2,})(?!\d)|\d+)(\.\d+)?(?:\s?(k|thousand|m|mn|mil|mill|million|bn|billion)(?!\p{L}))?/giu;
+const LOOSE_UNIT: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, mil: 1e6, mill: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
+// From this value up, a number that the quote does not state goes to the person. A smaller one can come from words, as 2
+// from "a pair of flats", so it goes to the person only when it looks like a slip of a number of the quote.
+const LARGE = 1_000;
+const ENDS = /\b(?:expir\w*|end(?:s|ing)?|until)\b/iu;
 
 function looseNumbers(text: string): number[] {
   return [...text.matchAll(LOOSE_NUMBER)].flatMap((match) => {
-    const unit = match[3]?.toLowerCase()[0];
-    const plain = hundredths(match[1]!, match[2], undefined);
-    // "12 m" can be metres, so the number counts with and without its unit.
-    return unit === undefined ? [plain] : [plain, hundredths(match[1]!, match[2], unit === "t" ? "k" : unit)];
+    const unit = match[4]?.toLowerCase();
+    const digits = match[2]!;
+    const plain = Math.round(Number(digits.replace(/[ ,]|\.(?=\d{3})/gu, "") + (match[3] ?? "")) * 100);
+    if (unit !== undefined) return unit === "m" && match[1] === undefined ? [plain, plain * 1e6] : [plain * LOOSE_UNIT[unit]!];
+    // "Unit 5 100 000" can hold two numbers, so the rest counts too.
+    return digits.includes(" ") ? [plain, Math.round(Number(digits.slice(digits.indexOf(" ")).replace(/ /gu, "") + (match[3] ?? "")) * 100)] : [plain];
   });
 }
 
-// Null when the quote can hold the value, or when the quote says nothing that code can compare. Else the quote states
-// other numbers or dates only, so the model read the value wrong, for example 120000 for "1200000". stated is the value
-// of the quote when it states exactly one, for the person's accept.
+// True when one text is the other with one character lost, added, changed, or two neighbours swapped.
+function oneSlip(a: string, b: string): boolean {
+  if (a === b) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long.length - short.length > 1) return false;
+  let at = 0;
+  while (at < short.length && short[at] === long[at]) at += 1;
+  if (short.length < long.length) return short.slice(at) === long.slice(at + 1);
+  return short.slice(at + 1) === long.slice(at + 1) || (short[at] === long[at + 1] && short[at + 1] === long[at] && short.slice(at + 2) === long.slice(at + 2));
+}
+
+// True when a model that copied the one number can have written the other: one slip in the digits, or other zeros at the
+// end or another decimal point. Numbers of one or two digits are too short to tell.
+function isNumberSlip(a: number, b: number): boolean {
+  const [x, y] = [String(a / 100).replace(".", ""), String(b / 100).replace(".", "")];
+  if (a === 0 || b === 0 || Math.max(x.length, y.length) < 3) return false;
+  return oneSlip(x, y) || x.replace(/0+$/u, "") === y.replace(/0+$/u, "");
+}
+
+function isDateSlip(a: string, b: string): boolean {
+  return oneSlip(a, b) || (a.slice(0, 4) === b.slice(0, 4) && a.slice(5, 7) === b.slice(8) && a.slice(8) === b.slice(5, 7));
+}
+
+// Null when the quote can hold the value, or when code cannot tell. Else the quote states other numbers or dates only, so
+// the model can have read the value wrong, for example 120000 for "1200000". stated is the one value of the quote that
+// the model can have copied wrong, for the person's accept. It is null when no value, or more than one, looks like that.
 export function misreadValue(kind: ProofKind, quotes: readonly string[], value: string): { stated: string | null } | null {
   if (kind === "text") return null;
   if (kind === "date") {
     const dates = [...new Set(quotes.flatMap((quote) => datesOf(quote).map((date) => date.iso)))];
     if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || dates.length === 0 || dates.includes(value)) return null;
-    return { stated: dates.length === 1 ? dates[0]! : null };
+    // Cover starts on the day after the old cover ends.
+    const before = new Date(Date.parse(value) - 86_400_000);
+    if (quotes.some((quote) => ENDS.test(quote)) && !Number.isNaN(before.getTime()) && dates.includes(before.toISOString().slice(0, 10))) return null;
+    const near = dates.filter((date) => isDateSlip(date, value));
+    return { stated: near.length === 1 ? near[0]! : null };
   }
   if (!PLAIN_VALUE.test(value)) return null;
   const wanted = Math.round(Number(value) * 100);
   const numbers = [...new Set(quotes.flatMap(looseNumbers))];
-  if (numbers.length === 0 || numbers.includes(wanted) || provenNumber(quotes, value, kind === "percent") !== null) return null;
-  if (wanted === 0 && quotes.some((quote) => NOTHING.test(quote))) return null;
-  const word = SMALL_NUMBERS[Number(value)];
-  if (word !== undefined && quotes.some((quote) => new RegExp(`\\b${word}\\b`, "iu").test(quote))) return null;
-  return { stated: numbers.length === 1 ? String(numbers[0]! / 100) : null };
+  if (numbers.length === 0 || numbers.includes(wanted)) return null;
+  const near = numbers.filter((number) => isNumberSlip(number, wanted));
+  if (near.length === 0 && wanted < LARGE * 100) return null;
+  return { stated: near.length === 1 ? String(near[0]! / 100) : null };
 }
