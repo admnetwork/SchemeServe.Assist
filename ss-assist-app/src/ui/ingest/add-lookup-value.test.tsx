@@ -18,7 +18,7 @@ const SET = { ...setWithPages([{ ...question("Trade", "FileLookup"), text: "What
 const base = { model: "synthetic", durationMs: 5, issues: [] };
 const lookups = () => fakeLookups([{ id: 71, displayName: "Made-up trades", organiseDirectory: null, columns: [{ position: 1, name: "Trade", dataType: "NVarChar" }], rows: [["Bakery"], ["Florist"]] }]);
 
-function server(core: FakeLookups) {
+function server(core: FakeLookups, start = "") {
   return fakeFetch((url, init) => {
     const path = new URL(url, "https://assist.invalid").pathname;
     if (path === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
@@ -34,12 +34,15 @@ function server(core: FakeLookups) {
     if (path === "/datalookups/" || path === "/clients/") return json(200, page([]));
     if (/^\/questionsets\/(?:9|scheme\/40055\/(?:saved|published))$/.test(path)) return json(200, SET);
     if (path === "/quote/schemes/40055:initialise")
-      return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: [{ questionName: "Trade", value: "" }], quoteType: "First Premium", quoteStage: "Quote" });
+      return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, answers: [{ questionName: "Trade", value: start }], quoteType: "First Premium", quoteStage: "Quote" });
+    if (path.endsWith(":validate-all") && start !== "")
+      return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, status: "Invalid", pages: {}, questions: { Trade: { isVisible: true, isValid: false, message: "Value not found in DataLookup 71 for Trade" } } });
     if (path.endsWith(":validate-all"))
       return json(200, { requestId: REQUEST_ID, schemeId: 40055, questionSetId: 9, status: "Valid", pages: {}, questions: { Trade: { isVisible: true, isValid: true } } });
     if (path === "/apps/assist/api/act") {
       const body = JSON.parse(String(init.body)) as { task: string };
       if (body.task === "extract-facts") return json(200, { ...base, facts: [{ id: "fact-1", topic: "risk", label: "Trade", value: "tea shop", source: "submission", quote: "Trade: tea shop" }], dropped: [] });
+      if (start !== "" && body.task === "map-submission") return json(200, { ...base, dispositions: [], dropped: [], pageIds: ["Page1"] });
       if (body.task === "map-submission") return json(200, { ...base, dispositions: [{ factId: "fact-1", state: "mapped", destination: { kind: "question", name: "Trade" }, value: "tea shop" }], dropped: [], pageIds: ["Page1"] });
     }
     return json(404, { error: "not_found" });
@@ -50,8 +53,8 @@ const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const writes = (core: FakeLookups) => core.sent.filter((line) => !line.startsWith("GET"));
 const checks = (api: ReturnType<typeof server>) => api.calls.filter(({ url }) => url.includes(":validate-all")).map(({ init }) => String(init.body));
 
-async function open(core: FakeLookups) {
-  const api = server(core);
+async function open(core: FakeLookups, start = "") {
+  const api = server(core, start);
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
@@ -98,6 +101,13 @@ describe("add a value to a data lookup", () => {
     expect(row.getByRole("button", { name: value }).getAttribute("aria-pressed")).toBe("true");
     expect(row.getByText(LOOKUP_ROW_TEXT.added(value))).toBeTruthy();
     expect(writes(core)).toHaveLength(1);
+  });
+
+  it("puts the value that SchemeServe did not find in the box, and writes nothing before Confirm", async () => {
+    const core = lookups();
+    await open(core, "Made-up default");
+    expect((await box()).value).toBe("Made-up default");
+    expect(writes(core)).toEqual([]);
   });
 
   it("blocks Confirm for a value that the list has, and Cancel sends nothing", async () => {
