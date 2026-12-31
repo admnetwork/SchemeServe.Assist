@@ -4,6 +4,7 @@ import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber, WrongResult } from "./match";
+import type { DoubtfulNumber } from "./quote-numbers";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
@@ -30,7 +31,7 @@ export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "wa
 //   goes away.
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
-// - proposed: the number that Assist took from the text (match.ts).
+// - proposed: the number that Assist took from the text (match.ts). doubtful: the numbers of the model that the text does not have.
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
 // - openLines: the lines of the unit that no rule uses. pages: the pages of its section that the model read from a picture.
@@ -43,6 +44,7 @@ export type ReviewSource = {
   isCovered: boolean;
   isUnnamed: boolean;
   proposed: ProposedNumber | null;
+  doubtful: DoubtfulNumber[];
   quote: { start: number; end: number } | null;
   reference: string | null;
   untested: string | null;
@@ -97,6 +99,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     isCovered: false,
     isUnnamed: false,
     proposed: null,
+    doubtful: [],
     quote: null,
     reference: null,
     untested: null,
@@ -109,7 +112,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   });
   const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), proposed: source.proposed ?? null, ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -123,7 +126,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
   const idsWith = (test: (source: ItemSource) => boolean | undefined) => new Set(found.filter(test).map(({ id }) => id));
   // The same for a rule with a number that the person did not accept.
-  const isProposed = (source: ItemSource) => source.proposed !== undefined && !choiceOf(source)?.isAccepted;
+  const isProposed = (source: ItemSource) => (source.proposed !== undefined || source.doubtful !== undefined) && !choiceOf(source)?.isAccepted;
   const notWide = idsWith((source) => isProposed(source) || choiceOf(source)?.isLeftOut || choiceOf(source)?.isAlone || lost.has(keyOfResult(source)));
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));

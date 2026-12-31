@@ -27,6 +27,8 @@ export function ruleTexts(set: QuestionSet, toPlain: (html: string) => string): 
 
 // One text for each rule of the result, or null when words.ts has no words for it. A warning is no rule yet, so its conditions borrow
 // the words of a rule.
+const ON_ROWS = ["Get Table Column (by name)", "Get Multipage Child (by name)"];
+
 export function resultWords(source: RuleSource, set: QuestionSet, names: QuestionTexts): (Words | null)[] {
   const isWarning = source.result.kind === "warning";
   const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : source.result;
@@ -34,6 +36,8 @@ export function resultWords(source: RuleSource, set: QuestionSet, names: Questio
   const rules = ruleItems([{ ...source, result }], { set, authorityLevel: 1 }).flatMap((item) => item.rules);
   return rules.map(({ rule }) => {
     const words = ruleSummary(rule, names);
+    // One matching row is sufficient (docs/rule-engine.md).
+    if (words !== null && !isWarning && rule.conditions.some(({ conditionTypeName }) => ON_ROWS.includes(conditionTypeName ?? ""))) return [...words, { kind: "text", text: ", in one or more rows" }];
     return words !== null && isWarning ? [{ kind: "text", text: "Shows a warning" }, ...words.slice(1)] : words;
   });
 }

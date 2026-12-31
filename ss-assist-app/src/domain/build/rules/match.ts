@@ -5,7 +5,8 @@ import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
-import { checkResult, hasNoNumber, type CheckedResult, type ResultTest, type RuleFault } from "./result";
+import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
+import { ALL_ROWS_TEXT, checkResult, hasNoNumber, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
 import { shownWhen } from "./shown-when";
 import { specUnits, type SpecUnit } from "./units";
 
@@ -87,15 +88,19 @@ export function startMatch(sections: readonly SpecSection[]): RuleMatch {
 
 // The number that Assist took from the text for a condition that the model gave with no number. The person must accept it.
 export type ProposedNumber = { question: string; test: ResultTest; number: string };
-// quote is the place of the words in the text of the unit.
-export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: { start: number; end: number }; proposed?: ProposedNumber };
+// quote is the place of the words in the text of the unit. doubtful is absent when the words have each number of the conditions.
+export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[] };
 export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote" | "added"; text: string; question?: undefined })[] };
 
-// The numbers of a quote, without the code of a row, an identifier such as "0010", and the cell with the authority level.
-function numbersIn(quote: string, authorityLevel: number | null): string[] {
-  const text = quote.split("|").filter((cell) => cell.trim() !== String(authorityLevel)).join("|");
-  const found = text.match(/(?<![\p{L}\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\p{L}\d])/gu) ?? [];
-  return [...new Set(found.map((one) => one.replaceAll(",", "")).filter((one) => !/^0\d/.test(one)))];
+// The words of a text about all rows of a table together. A condition on a column is true when one row matches (docs/rule-engine.md).
+const ALL_ROWS = /\b(neither|no|none|not one)\b/i;
+
+// A decline on a column whose words can be about all rows. The model does not always say it, and the rule can then decline a good case.
+function withAllRows(result: CheckedResult, words: string): CheckedResult {
+  const isOnRows = result.rules.some((tests) => tests.some(({ measure, column }) => measure === "answer" && column !== null));
+  if (result.kind !== "decline" || !isOnRows || !ALL_ROWS.test(words) || result.untestedKinds.includes("all-rows")) return result;
+  const kinds = [...result.untestedKinds, "all-rows"];
+  return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
 }
 
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
@@ -112,9 +117,12 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
     const isWording = one.kind === "endorsement";
     const known = one.endorsement === null ? null : (isWording ? identifierNear : identifierIn)(one.endorsement);
     const checked = checkResult({ unitId: unit.id, ...fields }, { set, endorsements: known === null ? [] : [known] });
-    if (quote !== null && checked.ok) results.push({ given: one, result: checked.result, quote });
+    if (quote !== null && checked.ok) {
+      const doubtful = doubtfulNumbers(one, set);
+      results.push({ given: one, result: withAllRows(checked.result, words), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+    }
     else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
-      if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers(numbersIn(words, one.authorityLevel))}` };
+      if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };
       return isWording && fault.kind === "endorsement" ? { ...fault, text: MATCH_FAULT.endorsement(one.endorsement ?? "") } : fault;
     }))] });
   }
@@ -125,10 +133,11 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
 // belongs to the condition, so it goes to the person as a question, and only after the last call.
 function withNumber(match: RuleMatch, unit: UnitMatch, { given, faults }: WrongResult, set: QuestionSet): MatchedResult | null {
   if (!faults.every(({ kind }) => kind === "number")) return null;
-  const numbers = numbersIn(given.quote, given.authorityLevel);
+  const amounts = amountsIn(given.quote, given.authorityLevel);
+  const numbers = [...new Set(amounts.flatMap(({ values }) => values))].map(String);
   const open = given.anyOf.flat().filter((condition) => hasNoNumber(condition) && condition.answers.length <= 1);
   const [first] = open;
-  if (numbers.length !== 1 || first === undefined || open.some((one) => one.question !== first.question || one.measure !== first.measure || one.test !== first.test)) return null;
+  if (numbers.length !== 1 || !amounts.every(({ isPlain }) => isPlain) || first === undefined || open.some((one) => one.question !== first.question || one.measure !== first.measure || one.test !== first.test)) return null;
   const [number] = numbers as [string];
   const filled = { ...given, anyOf: given.anyOf.map((entry) => entry.map((condition) => (open.includes(condition) ? { ...condition, answers: [number] } : condition))) };
   const [result] = checkUnit(match, { ...unit, given: [filled] }, set).results;
@@ -300,7 +309,7 @@ export function askUnitsAgain(match: RuleMatch, asks: readonly NewQuestion[]): {
 
 // The state of a unit:
 // - done: each result is good. With no result, the unit has no rule.
-//   A result with a number that Assist proposes counts as good here, and the review asks the person about it.
+//   A result with a number that Assist proposes, or that the text does not have, counts as good here, and the review asks the person about it.
 // - not-built: the calls ended, and the unit is open. results still has the good ones. problem says why.
 // - failed: the call of the group failed. waiting: a call is still necessary.
 // openLines has the lines of the text that no quote touches, for a unit with a result and more than one line. A rule can be there that the

@@ -3,6 +3,7 @@ import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
+import type { DoubtfulNumber } from "./quote-numbers";
 import { referenceOf, type RuleSource } from "./record";
 import type { CheckedResult, RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
@@ -55,7 +56,7 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
 // quote is the place of the words in the text of the unit.
-export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber };
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[] };
 
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
@@ -284,7 +285,7 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
   const joined = new Map<string, ComparedUnit["results"][number]>();
   for (const [index, one] of results.entries()) {
     const { rules, reason, ...rest } = one.result;
-    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed]);
+    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed, one.doubtful]);
     const same = joined.get(key);
     joined.set(key, same === undefined ? one : { ...same, result: { ...same.result, rules: [...same.result.rules, ...rules] } });
   }
@@ -294,17 +295,17 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
 export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
   const seen = new Map<string, number>();
   return units.flatMap(({ unit, results }) =>
-    joinResults(results).map(({ result, quote, proposed }) => {
+    joinResults(results).map(({ result, quote, proposed, doubtful }) => {
       const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
       const count = (seen.get(id) ?? 0) + 1;
       seen.set(id, count);
-      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote, ...(proposed === undefined ? {} : { proposed }) };
+      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote, ...(proposed === undefined ? {} : { proposed }), ...(doubtful === undefined ? {} : { doubtful }) };
     }),
   );
 }
 
 // A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
-export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote" | "proposed">[] };
+export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote" | "proposed" | "doubtful">[] };
 
 const rowsIn = (parts: Parts) => [...parts.values()].flatMap(({ rowsOf }) => rowsOf ?? []);
 
@@ -328,8 +329,9 @@ const canMeet = (a: Parts, b: Parts) => [...a.keys()].some((subject) => b.has(su
 
 // The items with a trigger that names an endorsement, for one that names none. same: each case of the unnamed one also gets the endorsement
 // of the item, also with another limit. meets: only some cases do.
-function namedFor({ rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
-  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null);
+// A trigger for one insurer does nothing for a case of another one. The insurer 0 is any insurer.
+function namedFor({ item: { insurerId }, rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
+  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null && (item.insurerId === 0 || item.insurerId === insurerId));
   const same = named.filter((other) => rules.length > 0 && rules.every((one) => other.rules.some((wide) => isFit(one, wide))));
   return { same, meets: named.filter((other) => !same.includes(other) && rules.some((one) => other.rules.some((wide) => canMeet(one, wide)))) };
 }
@@ -436,7 +438,7 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
     if (wider.has(item.id)) return [];
     const covers = coversOf(item.id);
     const untested = unique([...item.untested, ...covers.flatMap(({ result }) => (isUnnamed(result) ? [] : (result.untested ?? [])))]);
-    return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || untested.length > 0 || inPair.has(item.id) }];
+    return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || item.sources.some(({ doubtful }) => doubtful !== undefined) || untested.length > 0 || inPair.has(item.id) }];
   });
   const near = new Map(groups.filter(({ item }) => isUnnamed(item.result)).map((group) => {
     const { same, meets } = namedFor(group, groups);

@@ -113,7 +113,10 @@ How it works:
 - When the second call gives the same fault again, small last calls ask only these units. Each one has 5 units at most (`MAX_LAST_UNITS`).
 - **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model has proved the new form yet.
 - A fault for a number names the question, the test, and the numbers of the quote. The second call does not show the condition with no number, so that the model cannot copy it.
-- When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone.
+- When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone. A number that touches a sign, a letter, "thousand", "million", or a second group of digits gives no proposal.
+- **A number that the text does not have.** `rules/quote-numbers.ts` compares each number of a condition with the numbers in the quote. When the quote has digits and none of them fits, the result gets `doubtful`, and the person must accept it. A whole number can differ by the one step that its test explains, such as "over 50" and "at least 51".
+- A replay of the 11 saved rules runs compared 32 to 46 conditions in each run. It gave no question of this kind. No saved run has a wrong number, so only the unit tests prove that the check finds one.
+- **Limits of this check.** It does not compare a quote with no digits, such as "over ten dogs". When a quote has two numbers and the model changes one for the other, code finds no fault. It does not compare a date.
 - One result that code cannot read does not remove the other results of its unit. The unit runs again. It is "not built" until a new result takes the place of each one.
 - Each unit has the full text of `above` and `before`. A short form lost the line that reverses the rule, when a section has two lists.
 - `shownWhen` gives a pattern, an empty answer, or another test as `cannot-write`. The prompt then asks for it in `untested`.
@@ -239,8 +242,11 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 - **The country.** A rule cannot test a postcode. So when a rule needs the country and the set has only a postcode, the build can suggest a question for the country. The person accepts it or not. The report of E4 still does not count the country as a missing question (Nic, 2026-12-24). No run of the model proves yet that it makes this suggestion.
 - A `doubt`, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
 - The kind `all-rows` is for a text about all rows of a table. The conditions match one row, so the rule also applies when only some rows match. Core has no condition that counts the rows with an answer. The group is `partly-tested`.
+- Code adds `all-rows` to a decline that tests a column, when the quote has "neither", "no", "none", or "not one". The person then reads the effect in plain words. The kind stays when the model gives no text for it. This check can ask when it is not necessary.
+- The words of each rule on a column end with "in one or more rows".
 - A trigger can name no endorsement. When each of its cases is inside the trigger of exactly one endorsement, it goes under that item. Otherwise the person chooses the endorsement.
-- A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts.
+- A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts. It also has the paragraphs and the items with no result, of a section with rules and of the sections above it.
+- A trigger with no endorsement does not go under a trigger for another insurer.
 - A `remark` on a referral makes no question, because an underwriter sees each case. A wrong remark can hide a decision, so the report of the rules run names each one.
 - The kind `other-option` is for another option that could mean the same. A narrower rule with only this kind goes under its wider rule. The wider item then has the text and the question. A new text after an accept asks again.
 
@@ -253,10 +259,11 @@ The interface for Task 8b, from `useRulesReview`:
 - `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
 - A pair with a side that has `changed` is in `pairs`, and not in `limits`.
 - `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
-- The reason `number` of an item: show each entry of `proposed` with its question, test, and number. `accept` takes them.
+- The reason `number` of an item: show each entry of `proposed` with its question, test, and number. Show each entry of `doubtful` with its question, test, number, and `inText`, the numbers of the text. `accept` takes them.
+- `remarks` of an item has the remarks of a trigger that names no endorsement. Show them beside the question for the endorsement.
 - The reason `endorsement`: show `endorsementChoices`, the best first, and call `setEndorsement(id, identifier)`. `accept` does not close this question.
 - A source with `isUnnamed` and `isCovered` names no endorsement in its text. Say that Assist put it there because of its conditions. `divide` takes it out.
-- `notes` has `unitId`, `sectionId`, `sectionTitle`, and `text`. Show each note one time, at the start of its section.
+- `notes` has `unitId`, `sectionId`, `sectionTitle`, `text`, and `isAboutRules`. Show each note one time, at the start of its section. When `isAboutRules` is false, say "Assist made no rule from this text". Code sets it from words such as "unless" and "may", so it can be wrong. It changes only the words of the view.
 - "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
 - `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
 - An item can be in two groups, for example `exception` and `level`.

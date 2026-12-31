@@ -31,7 +31,7 @@ describe("the number that Assist proposes", () => {
     expect(proposedFor(quote)).toBeUndefined();
   });
 
-  it.each([["Refer over 20 dogs", "20"], ["Refer over £1,500.50", "1500.50"], ["Refer over 25%", "25"], ["Refer over 20.", "20"], ["Refer over 20, always", "20"], ["Refer over 20 kennels", "20"]])("is the full number in: %s", (quote, number) => {
+  it.each([["Refer over 20 dogs", "20"], ["Refer over £1,500.50", "1500.5"], ["Refer over 25%", "25"], ["Refer over 20.", "20"], ["Refer over 20, always", "20"], ["Refer over 20 kennels", "20"]])("is the full number in: %s", (quote, number) => {
     expect(proposedFor(quote, quote.includes("£") ? "Fee" : quote.includes("%") ? "Load" : "Dogs")).toBe(number);
   });
 });

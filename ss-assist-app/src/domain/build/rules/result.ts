@@ -129,6 +129,9 @@ export function readRuleResult(given: unknown, path: string): { ok: true; result
 // because no source gives the width of the column. The longest reason that we saw has 218 characters.
 export const MAX_REASON_CHARS = 200;
 
+// The effect of a rule on a column, for a text that can be about all rows together. The person reads it.
+export const ALL_ROWS_TEXT = "The rule applies when one row of the table matches, also when the other rows do not match. The text can be about all rows together.";
+
 // The words of each fault. The model gets them for its one correction, and a person reads them in the review.
 export const RULE_FAULT = {
   question: CONDITION_REASON.missing,
@@ -182,7 +185,7 @@ const isBlank = (text: string | null): boolean => text === null || text.trim() =
 type Ways = { ways: RuleTest[][] } | { fault: RuleFault };
 
 // "GBP 25,000" is the same amount as "£25,000". One number has one form, so "5.0" is "5".
-const withPound = (answer: string) => answer.trim().replace(/^GBP\s*/i, "£");
+export const withPound = (answer: string) => answer.trim().replace(/^GBP\s*/i, "£");
 const oneForm = (number: string) => number.replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 
 function valuesOf({ name, field }: Control, { measure, test, answers }: RuleResultCondition): { values: string[] } | { fault: RuleFault } {
@@ -338,8 +341,10 @@ function identifierOf(given: string, endorsements: readonly string[]): string | 
 
 export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
   const { unitId, kind, anyOf } = result;
-  const untested = isBlank(result.untested) ? null : result.untested;
-  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested, untestedKinds: untested === null ? [] : UNTESTED_KINDS.filter((one) => result.untestedKinds.includes(one)) };
+  const [hasNoText, isAllRows] = [isBlank(result.untested), result.untestedKinds.includes("all-rows")];
+  // The kind all-rows has the same effect each time, so it can stay with no text of the model.
+  const untested = hasNoText ? (isAllRows ? ALL_ROWS_TEXT : null) : result.untested;
+  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested, untestedKinds: UNTESTED_KINDS.filter((one) => (hasNoText ? one === "all-rows" && isAllRows : result.untestedKinds.includes(one))) };
   const faults: RuleFault[] = [];
 
   if (kind === "refer" || kind === "decline" || kind === "warning") {
@@ -366,7 +371,7 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
     checked.rules = onceBy(entries.flatMap(({ rules }) => rules), keyOf);
     faults.push(...entries.flatMap((entry) => entry.faults), ...alwaysFaults(checked.rules));
     // With words about what no question can test, a person decides.
-    if (anyOf.length === 0 && untested === null) faults.push({ kind: "noCondition", text: RULE_FAULT.noCondition });
+    if (anyOf.length === 0 && hasNoText) faults.push({ kind: "noCondition", text: RULE_FAULT.noCondition });
   }
   const once = faults.filter(({ text }, index) => faults.findIndex((fault) => fault.text === text) === index);
   return once.length > 0 ? { ok: false, faults: once } : { ok: true, result: checked };
