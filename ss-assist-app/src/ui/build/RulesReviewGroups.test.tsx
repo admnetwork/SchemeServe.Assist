@@ -203,6 +203,39 @@ it("reads the texts of several rules again with one question that the person cho
   expect(document.activeElement).not.toBe(document.body);
 });
 
+it("counts one decision for each choice of the person, for a group and for one rule", async () => {
+  const { activity } = await open(...exceptions(4));
+  const decided = (count: number) => expect(activity).toHaveBeenLastCalledWith({ running: false, decisions: count });
+  pressOf(EXCEPTION, /^One by one/);
+  pressIn(ruleOf("VetYN"), RULES_TEXT.leaveOut);
+  decided(1);
+  pressOf(EXCEPTION, /^Build 3 of the 4 with no exception/);
+  decided(2);
+  // The person takes one rule out of the answer for the group.
+  pressIn(ruleOf("FenceYN"), RULES_TEXT.leaveOut);
+  decided(3);
+  pressIn(ruleOf("FenceYN"), RULES_TEXT.setBack);
+  decided(2);
+  pressOf(EXCEPTION, /^Leave 1 of the 4 out/);
+  pressOf(EXCEPTION, /^Change/);
+  pressOf(EXCEPTION, /^Leave all out/);
+  decided(1);
+});
+
+it("says what the person can do when rules miss a fact and there is no suggestion", async () => {
+  const missing = { "- Decline A": [decline("Decline A", "VetYN", { anyOf: [], ...lacks("The fact", "missing-fact") })] };
+  await open(listSpec("Decline A"), missing);
+  const note = group("1 rule needs a fact that no question asks for");
+  expect(note.getByText(/no suggested question/).textContent).toMatch(/Leave .+ out.+SchemeServe after the import.+specification.+removes this build and your decisions/);
+  expect(note.queryByRole("button")).toBeNull();
+  // An answer closes the note.
+  pressIn("Decline A", RULES_TEXT.leaveOut);
+  expect(screen.queryByText(/no suggested question/)).toBeNull();
+  cleanup();
+  await open(listSpec("Decline A"), missing, { set: without("VetYN"), suggestions: [VET] });
+  expect(screen.queryByText(/no suggested question/)).toBeNull();
+});
+
 it("asks to add the suggested question that several rules need", async () => {
   const text = "## 1. Rules\n\n| Rule | Note |\n| --- | --- |\n| Decline A and B | |\n";
   const none = (quote: string, more: string) => decline(quote, "VetYN", { anyOf: [], reason: more, ...lacks(`The fact of ${more}`, "missing-fact") });
