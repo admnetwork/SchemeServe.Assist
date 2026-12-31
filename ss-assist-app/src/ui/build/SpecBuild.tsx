@@ -259,7 +259,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   };
   const off = work !== undefined || reading;
   const ruled = useSpecRules({ spec, result, pictures: source.read.pictures, reference, off, calls: rules });
-  const handed = useRulesActivity(ruled.review, ruled.withoutRules, actions, rules);
+  const handed = useRulesActivity({ accepted: ruled.review.accepted, required: ruled.required }, ruled.withoutRules, actions, rules);
   // One of the two readings runs at a time, because they share the line that shows what the model does.
   const canRead = (other: unknown) => ({ ...ruled, isReady: ruled.isReady && other === undefined });
   // The build as it goes to the bundle, with the rules, the rating, and the documents. The status, the last step, and the view of the set use it.

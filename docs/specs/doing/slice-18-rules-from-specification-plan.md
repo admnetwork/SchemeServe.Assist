@@ -472,6 +472,15 @@ The join in the app:
 - A warning in a table can be not required, because SchemeServe would also ask it in a table with no row. The review says that the broker can go on with no answer.
 - "Import with no rules" also changes the notes of the review. The documents stay in the bundle, but no rule makes them, and their cards say so. A download then ends the changes of the documents as work in progress. It does not when the person changed a time, because the zip does not have the times.
 - `openWork` in `documents/review.ts` gives the one count of the open decisions of the documents. A text to write is no decision. These decisions do not block the import, and the status and the hand over say so.
+- A suggested question that the person accepted becomes required when a built decline or referral uses it (Nic, 2026-12-31). A rule is not true for an empty answer, so nobody sees that the rule did not run. `decision-questions.ts` has this rule.
+  - The setting follows the rules. When the last such rule goes, the question is optional again.
+  - The person has a switch below the rules. Their choice always wins, and it stays after a new read of the rules. It goes away with the build.
+  - The condition of the question does not change. Core does not check a hidden question.
+  - A column of a `TableControl` stays optional, because Core then refuses a quote whose table has no row. The page names it.
+  - A column of a MultiPage becomes required only when another column with no condition is required. If not, the table can have no item, and Core would refuse that quote. The page names it.
+  - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says that the rule does not apply to an empty answer.
+  - A tick box and the count of the rows are not in this rule, because an empty one is an answer.
+  - The referrals that the rating adds do not count, because the rating reads the set after this rule.
 - A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. Then both have the open reason `together`, and each one names the other. When the person leaves out one of them, both decisions are closed.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.

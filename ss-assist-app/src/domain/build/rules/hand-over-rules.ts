@@ -2,7 +2,10 @@ import { endorsementIdentifiers } from "../../bundle/rules";
 import { REMOVED_TEXT, removedIdentifiers } from "../../bundle/removed-endorsements";
 import { withWordingMark } from "../../bundle/wording-needed";
 import { NO_RULES_TEXT } from "../../bundle/origin";
+import type { QuestionSet } from "../../question-set/types";
 import type { AddPart } from "../built-parts";
+import type { AcceptedQuestion } from "../spec-suggest";
+import { decisionQuestions, type RequiredChoices } from "./decision-questions";
 import { bundleRules, type RuleSource } from "./record";
 import type { Review } from "./review";
 import { withWarnings } from "./warning-questions";
@@ -37,17 +40,23 @@ export const RULES_HAND_OVER_TEXT = {
 // toMake is the count of the choices to make (decision-groups.ts).
 export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number };
 
+const NO_REQUIRED: RequiredChoices = new Map();
+
 // The two parts of the rules for withParts. withoutRules is the choice of the person to import with no rules. It drops the warnings too, and
-// it needs no decision. referrals: the rules for the covers with no price and for the cells that refer (ratingReferrals in hand-over-ratings.ts).
-export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [] }: { withoutRules?: boolean; referrals?: readonly RuleSource[] } = {}): { warnings: AddPart; rules: AddPart } {
-  if (withoutRules) return { warnings: () => ({}), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
-  return { warnings: ({ set }) => warningsOf(review, set), rules: ({ set }) => rulesOf(review, set, referrals) };
+// it needs no decision. suggested: the suggested questions that the person accepted. required: the choices of the person about them, which also
+// apply with no rules. referrals: the rules for the covers with no price and for the cells that refer (ratingReferrals in hand-over-ratings.ts).
+export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [], suggested = [], required = NO_REQUIRED }: { withoutRules?: boolean; referrals?: readonly RuleSource[]; suggested?: readonly AcceptedQuestion[]; required?: RequiredChoices } = {}): { warnings: AddPart; rules: AddPart } {
+  // The rating reads the set after this part, so it sees each question that is now required. The rules of the rating do not count here,
+  // because they come from that set.
+  const settled = (set: QuestionSet) => decisionQuestions({ set, rules: withoutRules ? [] : review.accepted.rules, added: suggested, choices: required });
+  if (withoutRules) return { warnings: ({ set }) => ({ set: settled(set).set }), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
+  return { warnings: ({ set }) => warningsOf(review, settled(set)), rules: ({ set }) => rulesOf(review, set, referrals) };
 }
 
-function warningsOf({ accepted }: ReviewForHandOver, source: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
-  const { set, added, notAdded } = withWarnings(source, accepted.warnings);
+function warningsOf({ accepted }: ReviewForHandOver, settled: { set: QuestionSet; notes: readonly string[] }): ReturnType<AddPart> {
+  const { set, added, notAdded } = withWarnings(settled.set, accepted.warnings);
   const words = new Map(accepted.warnings.map(({ id, result }) => [id, result.reason ?? ""]));
-  return { set, notes: added.length === 0 ? [] : [RULES_HAND_OVER_TEXT.warnings(added.length)], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
+  return { set, notes: [...(added.length === 0 ? [] : [RULES_HAND_OVER_TEXT.warnings(added.length)]), ...settled.notes], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
 }
 
 // set has the questions of the warnings.

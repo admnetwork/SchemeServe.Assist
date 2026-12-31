@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, renderHook, act, screen, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, renderHook, act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
@@ -8,8 +8,9 @@ import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import type { SpecResult } from "../../domain/build/spec-result";
 import { specSections } from "../../domain/build/spec-sections";
+import { DECISION_QUESTIONS_TEXT } from "./DecisionQuestions";
 import { RULES_TEXT } from "./rules-review-text";
-import { SpecRules, useRulesActivity, useSpecRules } from "./SpecRules";
+import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
 import type { SpecBuildState } from "./useSpecBuild";
 
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
@@ -59,4 +60,52 @@ it.each([["a wording is not used", { drafts: 1 }], ["a question is not added", {
   expect(onActivity.mock.lastCall![0]).toEqual({ running: false, decisions: 1, ...typed });
   act(() => hook.current.calls.onActivity!({ running: false, decisions: 1 }));
   expect(onActivity.mock.lastCall![0]).toEqual({ running: false });
+});
+
+// Slice 18: a suggested question that a referral uses becomes required, and the person can make it optional.
+it("shows why a suggested question is required, and the choice of the person stays when the rule goes and comes back", async () => {
+  const vet = { id: "s-vet", sectionId: "s1", quote: "Refer no vet", text: "Is there a vet?", name: "VetYN", table: null, page: null };
+  const full = reviewSet();
+  const set = { ...full, questionPages: full.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, required: false })) })) };
+  const withVet = { build: { set, lookups: [] }, suggested: { added: [vet], notAdded: [] } } as unknown as SpecResult;
+  let isRequired: boolean | undefined;
+  const Whole = (props: Props) => {
+    const rules = useSpecRules(props);
+    const { build } = useHandedOver(props.result, set, rules, props.calls);
+    isRequired = build!.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "VetYN")!.required;
+    return <SpecRules rules={rules} calls={props.calls} />;
+  };
+  const api = fakeFetch((_url, init) => json(200, { reply: replyFor((JSON.parse(String(init.body)) as RulesInput).units, { "- Refer": [refer("Refer no vet", "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] }));
+  render(<Whole spec={spec} result={withVet} reference={reference} off={false} calls={{ send: api.fetch, onSessionEnded: vi.fn() }} />);
+  const box = () => screen.queryByRole<HTMLInputElement>("checkbox", { name: /Is there a vet\?/ });
+  expect([box(), isRequired]).toEqual([null, false]);
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(box()?.checked).toBe(true));
+  expect(isRequired).toBe(true);
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required(["refer"]))).toBeTruthy();
+  fireEvent.click(box()!);
+  expect([box()!.checked, isRequired]).toEqual([false, false]);
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional(["refer"]))).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));
+  expect(box()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.setBack}`) }));
+  await waitFor(() => expect(box()?.checked).toBe(false));
+  fireEvent.click(box()!);
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));
+  expect([box()!.checked, isRequired]).toEqual([true, true]);
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required([]))).toBeTruthy();
+});
+
+it("counts a choice about a required question as a change after a download", () => {
+  const onActivity = vi.fn();
+  const accepted = { rules: [], endorsements: [], warnings: [] };
+  const given = { download: vi.fn(), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
+  const calls = { send: vi.fn(), onSessionEnded: vi.fn(), onActivity };
+  const { result: hook, rerender } = renderHook(({ required }: { required: ReadonlyMap<string, "required" | "optional"> }) => useRulesActivity({ accepted, required }, false, given, calls), { initialProps: { required: new Map() } });
+  act(() => hook.current.calls.onActivity!({ running: false, decisions: 1 }));
+  act(() => hook.current.actions.download!("a.zip" as never, "" as never));
+  expect(onActivity.mock.lastCall![0]).toEqual({ running: false });
+  rerender({ required: new Map([["s-vet", "optional"]]) });
+  expect(onActivity.mock.lastCall![0]).toMatchObject({ decisions: 1 });
 });
