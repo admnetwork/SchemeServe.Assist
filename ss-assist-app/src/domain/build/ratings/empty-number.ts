@@ -51,9 +51,10 @@ export function emptyNumbers({ spec, set, needs, referrals, rules = {}, noPrice,
   const words = questionWords(set);
   const questions = ratedQuestions(set);
   const decided = new Set(noPrice.map(({ cover }) => cover));
-  // The same decision as the one that sets the question after the rating.
+  // The same decision as the one that sets the question after the rating, with the same choices. An optional sum keeps its rule.
+  const { optional = [], choices = [], added = [] } = rules.required ?? {};
   const readers = [...(rules.withoutRules ? [] : [...(rules.accepted ?? []), ...(rules.warnings ?? [])]), ...referrals];
-  const asked = new Set(decisionQuestions({ set, rules: readers, added: [], choices: new Map(), needs }).lines.filter(({ state, isWithCover }) => state === "required" && isWithCover).map(({ name }) => name));
+  const asked = new Set(decisionQuestions({ set, rules: readers, added, choices: new Map(choices), needs, optional: new Set(optional) }).lines.filter(({ state, isWithCover }) => state === "required" && isWithCover).map(({ name }) => name));
   return numbersOf(spec, set).flatMap(({ item, question, chosen }): ReferCellView[] => {
     if ((item.target.kind === "cover" && decided.has(item.target.cover)) || !canBeEmpty(question, chosen, set)) return [];
     const label = `No answer to "${words.textOf(question)}"`;

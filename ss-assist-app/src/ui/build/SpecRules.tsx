@@ -89,7 +89,7 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const { added } = suggested;
   const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, withoutRules, added, required]);
   const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
-  const referring = useSameContent(useMemo(() => specReferrals({ items, accepted }, withoutRules), [items, accepted, withoutRules]));
+  const referring = useSameContent(useMemo(() => ({ ...specReferrals({ items, accepted }, withoutRules), required: { optional: [...optional], choices: [...required], added } }), [items, accepted, withoutRules, optional, required, added]));
   const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls, rules: referring });
   const { referrals, hasRating, job } = ratings;
   // The questions that a price uses become required after the rating, so they change nothing that the rating reads.

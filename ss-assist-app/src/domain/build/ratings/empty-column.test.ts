@@ -54,6 +54,22 @@ describe("An empty sum insured of one yard", () => {
     expect(ruleOf({ hasKey: false }, { warnings: [reads] })).toEqual(wide);
   });
 
+  // With an optional sum, the yard has no premium and the total has only the other yards. So the rule stays.
+  it.each<[string, SpecReferrals["required"]]>([
+    ["the specification says that the sum is optional", { optional: ["Yard_HaySI"], choices: [], added: [] }],
+    ["the person makes the sum optional", { optional: [], choices: [["question:Yard_HaySI", "optional"]], added: [] }],
+    ["the person makes a suggested sum optional", { optional: [], choices: [["s-hay", "optional"]], added: [{ id: "s-hay", name: "Yard_HaySI", text: "Value of the hay", table: "Yard" }] }],
+  ])("keeps the rule on the sum when the table has no key column and %s", (_, required) => {
+    const wide = [{ label: 'No answer to "Value of the hay"', isWider: true, rules: [[test("HaySI", "")]] }];
+    expect(ruleOf({ hasKey: false }, { required })).toEqual(wide);
+    const yards = [{ Yard_HayYN: "Yes", Yard_HaySI: "" }].map((own) => ({ Yard_StableSI: "0", Yard_Alarm: "None", Yard_BarnYN: "No", ...own }));
+    expect(reviewOf({ hasKey: false }, [caseOf({}, yards)], { required }).referCells.filter(({ cell }) => cell === -1).map(({ state }) => state)).toEqual(["refers"]);
+  });
+
+  it("gets no rule when the person makes an optional sum required with the cover", () => {
+    expect(ruleOf({ hasKey: false }, { required: { optional: ["Yard_HaySI"], choices: [["question:Yard_HaySI", "required"]], added: [] } })).toEqual([]);
+  });
+
   it("does not count the rule of the rating for an empty sum as a reader of the sum", () => {
     const set = setWith({ hasKey: false });
     const wide = reviewOf({ hasKey: false, shownBy: "Yard_BarnYN" }).referCells.flatMap((view) => (view.state === "refers" ? [view.source.result] : []));

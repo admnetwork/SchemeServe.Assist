@@ -1,4 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
+import type { AcceptedQuestion } from "../spec-suggest";
+import type { RequiredChoice } from "./decision-questions";
 import type { RuleSource } from "./record";
 import { checkResult, type CheckedResult } from "./result";
 import type { Review } from "./review";
@@ -16,7 +18,8 @@ export type NoPriceCover = { name: string; chosenBy: { question: string; answer:
 // What the rules of the specification give (specReferrals).
 // - withoutRules: the person imports with no rules, so the bundle cannot have the referral.
 // - accepted, warnings: the rules and the warnings that go in the bundle. leftOut: the ones that the person left out. levels: the different authority levels that the person chose for its referrals.
-export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; warnings?: readonly RuleSource[]; leftOut?: readonly RuleSource[]; levels?: readonly number[] };
+// - required: what decides if a question is required after the rating (decision-questions.ts). They are lists, so that two values can be compared.
+export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; warnings?: readonly RuleSource[]; leftOut?: readonly RuleSource[]; levels?: readonly number[]; required?: { optional: readonly string[]; choices: readonly (readonly [string, RequiredChoice])[]; added: readonly AcceptedQuestion[] } };
 
 // - refers: the bundle gets the rule of source.
 // - refers-already: a rule of the specification refers the same answer. references has the codes of these rules.
