@@ -398,6 +398,35 @@ describe("The words that are not in the rating", () => {
     expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
   });
 
+  it("are bold, and each entry has the price of the rating", () => {
+    render(<Lost />);
+    const list = screen.getByRole("list", { name: "These words are not in the rating" });
+    const [fee, breakdown] = within(list).getAllByRole("listitem");
+    expect([...breakdown!.querySelectorAll("mark")].map(({ textContent }) => textContent)).toEqual(["Wales"]);
+    expect(breakdown!.textContent).toContain("The rating uses £48.");
+    expect(fee!.textContent).toContain("The rating uses £30.");
+  });
+
+  it("show the notes of a table with one line for each row", () => {
+    const { spec } = garage(garageSet(), null, { "| Limit": "| Limit | Premium | Notes |", "| ---": "| --- | --- | --- |", "| £1": "| £1 million | Included | Sheds only |", "| £2": "| £2 million | £85 | Wales only |", "| £5": "| £5 million | Refer | - |" });
+    const Notes = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
+    render(<Notes />);
+    const rows = within(screen.getByRole("list", { name: "Notes of Road liability" })).getAllByRole("listitem");
+    expect(rows.map(({ textContent }) => textContent)).toEqual(["£1 million: Sheds only. The rating uses £0.", "£2 million: Wales only. The rating uses £85."]);
+  });
+
+  it("are beside the price when they are above it or in its header", () => {
+    const { spec } = garage(garageSet(), null, { "## 3.": "## 3. Premiums\n\nFor taxis:", "| Limit": "| Limit | Premium with an alarm |" });
+    const Around = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
+    render(<Around />);
+    const row = (table: string, name: string) => within(screen.getByRole("table", { name: table })).getByRole("rowheader", { name }).closest("tr")!.textContent;
+    expect(row("The policy", "Policy fee")).toContain("For taxis:");
+    expect(row("The policy", "Smallest premium")).toContain("For taxis:");
+    expect(row("Breakdown", "Breakdown")).toContain("For taxis:");
+    expect(row("Previous claims", "Previous claims")).toContain("For taxis:");
+    expect(row("Road liability", "£2 million")).toContain("Premium with an alarm");
+  });
+
   it("come with a line that IPT is open and assumed", () => {
     render(<Lost />);
     expect(screen.getByText("IPT is open. These prices assume 12%.")).toBeTruthy();

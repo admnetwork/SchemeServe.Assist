@@ -118,6 +118,52 @@ describe("The words around a price", () => {
   });
 });
 
+describe("The last cases of the review", () => {
+  const after = (line: string, next: string) => ({ [line]: `${line} premium of a policy is £100\n${next}` });
+  it.each([
+    ["a minimum before the optional covers, hand price 120.00", { "- The smallest": "- The smallest premium is £50, plus any optional covers" }, ["plus", "optional"]],
+    ["a minimum for each cover", { "- The smallest": "- The smallest premium is £50 for each cover" }, ["each", "cover"]],
+    ["a minimum of the base premium", { "- The smallest": "- The smallest base premium of a policy is £50" }, ["base"]],
+    ["a next text that adds a cover", after("- The smallest", "- Then add breakdown"), ["Then", "add"]],
+    ["a fee plus IPT, hand price 408.80", { "- A policy": "- A policy fee is £20 plus IPT" }, ["plus", "IPT"]],
+    ["a fee subject to IPT", { "- A policy": "- A policy fee is £20 subject to IPT" }, ["subject", "IPT"]],
+    ["a price or more", { "- Breakdown": "- Breakdown costs £48 or more for the policy" }, ["or more"]],
+    ["a loading or more", { "- Previous": "- Previous claims: 10% or more" }, ["or more"]],
+    ["a cover that the insurer requires", { "- Breakdown": "- Breakdown costs £48 for the policy when the insurer requires it" }, ["when", "requires"]],
+  ])("ask: %s", (_, lines, words) => {
+    const open = blocking(lines as Record<string, string>);
+    expect(open.map(({ label }) => label)).toEqual([GROUP]);
+    expect(open[0]!.texts).toHaveLength(1);
+    expect(open[0]!.texts![0]!.words).toEqual(expect.arrayContaining(words));
+  });
+
+  it("point to the switch for IPT on the fee", () => {
+    const open = blocking({ "- A policy": "- A policy fee is £20 plus IPT" });
+    expect(open[0]!.reason).toContain('The switch "IPT" says if the fee has IPT.');
+  });
+
+  // 3 insured at £70: the hand price is 485.00.
+  it.each(["for each insured", "for one insured", "for each additional insured", "for an additional insured"])("ask in a question of their own: %s", (words) => {
+    const open = blocking({ "- Breakdown": `- Breakdown costs £70 ${words}` });
+    expect(open.map(({ label }) => label)).toEqual(["Breakdown"]);
+    expect(open[0]!.reason).toContain(words.replace(/^for an? /, ""));
+  });
+
+  it.each([
+    ["## 4. Garages over 10 years", "- Breakdown is £96"],
+    ["## 4. Garages below the value", "- Breakdown is £96"],
+    ["## 4. Other notes", "- Breakdown is £96 above and under the ramp, between services"],
+    ["## 4. Other notes", "- Breakdown has a loading of 15%"],
+  ])("ask about a price of the cover in another section: %s, %s", (title, text) => {
+    const open = blocking({ "- A renewal": `- A renewal has an uplift of 5%\n\n${title}\n\n${text}` });
+    expect(open.map(({ label }) => label)).toContain("Breakdown");
+  });
+
+  it.each(["Breakdown costs £48 for the policy, and our broker can sell it", "Breakdown costs £48 for the policy, and the client can buy and keep it", "Breakdown: £48 for each policy that we issue", "The smallest premium for each policy is £100"])("does not ask: %s", (text) =>
+    expect(blocking({ [text.includes("smallest") ? "- The smallest" : "- Breakdown"]: `- ${text}` }).map(({ reason }) => reason)).toEqual([]),
+  );
+});
+
 describe("The notes of a rate table", () => {
   const notes = (text: string) => text.replace("| Steel hull |", "| Steel hull | Notes |").replace("| --- | --- | --- |", "| --- | --- | --- | --- |").replace("£1.00 |", "£1.00 | Lakes and rivers |").replace("£1.50 |", "£1.50 | Up to 5 cabins without referral |").replace("£1.20 |", "£1.20 | - |");
   const own = (rules?: SpecReferrals) => review(boats(undefined, notes).spec, boatSet(), rules).open.find(({ label }) => label === GROUP)?.texts;
