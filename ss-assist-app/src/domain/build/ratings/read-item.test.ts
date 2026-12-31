@@ -68,7 +68,8 @@ describe("readItem", () => {
   });
 
   it("finds a cover with a wrong sum insured, and one with two of them", () => {
-    expect(faults(rate, { covers: [{ ...BUILDINGS, sumInsured: "TotalClaims" }] })).toEqual(["Buildings: TotalClaims is not a money column of the properties."]);
+    expect(faults(rate, { covers: [{ ...BUILDINGS, sumInsured: "ClaimCount" }] })).toEqual(["Buildings: ClaimCount is not a money question."]);
+    expect(faults(rate, { covers: [{ ...BUILDINGS, sumInsured: "TotalClaims" }] })).toEqual(["Buildings: MP_BuildingsCover is a question of each property, and the sum insured of Buildings is for the policy."]);
     expect(faults(rate, { covers: [BUILDINGS, { ...BUILDINGS, sumInsured: "MP_ContentsSI" }] })).toContain("Buildings has two sums insured: MP_BuildingsSI and MP_ContentsSI.");
   });
 

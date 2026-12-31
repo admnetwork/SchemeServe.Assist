@@ -10,6 +10,9 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 export { editPlaceText, editValue, REFER_EACH, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
+  onFull: "The full sum",
+  onPart: "The part of the sum in the band",
+  usePart: "Use the part in each band",
   lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
   goBack: "Go back to the specification",
   decisions: "Decisions",
@@ -59,9 +62,11 @@ export const RATING_TEXT = {
   noRating: "SchemeServe gives no price for this scheme before it has a rating. The specification has prices, and Assist built no rate from them. One answer is for all of them.",
   plainTexts: "Other sentences of this section",
   noItemText: "The rating does not use this sentence.",
-  noRate: "Options that the table does not name",
-  noRateNote: "A case with such an option refers to an underwriter. You can use the rate of another row, or type a rate in the table.",
+  noRate: "Options and numbers that the table does not give",
+  noRateNote: "Each one has its default. You can use the rate of another row, or type a rate in the table.",
   referDefault: "Refer (default)",
+  referOnly: "Refer",
+  noLoadingDefault: "No loading (default)",
   noRule: "No rule refers this case.",
   stillBy: (tables: readonly string[]) => `${new Intl.ListFormat("en-GB").format(tables)} still ${tables.length === 1 ? "refers" : "refer"} this case.`,
   stillRefers: (references: readonly string[], part: string) =>
@@ -80,6 +85,7 @@ export const VALUE_HEAD: Record<Basis, string> = {
   commission: "Percentage",
   tax: "Percentage",
 };
+export const valueHead = ({ basis, each }: Pick<RatingItem, "basis" | "each">): string => (each === undefined ? VALUE_HEAD[basis] : `${VALUE_HEAD[basis]} for each one`);
 const UNIT_NOTE: Partial<Record<Basis, string>> = { loading: "% on the premium", minimum: "pounds", fee: "pounds", commission: "% of the premium", tax: "%" };
 export const unitNote = (basis: Basis): string | undefined => UNIT_NOTE[basis];
 

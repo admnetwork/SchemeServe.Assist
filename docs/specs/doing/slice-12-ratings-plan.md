@@ -791,6 +791,54 @@ An item can have a number for the normal case, and another case with no number (
 - A text that says only that no number is given goes away.
 - The question names the number that the rating uses, and the case that has it.
 
+A sum insured can also be one money question of the policy (`policy-sum.test.ts`, F33):
+
+- The premium is a question of the policy, with a value and a rate. The case pays it one time, also with two or more properties.
+- A loading of each property cannot change it, so the person gets a question. A rate that depends on a property goes back to the model.
+- A good item keeps its sum insured when the second reply of a call gives none.
+
+A table with two or more amounts in one row goes to the model, also with no word of a price. The bands of a grid can be in its header. Each price can use only the band of its own column.
+
+The next three forms follow one rule. Assist builds the form with no blocking question only when the text has a clear form. In each other case, it asks and it shows the words of the specification.
+
+An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit:
+
+- Each price must name the thing directly after its amount. If nothing comes after the amount, a header or a line above must name it.
+- When one price has another text, such as "for the policy", the item stays out of the rating.
+- The number question must count that thing. When it has a word that the text of the prices does not have, the person decides.
+
+A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the premium with one formula of whole numbers:
+
+- The clear form is "the first £N", then "the next £N" for each slice in the middle. The code adds the sizes to get the end of each slice.
+- Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
+- "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
+- The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.
+- When the model names no sum insured, the money question of the slices is the sum.
+
+A loading by the number of rows of a table (`row-count.ts`, F36). The condition `TableRowCount` counts the rows. It does not test the date of a row:
+
+- Exactly one table question must have the thing that the specification counts.
+- There is no question when the table and the specification count the same things in the same period. If not, the person decides, and the import waits.
+- The code reads the things and the period in the source text, and not in the words of the model. Two periods that it cannot read are not equal.
+- A cell that refers for a count gets a rule with the measure `row-count` (`rules/refer-cells.ts`). When a rule of the specification already refers each of those cases, there is no second rule.
+- The client can say that there are claims and list no rows. When the table is not required, that case gets no loading, and Assist does not ask.
+- The rows of a MultiPage are not counted.
+
+A sum insured or a number of things can be empty while the client takes the cover, and the premium is then zero. Such a case refers by default (`empty-number.ts`). There is no rule when the question is required and shows with the cover.
+
+The two calculations do not share the decision about a slice or a thing. `second-reading.ts` reads the text again for the second one. They share these parts:
+
+- The cells and the bands that the model gives, and the source text of each cell.
+- The answer of the person about the bands. When the person did not answer, both use the full sum, and the import waits.
+- The question that counts the things, and the table and the period of a row count.
+
+The numbers above the last band of a loading (`higher-numbers.ts`). The rule is the same for a number question and for the rows of a table:
+
+- The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
+- The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
+- One band with a limit in the text, such as "less than three years": a higher number gets no loading. There is no question.
+- One exact number, such as "one claim": a higher number refers.
+
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 
 Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.

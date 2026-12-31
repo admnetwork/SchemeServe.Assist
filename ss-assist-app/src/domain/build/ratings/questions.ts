@@ -3,6 +3,7 @@ import { parseControlType } from "../../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../../question-set/types";
 import { isListType, listAnswers } from "../spec-conditions";
 import type { QuestionName } from "./items";
+import { isCounted, rowCountName } from "./row-count";
 
 // The questions of a set by the name that a rating uses, for slice 12 Part B.
 
@@ -10,6 +11,8 @@ export type RatedQuestion = {
   name: QuestionName;
   // The table question that holds the column. Undefined: a question of the policy.
   table?: string;
+  // The table question whose rows it counts (row-count.ts). It is then no question of the set.
+  rowsOf?: string;
   controlType: string;
   // The stored answers. An option with an empty value is a prompt, not an answer.
   answers: string[];
@@ -50,9 +53,10 @@ export function questionWords(set: QuestionSet): QuestionWords {
   const texts = new Map<string, string>();
   const add = (name: string, text: string | null | undefined) => void texts.set(name, text == null || text.trim() === "" ? wordsOfName(name) : text.trim());
   for (const { questions } of set.questionPages) {
-    for (const { formName, text, columns } of questions) {
+    for (const { formName, controlType, text, columns } of questions) {
       if (formName === null) continue;
       add(formName, text);
+      if (isCounted(controlType)) texts.set(rowCountName(formName), `Number of rows of ${texts.get(formName)}`);
       for (const column of columns) if (column.formName !== null) add(`${formName}_${column.formName}`, column.text);
     }
   }
@@ -70,6 +74,7 @@ export function ratedQuestions(set: QuestionSet): Map<QuestionName, RatedQuestio
       if (question.formName === null) continue;
       if (question.controlType !== "MultiPage") {
         found.set(question.formName, { name: question.formName, controlType: question.controlType, answers: storedAnswers(question) });
+        if (isCounted(question.controlType)) found.set(rowCountName(question.formName), { name: rowCountName(question.formName), rowsOf: question.formName, controlType: "Number", answers: [] });
         continue;
       }
       for (const column of question.columns) {

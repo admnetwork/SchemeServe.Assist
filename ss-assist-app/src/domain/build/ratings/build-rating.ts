@@ -4,6 +4,8 @@ import type { Cell, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { MINIMUM_LOAD, type PreparedGroup, type PreparedSet } from "./prepare-set";
 import { itemsFor, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
+import { ratedQuestions } from "./questions";
+import { sliceFormula } from "./slices";
 import { PLAIN_NUMBER } from "./source-numbers";
 
 // The rating of a built scheme for one type of quote, slice 12 Part B Task 17. Spec: "The steps", step 6. The facts of the engine
@@ -39,6 +41,13 @@ export function per1000ToPercent(rate: string): string {
   return moved.replace(/^0+(?=[0-9])/, "").replace(/\.?0+$/, "") || "0";
 }
 
+// An amount for each thing as a rate: value x rate / 100 gives number x amount (F34). It is text work, so it loses no decimal.
+export function asRate(amount: string): string {
+  const [whole, decimals = ""] = amount.split(".");
+  const digits = decimals.padEnd(2, "0");
+  return `${whole}${digits.slice(0, 2)}.${digits.slice(2)}`.replace(/^0+(?=[0-9])/, "").replace(/\.?0*$/, (end) => (end.startsWith(".") ? "" : end));
+}
+
 // A percentage as a fraction for a formula: "7.5" gives "75/1000". The engine reads a decimal number in a formula as a
 // binary one, so 0.1 is not exact there. A whole number is exact.
 export function asFraction(percent: string): string {
@@ -53,6 +62,8 @@ type Table = { label: string; rows: Row[] };
 const set = (name: string, parameter: string, value: string): Action => ({ name, parameter, value });
 
 const answer = (question: string, value: string): Row["when"][number] => ({ name: "Answer", parameter: question, value });
+// The number of rows of a table has a condition of its own (F36). tables: the tables by the name of their count.
+const onRows = (when: Row["when"], tables: ReadonlyMap<string, string>): Row["when"] => when.map((one) => { const table = one.name === "Answer" ? tables.get(one.parameter ?? "") : undefined; return table === undefined ? one : { ...one, name: "TableRowCount", parameter: table }; });
 
 function condition(question: string, match: Exclude<Match, { kind: "answers" }>): Row["when"][number] {
   if (match.kind === "any") return answer(question, "NOT_USED");
@@ -70,12 +81,29 @@ function rowsOf(item: RatingItem, cell: Cell): Row["when"][] {
   }, [[]]);
 }
 
-function cellTable(item: RatingItem, actions: (cell: Extract<Cell, { state: "built" }>) => Action[], first: Row["when"] = []): Table {
-  const rows = item.cells.flatMap((cell, index) => (cell.state === "built" ? rowsOf(item, cell).map((when) => ({ when: [...first, ...when], actions: actions(cell), item: item.id, cell: index })) : []));
+function cellTable(item: RatingItem, actions: (cell: Extract<Cell, { state: "built" }>, index: number) => Action[], first: Row["when"] = []): Table {
+  const rows = item.cells.flatMap((cell, index) => (cell.state === "built" ? rowsOf(item, cell).map((when) => ({ when: [...first, ...when], actions: actions(cell, index), item: item.id, cell: index })) : []));
   return { label: item.label, rows };
 }
 
 const chosen = ({ selectedBy }: Cover): Row["when"] => (selectedBy ? [answer(selectedBy.question, selectedBy.answer)] : []);
+const testsChoice = ({ factors }: RatingItem, { selectedBy }: Cover) => factors.some(({ question }) => question === selectedBy?.question);
+// The item with only the cells of a client who takes the cover, when the item itself has the question of that choice. The other cells keep
+// their place, and they give no row.
+function forChosen(item: RatingItem, cover: Cover): RatingItem {
+  const { selectedBy } = cover;
+  if (selectedBy === undefined || !testsChoice(item, cover)) return item;
+  const wanted = selectedBy.answer.toLowerCase();
+  const at = item.factors.findIndex(({ question }) => question === selectedBy.question);
+  return {
+    ...item,
+    cells: item.cells.map((cell): Cell => {
+      const match = cell.when[at];
+      if (match?.kind === "answers" && !match.answers.some((one) => one.toLowerCase() === wanted)) return { label: cell.label, when: cell.when, state: "refer" };
+      return { ...cell, when: cell.when.map((one, index) => (index === at ? { kind: "answers", answers: [selectedBy.answer] } : one)) };
+    }),
+  };
+}
 const sumTable = (cover: Cover, group: PreparedGroup): Table => ({
   label: `Sum insured of ${cover.name}`,
   rows: [{ when: chosen(cover), actions: [set("SetCover", group.charge, `[${cover.sumInsured}_Cover]`)] }],
@@ -105,9 +133,14 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     const group = groups.find((found) => found.cover === cover.name);
     if (group === undefined) return [];
     // The rating tests the choice of the client here, because a fixed premium has no sum insured that can be 0.
-    if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => [set("SetFee", group.charge, value)], chosen(cover)));
+    if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => (item.each === undefined ? [set("SetFee", group.charge, value)] : [set("SetCover", group.charge, `[${item.each}_Cover]`), set("SetRate", group.charge, asRate(value))]), chosen(cover)));
     const rates = spec.items.filter(({ basis, target }) => (basis === "per-1000" || basis === "percent") && target.kind === "cover" && target.cover === cover.name);
-    return [sumTable(cover, group), ...rates.map((item) => cellTable(item, ({ value }) => [set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)]))];
+    return [sumTable(cover, group), ...rates.map((item) => cellTable(item.bands?.used === "slices" ? forChosen(item, cover) : item, ({ value }, index) => {
+      // checkItems refuses slices with no formula.
+      const formula = item.bands?.used === "slices" && cover.sumInsured !== undefined ? sliceFormula(item, index, cover.sumInsured) : undefined;
+      return [formula !== undefined ? set("SetFee", group.charge, formula) : set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)];
+      // A formula reads the sum of the client also when the client does not take the cover. A rate does not, because its value is then 0.
+    }, item.bands?.used === "slices" && !testsChoice(item, cover) ? chosen(cover) : []))];
   });
   // A percentage of the premium of other covers can use the amounts of the other loadings, so its table comes after them.
   const ordered = [...of("loading").filter(({ share }) => share === undefined), ...of("loading").filter(({ share }) => share !== undefined)];
@@ -168,8 +201,9 @@ export function buildRating(all: RatingSpec, prepared: PreparedSet, { iptRate, s
   if (reasons.length > 0) return { ok: false, reasons };
   const spec = itemsFor(all, type);
   const tables = tablesOf(spec, prepared, iptRate, settings, type);
+  const counts = new Map([...ratedQuestions(prepared.set).values()].flatMap(({ name, rowsOf: table }) => (table === undefined ? [] : [[name, table] as const])));
   const bodyRow = ({ when, actions }: Row): RatingRowBody => ({
-    conditions: when.map((item, columnIndex) => ({ ...item, columnIndex })),
+    conditions: onRows(when, counts).map((item, columnIndex) => ({ ...item, columnIndex })),
     actions: actions.map((item, index) => ({ ...item, columnIndex: when.length + index })),
   });
   const body: RatingBody = {
