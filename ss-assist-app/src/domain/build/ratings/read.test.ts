@@ -145,7 +145,12 @@ describe("ratingSpecOf", () => {
     const liability = { name: "Liability", sumInsured: null, chosenBy: null };
     const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [...GOOD.covers, liability], items: GOOD.items.filter((item) => item?.label !== "Smallest premium"), noRate: [...GOOD.noRate, { unitId: id("- The smallest"), reason: "open-point" }] }), set);
     expect(spec.notBuilt).toContainEqual(expect.objectContaining({ reason: "The specification leaves this open, and it gives £250.", source: expect.stringContaining("The smallest") }));
-    expect(spec.noPrice).toEqual(["Liability"]);
+    expect(spec.noPrice).toEqual([{ name: "Liability", chosenBy: [] }]);
+  });
+
+  it("keeps the question that chooses a cover with no price, from each call", () => {
+    const covers = [...GOOD.covers, { name: "Liability", sumInsured: null, chosenBy: null }, { name: "liability", sumInsured: null, chosenBy: { question: "MP_BuildingsCover", answer: "No" } }];
+    expect(ratingSpecOf(record(start, { ...GOOD, covers }), set).spec.noPrice).toEqual([{ name: "Liability", chosenBy: [{ question: "MP_BuildingsCover", answer: "No" }] }]);
   });
 
   it("puts a copy of a loading aside", () => {

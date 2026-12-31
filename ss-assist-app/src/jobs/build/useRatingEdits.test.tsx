@@ -38,6 +38,16 @@ describe("useRatingEdits", () => {
     expect(first(hook).change).toBe("0.00");
   });
 
+  it("holds the switch and the level of the covers with no price", () => {
+    const hook = open({ ...specItems(), noPrice: [{ name: "Liability", chosenBy: [{ question: "Gone", answer: "Yes" }] }] });
+    expect(hook.result.current.review.noPrice).toMatchObject([{ cover: "Liability", state: "no-rule" }]);
+    act(() => hook.result.current.setSettings({ pricedWithout: ["Liability"], noPriceLevel: 5 }));
+    expect(hook.result.current.review.noPrice).toMatchObject([{ state: "without" }]);
+    expect(hook.result.current.changes).toBe(2);
+    act(() => hook.result.current.undoAll());
+    expect(hook.result.current.changes).toBe(0);
+  });
+
   it("keeps two changes that come before the next render", () => {
     const hook = open();
     act(() => {
