@@ -7,6 +7,7 @@ import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
+import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
 import { VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
 import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
 import { given } from "../../test/rule-match";
@@ -14,7 +15,7 @@ import { test as tests } from "../../test/rule-result";
 import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { newMemory, nextMapping, nextMove, nextSuggestion, TEST_WORDING } from "./policy";
+import { newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, TEST_WORDING } from "./policy";
 import { ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { STEPS, stepsOf, type Screen, type Step } from "./steps";
@@ -209,6 +210,8 @@ it("types a test wording, uses the start of the policy for a period, and names e
   const choices = (notesOf(report).choices as { choice: string }[]).map(({ choice }) => choice);
   expect(choices).toEqual(expect.arrayContaining(["Date of the age or the period: start", "Endorsement: 0001", "Type a test wording: Night noise clause", expect.stringMatching(/^Type a test wording: TEST-/)]));
   expect(notesOf(report)["endorsements with a test wording"]).toEqual(expect.arrayContaining(["Night noise clause", expect.stringMatching(/^TEST-\d$/)]));
+  // The run writes one question for the decline. The next reading gives the same result, so the decline goes out.
+  expect(choices.filter((choice) => choice.startsWith("Write a question"))).toEqual(["Write a question: Is this true for the case: a site on an island?"]);
   // The two endorsements and their rules go to SchemeServe with the test wording.
   expect(core.posts.filter(({ path, body }) => path === "/endorsements/" && JSON.stringify(body).includes(TEST_WORDING))).toHaveLength(2);
   expect(saved.get("rules.txt")).toMatch(/Include Endorsement EndorsementValue Night noise clause/);
@@ -217,6 +220,74 @@ it("types a test wording, uses the start of the policy for a period, and names e
   // Before the hand over, the run cannot know it.
   expect(overviewText({ ...report, steps: report.steps.slice(0, 7) }, [], [])).toContain("not known, because the run did not complete the hand over");
 }, 90_000);
+
+it("writes a question for the declines that need a fact, builds a rule for each row, and keeps the narrow rule of a pair", async () => {
+  const core = specCore();
+  const [island, coast, sail, neither, wide, narrow] = ["Decline a site on an island", "Refer a site near the sea", "Decline a kennel with a red sail", "Decline a property with neither buildings nor contents", "Add 0001 when the site has no fence", "Add 0001 when the site has no fence and no vet visits"] as const;
+  const text = PATH_SPEC.replace("the material of the roof.\n", "the material of the roof. For each property, ask for the cover of the buildings.\n")
+    .replace("- Refer more than 15 cats\n", `- Refer more than 15 cats\n- ${island}\n- ${coast}\n- ${sail}\n- ${neither}\n`)
+    .replace(`- ${wide}\n`, `- ${wide}\n- ${narrow}\n`);
+  const readings: string[][] = [];
+  const model: typeof pathModel = async (url, init) => {
+    const body = JSON.parse(String(init.body)) as ActBody & { units: { id: string; text: string }[] };
+    const response = await pathModel(url, init);
+    if (body.task !== "build-rules") return response;
+    readings.push(body.units.map((unit) => unit.text));
+    // The set of the call has the question of the run, so the text about the island has its condition.
+    const hasQuestion = String(init.body).includes("Is this true for the case: a site on an island?");
+    const lacking = (quote: string, kind: "refer" | "decline", fact: string) => given(quote, { kind, anyOf: [], reason: quote, authorityLevel: null, untested: fact, untestedKinds: ["missing-fact"] });
+    const SEA = "No question gives the distance to the sea.";
+    const results = [
+      hasQuestion ? given(island, { kind: "decline", anyOf: [[tests("TrueCaseSiteIslandYN", "is", "Yes")]], reason: "Island", authorityLevel: null }) : lacking(island, "decline", SEA),
+      lacking(coast, "refer", SEA),
+      lacking(sail, "decline", "No question gives the colour of the sail."),
+      given(neither, { kind: "decline", anyOf: [[tests("MP_BuildingsCover", "is", "No")]], reason: "No cover", authorityLevel: null }),
+    ];
+    const reply = (await response.json()) as { reply: { units: { unitId: string; results: unknown[] }[] } };
+    for (const unit of reply.reply.units) {
+      const own = body.units.find(({ id }) => id === unit.unitId)!.text;
+      unit.results.push(...results.filter(({ quote }) => own.includes(quote)));
+      if (own.includes(narrow)) unit.results = [given(narrow, { kind: "endorsement-trigger", anyOf: [[tests("FenceYN", "is", "No"), tests("VetYN", "is", "No")]], reason: null, authorityLevel: null, endorsement: "0001" })];
+    }
+    return json(200, reply);
+  };
+  const { own, saved } = deps(core, appScreen(core, model, text));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const choices = notesOf(report).choices as { choice: string; entries?: string[] }[];
+  // The referral lacks the same fact, so it gets the question too. The third text lacks another one, so it gets its own question.
+  expect(choices.filter(({ choice }) => choice.startsWith("Write"))).toMatchObject([
+    { choice: "Write a question: Is this true for the case: a site on an island?", entries: [island, coast] },
+    { choice: "Write a question: Is this true for the case: a kennel with a red sail?", entries: [sail] },
+  ]);
+  // Assist also reads the text with no number again by itself.
+  expect(readings.slice(1).filter((texts) => !texts.includes("- Refer more than 15 cats"))).toEqual([[`- ${island}`, `- ${coast}`], [`- ${sail}`]]);
+  expect(choices.some(({ choice }) => choice.startsWith("Build it for each row: Declines when"))).toBe(true);
+  const kept = choices.find(({ entries }) => entries?.some((one) => one.startsWith("Kept: ")))!;
+  expect(kept.choice).toMatch(/^Keep: Adds endorsement 0001 when .*fence.* and .*vet/);
+  expect(kept.entries).toEqual(expect.arrayContaining([expect.stringContaining(`Kept: “${narrow}”`), expect.stringContaining(`Not kept: “${wide}”`)]));
+  expect(saved.get("rules.txt")).toMatch(/a site on an island\?" \(TrueCaseSiteIslandYN\) is Yes \| Decline/);
+  const top = saved.get("overview.txt")!.split("ENDORSEMENTS WITH A TEST WORDING")[0]!;
+  expect(top).toContain(`Left out: “${sail}”`);
+  expect(top).not.toContain(island);
+  expect(top).not.toContain(neither);
+}, 90_000);
+
+it("asks for the fact of a text, and not for the decision", () => {
+  expect(questionFrom("- Decline any site on an island.")).toBe("Is this true for the case: site on an island?");
+  expect(questionFrom("We do not accept sites on an island")).toBe("Is this true for the case: sites on an island?");
+  expect(questionFrom("Refer to the underwriter if a lake is near")).toBe("Is this true for the case: a lake is near?");
+  expect(questionFrom("Sites on an island")).toBe("Is this true for the case: Sites on an island?");
+  // Without its verb, the text says the opposite.
+  expect(questionFrom("Decline unless a vet visits")).toBe("Is this true for the case: Decline unless a vet visits?");
+});
+
+it("has the words of the page for a new question, a rule for each row, and a wide rule", () => {
+  expect(GROUP_TEXT.writeQuestion).toBe("Add one question for these rules");
+  expect(QUESTION_TEXT.form("rules")).toBe("New question: rules");
+  expect(RULES_TEXT.acceptRows).toBe("Build it for each row");
+  expect(RULES_TEXT.pair.wider).toContain("one of them applies to more cases");
+});
 
 it("asks the suggested question of a rule that declines before its group goes out", () => {
   const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });

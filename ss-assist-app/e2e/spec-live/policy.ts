@@ -1,4 +1,4 @@
-import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./page-state";
+import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } from "./page-state";
 
 // The choices of the start-to-end run. Each policy is fixed, so that two runs can be compared. It says nothing about the right answer for a
 // real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here.
@@ -19,8 +19,12 @@ import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./pa
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
 //   reading, it adds a question that comes from the text of a rule, and Assist reads that text again.
-// - Before it leaves out a group with a rule that declines, it opens the group and adds the suggested question of that rule. A rule with no
-//   suggested question still goes out, and overview.txt has each such decline at its top.
+// - Before it leaves out a group with a rule that declines, it opens the group and adds the suggested question of that rule.
+// - When no suggested question solves a decline, it writes a Yes/No question from the text of that rule, and Assist reads the text again. The
+//   referrals and the declines that lack the same fact get the question too, when the page shows the same words for it. Each decline
+//   gives one question. A decline that is still not built goes out, and overview.txt has it at its top.
+// - It builds a rule for each row when the text can also be about all the rows. The rule can then apply to more cases, but it is not lost.
+// - It keeps the narrow rule of a pair that adds the same endorsement, because its text is more exact. The choices have the two quotes.
 // - It types a test wording for an endorsement that has none, so that its rule and the import get a test. overview.txt has each one.
 // - It keeps the rule that declines when the other rule of the pair refers the same answer.
 // - It keeps the two rules of a pair whose limits are different. One of them can have the level of the specification, and the other one can
@@ -31,13 +35,18 @@ import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./pa
 // first takes the first answer each time, and adds no question. The first live run had this policy.
 
 export type PolicyName = "careful" | "first";
+// from: the text that gives the question. toggles: the boxes to press, so that the form has the right rules.
+export type WrittenByRun = { from: string; question: string; textAt: number; typeAt: number; placeAt: number; place: string; toggles: number[] };
 export type TestWording = { identifier: string; fields: { at: number; value: string }[]; textAt: number };
 // opens: the press only opens a part of the page, so it is no choice. adds: the press starts a reading.
-export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; choose?: { at: number; value: string }; wording?: TestWording; press?: { index: number; name: string } };
+export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
 
 export const TEST_WORDING = "TEST WORDING of the start-to-end run. Not an insurance wording.";
 const NO_WORDING_GROUP = "no-wording";
 const START = "start";
+const FACT_GROUP = "missing-fact";
+// A rule that only the underwriter or a step decides gets no question.
+const CAN_WRITE = /^(missing-|partly-tested)/;
 
 const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Put )/;
 const BUILD = /^(Accept|Build|I read this text|Continue|Keep)/;
@@ -48,30 +57,76 @@ const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, is
 const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };
 
 // What the run did before, for the careful policy. accepted: the questions that were in the build before the reading. asked: the decisions
-// that added a question. askedTexts: the titles of the groups that did. wordings: the identifiers with a test wording.
-export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[] };
-export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [] });
+// that added a question. askedTexts: the titles of the groups that did. wordings: the identifiers with a test wording. written: the questions
+// that the run wrote, each with the text that gave it. problem: why the build did not take it.
+export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[] };
+export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [] });
 export const memoryKey = ({ kind, key }: Pick<PageDecision, "kind" | "key">) => `${kind} ${key}`;
 
+// A Yes/No question that asks for the fact in a text, with no word about the decision.
+export function questionFrom(text: string): string {
+  const whole = text.replace(/^[\s*•-]+/, "").replace(/[\s.;:,]+$/, "");
+  const rest = whole
+    .replace(/^((we|please|always|must|will|should)\s+)*(decline|refuse|reject|refer|(do|does|can|will)\s*not\s+(accept|cover|insure|quote))s?\b[\s:]*(to (an? |the )?underwriters?\b[\s:]*)?/i, "")
+    .replace(/^(if|when|where|any|all|each)\s+/i, "");
+  return `Is this true for the case: ${rest === "" || /^(unless|except|but|for|by)\b/i.test(rest) ? whole : rest}?`;
+}
+
+// Fills in the form for a new question, for the first decline that gave none. The group shows its rules also with a closed form.
+function writeMove(decision: PageDecision, { written }: Memory, open: () => Move | undefined): Move | undefined {
+  const rules = (decision.rules ?? []).filter(({ isDecided }) => !isDecided);
+  const first = rules.find(({ does, quote }) => does === "declines" && !written.some(({ from }) => from === quote));
+  if (first === undefined) return undefined;
+  const { form } = decision;
+  if (form === undefined) return open();
+  const place = form.places.find((one) => one.startsWith("page:")) ?? form.places[0];
+  if (place === undefined) return undefined;
+  const isOwn = (rule: PageRule) => rule === first || (rule.does !== "other" && first.fact !== "" && rule.fact === first.fact);
+  const question = questionFrom(first.quote);
+  const toggles = rules.flatMap((rule) => (rule.check !== undefined && rule.check.isOn !== isOwn(rule) ? [rule.check.at] : []));
+  return { decision, words: `Write a question: ${question}`, entries: rules.filter(isOwn).map(({ quote }) => quote), write: { from: first.quote, question, textAt: form.textAt, typeAt: form.typeAt, placeAt: form.placeAt, place, toggles } };
+}
+
+// The narrow rule has each question of the wide one, and one more. The page has the questions in quotes.
+function narrowSide(sides: NonNullable<PageDecision["sides"]>) {
+  const asks = ({ button }: { button: string }) => new Set(button.match(/“[^”]*”/g) ?? []);
+  return [...sides].sort((a, b) => asks(b).size - asks(a).size || b.button.length - a.button.length)[0];
+}
+
 // The move of the careful policy, "wait" for a group whose rules are open one by one, or undefined when the first answer is right.
-function carefulMove(decision: PageDecision, { accepted, asked, askedTexts, wordings }: Memory): Move | "wait" | undefined {
-  const { kind, buttons, text, question } = decision;
+function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | undefined {
+  const { accepted, asked, askedTexts, wordings, written } = memory;
+  const { kind, buttons, text, question, sides = [] } = decision;
   const opening = (name: RegExp): Move | undefined => {
     const move = pressOf(decision, buttons.find((one) => one.isToggle && !one.isOpen && !one.isOff && name.test(one.name)));
     return move && { ...move, opens: true };
   };
+  const eachRow = kind === "item" ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Build it for each row"))) : undefined;
+  if (eachRow !== undefined) return eachRow;
   // The title of a group has its question.
-  const isNew = !asked.has(memoryKey(decision)) && (kind === "group" ? !accepted.some((one) => text.includes(one)) : question !== null && !accepted.includes(question) && !askedTexts.some((one) => one.includes(question)));
+  const inBuild = [...accepted, ...written.map((one) => one.question)];
+  const isNew = !asked.has(memoryKey(decision)) && (kind === "group" ? !inBuild.some((one) => text.includes(one)) : question !== null && !inBuild.includes(question) && !askedTexts.some((one) => one.includes(question)));
   const add = isNew ? pressOf(decision, buttons.find((one) => ADD.test(one.name) && !one.isOff)) : undefined;
   if (add !== undefined) return { ...add, adds: true };
+  if (kind === "group" && decision.key === FACT_GROUP) {
+    const write = writeMove(decision, memory, () => opening(/^Add one question for these rules/));
+    if (write !== undefined) return write;
+  }
   if (kind === "group" && buttons.some(({ name }) => /^Build .* as they are\b/.test(name))) return opening(/^Decide each rule/) ?? "wait";
   const keeps = (action: string) => buttons.find(({ name, isOff }) => !isOff && name.startsWith(`Keep: ${action} `));
   if (kind === "pair" && keeps("Refers") !== undefined && keeps("Declines") !== undefined) return pressOf(decision, keeps("Declines"));
   if (kind === "pair" && text.includes("their limits are different")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Keep the two rules")));
+  if (kind === "pair" && text.includes("one of them applies to more cases")) {
+    const narrow = narrowSide(sides);
+    const keep = pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name === narrow?.button));
+    return keep && { ...keep, entries: sides.map((side) => `${side === narrow ? "Kept" : "Not kept"}: ${side.quotes}`) };
+  }
   if (kind === "group" && decision.key === NO_WORDING_GROUP) return opening(/^Decide each rule/) ?? "wait";
   if (kind !== "item") return undefined;
   const addForm = opening(/^Add a question/);
   if (addForm !== undefined) return addForm;
+  const write = decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined) : undefined;
+  if (write !== undefined) return write;
   const isInPart = buttons.some(({ name }) => IN_PART.test(name));
   if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
   // An endorsement of the specification comes first, for a text that names none.
@@ -85,12 +140,12 @@ function carefulMove(decision: PageDecision, { accepted, asked, askedTexts, word
   return save && { ...save, words: `Type a test wording: ${name}`, wording: { identifier: name, fields: [{ at: identifier.at, value: name }, { at: title.at, value: title.value || name }], textAt } };
 }
 
-// The items of a group that a person must look at before the group goes out: a rule that declines, whose suggested question is not in the build.
+// The items of a group that a person must look at before the group goes out: a rule that declines, and that one more question can solve.
 function declinesToAsk(decisions: readonly PageDecision[], memory: Memory): PageDecision[] {
   return decisions.filter((one) => {
-    if (one.kind !== "item" || one.group === undefined || !one.text.startsWith("Declines ")) return false;
+    if (one.kind !== "item" || one.group === undefined || !(one.text.startsWith("Declines ") || one.rules?.some(({ does }) => does === "declines"))) return false;
     const move = carefulMove(one, memory);
-    return move !== undefined && move !== "wait" && (move.adds === true || (move.opens === true && move.words.startsWith("Add a question")));
+    return move !== undefined && move !== "wait" && (move.adds === true || move.write !== undefined || (move.opens === true && move.words.startsWith("Add a question")));
   });
 }
 const leavesGroupOut = ({ kind, buttons }: PageDecision) => kind === "group" && (answersOf(buttons).find(({ isOff }) => !isOff)?.name.startsWith("Leave ") ?? false);

@@ -188,6 +188,12 @@ const acceptQuestions: Step = {
 
 const RULES_JOB = { stop: "Stop the reading", goOn: "Go on with the reading" };
 
+// After a reading, Assist can ask for the questions that the rules still need, with one more call. The buttons that add a question are off until its end.
+async function settle(context: StepContext): Promise<void> {
+  await context.pause(POLL_MS);
+  await waitFor(context, "the end of each call", (page) => buttonOf(page, "Stop") === undefined && buttonOf(page, RULES_JOB.stop) === undefined);
+}
+
 const readRules: Step = {
   name: "read the rules",
   run: async (context) => {
@@ -196,11 +202,27 @@ const readRules: Step = {
     const { text } = await finish(context, { ...RULES_JOB, isDone: (page) => /\bdecisions? (is|are) open\.|No decision is open\b/.test(page.text) });
     // The policy leaves out such a text later, so the report must name it.
     context.note("texts that Assist did not read", count(text, /Assist did not read (\d+) texts?\./g));
+    await settle(context);
   },
 };
 
-async function makeMove(context: StepContext, { decision, choose, wording, press: button, adds }: Move): Promise<void> {
+async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move): Promise<void> {
   const { screen, pause, memory } = context;
+  if (write !== undefined) {
+    memory.written.push({ from: write.from, question: write.question });
+    for (const at of write.toggles) await screen.toggle(at);
+    await screen.fillAt(write.textAt, write.question);
+    await screen.choose(write.typeAt, "YesNo");
+    await screen.choose(write.placeAt, write.place);
+    const formOf = ({ decisions }: PageState) => decisions.find((one) => memoryKey(one) === memoryKey(decision))?.form;
+    // The type changes the form, so the place of the button comes from a new look.
+    await screen.press(formOf(await waitFor(context, "the button of the new question", (page) => formOf(page)?.send.isOff === false, SHORT_MS))!.send);
+    const problem = formOf(await screen.read())?.problem ?? "";
+    if (problem !== "") {
+      memory.written.at(-1)!.problem = problem;
+      return;
+    }
+  }
   if (choose !== undefined) await screen.choose(choose.at, choose.value);
   if (wording !== undefined) {
     for (const { at, value } of wording.fields) await screen.fillAt(at, value);
@@ -208,23 +230,27 @@ async function makeMove(context: StepContext, { decision, choose, wording, press
     if (!memory.wordings.includes(wording.identifier)) memory.wordings.push(wording.identifier);
   }
   if (button !== undefined) await screen.press(button);
-  if (adds !== true) return;
-  memory.asked.add(memoryKey(decision));
-  if (decision.kind === "group") memory.askedTexts.push(decision.text);
+  if (adds !== true && write === undefined) return;
+  if (adds === true) {
+    memory.asked.add(memoryKey(decision));
+    if (decision.kind === "group") memory.askedTexts.push(decision.text);
+  }
   // The new question goes in the build first, and the reading starts after it.
   await pause(POLL_MS);
   await finish(context, { ...RULES_JOB, isDone: () => true });
+  await settle(context);
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
 export type Choice = { kind: string; decision: string; choice: string; entries?: string[] };
-const leavesOut = ({ choice }: Choice) => /^Leave |without/i.test(choice);
+const leavesOut = ({ choice }: Choice) => /^Leave |without/i.test(choice.split(":")[0]!);
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
 async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<Choice[]> {
   const moves: Choice[] = [];
   const seen = new Map<string, number>();
+  const opened: string[] = [];
   context.note("choices", moves);
   for (;;) {
     context.check();
@@ -236,13 +262,17 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
       if (nextMove(next, context.policy, context.memory) !== undefined) continue;
       throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
     }
-    const { kind, key, text, entries } = move.decision;
+    const { kind, key, text } = move.decision;
+    const entries = move.entries ?? move.decision.entries;
     const id = `${kind} ${key} ${move.words}`;
     const times = (seen.get(id) ?? 0) + 1;
     seen.set(id, times);
-    if (move.opens !== true) moves.push({ kind, decision: text, choice: move.words, ...(entries === undefined ? {} : { entries }) });
+    if (move.opens === true) opened.push(id);
+    else moves.push({ kind, decision: text, choice: move.words, ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
+    // A reading can close the forms again, and a new question is no repeat.
+    if (move.adds === true || move.write !== undefined) for (const one of opened.splice(0)) seen.delete(one);
   }
 }
 
@@ -262,6 +292,7 @@ const makeChoices: Step = {
       },
     );
     context.note(TEST_WORDINGS, context.memory.wordings);
+    context.note("questions that the run wrote", context.memory.written);
     // The last look of the page names each rule that goes out. This note is for a rule that loses a part.
     context.note(LEFT_OUT, choicePoints("Rules that lose a part", moves.filter(({ choice }) => !choice.startsWith("Leave "))));
     // A choice can start a call, such as a question that the build then has.

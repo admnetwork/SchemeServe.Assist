@@ -12,9 +12,15 @@ export type PageSuggestion = { text: string; isAsked: boolean; button: PageButto
 // - losesPriceOf: the page can only leave out this table for the decision, and the table gives the price of a cover.
 // - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
 // - group: the group that has the actions of an item. hasDecline: a rule of a group declines.
+// - rules: the rules of a group with their text, or the rule of an item. form: the open form for a question that the person writes for them.
+// - sides: the two rules of a pair, each with its button and its quotes.
 // - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
 export type PageWording = { identifier: { at: number; value: string }; title: { at: number; value: string }; textAt: number };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; wording?: PageWording; entries?: string[]; list: { at: number; name: string; values: string[] } | null };
+// does: what the text asks for. fact: what no question asks, in the words of Assist. check: the box of the rule in the open form.
+export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; check?: { at: number; isOn: boolean } };
+// problem: why the build cannot have the question, or "".
+export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -59,9 +65,11 @@ export function readPage(): PageState {
   const allSelects = [...document.querySelectorAll("select")];
   const allInputs = [...document.querySelectorAll("input")];
   const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true" });
-  const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter(isShown).map(buttonOf);
+  // The form for a new question is apart. Its button and its lists are no answer to the decision.
+  const FORM = 'form[aria-label^="New question: "]';
+  const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter((one) => isShown(one) && one.closest(FORM) === null).map(buttonOf);
   const listIn = (box: ParentNode) => {
-    const list = [...box.querySelectorAll("select")].find((one) => one.value === "");
+    const list = [...box.querySelectorAll("select")].find((one) => one.value === "" && one.closest(FORM) === null);
     return list === undefined ? null : { at: allSelects.indexOf(list), name: nameOf(list), values: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value) };
   };
   const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(isShown);
@@ -77,14 +85,53 @@ export function readPage(): PageState {
     const placeOf = (field: HTMLInputElement) => ({ at: allInputs.indexOf(field), value: field.value });
     return { identifier: placeOf(identifier), title: placeOf(title), textAt: [...document.querySelectorAll("textarea")].indexOf(text) };
   };
-  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, hasDecline: [...box.querySelectorAll(".rule-lines__name, [data-rule-name]")].some((one) => clean(one.textContent).startsWith("Declines ")), list: listIn(box) }));
+  const formIn = (box: Element): PageForm | undefined => {
+    const form = box.querySelector(FORM);
+    const text = form?.querySelector<HTMLInputElement>("input:not([type])");
+    const [type, place] = [...(form?.querySelectorAll("select") ?? [])];
+    const send = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (!form || !text || !type || !place || !send) return undefined;
+    return { textAt: allInputs.indexOf(text), typeAt: allSelects.indexOf(type), placeAt: allSelects.indexOf(place), places: [...place.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value), send: buttonOf(send), problem: clean(form.querySelector('[role="alert"]')?.textContent) };
+  };
+  const quoteIn = (box: Element | null | undefined) => clean(box?.querySelector(".rule-sources__words")?.textContent).replace(/^“|”\.?$/g, "");
+  const factIn = (box: Element) => [...box.querySelectorAll(".assist-says__text")].map((one) => clean(one.textContent)).join(" ");
+  // The lines of a group, one for each rule. The names of the boxes in the form can have a cut, or a place at their end.
+  const rulesIn = (box: Element): PageRule[] => {
+    const checks = [...box.querySelectorAll<HTMLInputElement>(`${FORM} input[type="checkbox"]`)].map((one) => ({ at: allInputs.indexOf(one), isOn: one.checked, name: clean(one.labels?.[0]?.textContent) }));
+    return [...box.querySelectorAll("li[data-member]")].flatMap((line) => [...line.querySelectorAll(":scope > div")].filter((one) => one.querySelector(".rule-lines__name") !== null).map((one): PageRule => {
+      const name = clean(one.querySelector(".rule-lines__name")?.textContent);
+      const own = clean([...one.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(" "));
+      const [declines, refers] = [own.startsWith("The text declines the case."), own.startsWith("The text asks for a referral.")];
+      const at = checks.findIndex((check) => check.name === name || check.name.startsWith(`${name} (`) || (check.name.includes("…") && name.startsWith(check.name.slice(0, check.name.indexOf("…")))));
+      const [check] = at === -1 ? [] : checks.splice(at, 1);
+      return {
+        name,
+        quote: quoteIn(one) || quoteIn(line) || name,
+        does: declines || name.startsWith("Declines ") ? "declines" : refers || name.startsWith("Refers ") ? "refers" : "other",
+        fact: factIn(line),
+        isDecided: own.replace(/^The text (declines the case|asks for a referral|adds an endorsement|gives no action)\./, "").trim() !== "",
+        ...(check === undefined ? {} : { check: { at: check.at, isOn: check.isOn } }),
+      };
+    }));
+  };
+  // An item with no condition does not say what its text does, so the words of the text say it.
+  const ruleIn = (box: Element): PageRule => {
+    const name = clean(box.querySelector("[data-rule-name]")?.textContent);
+    const hasWords = /^(Refers|Declines|Adds|Removes|Warns|Endorsement) /.test(name);
+    const lead = [...box.querySelectorAll(".compare__note")].map((one) => clean(one.textContent)).filter((one) => one.startsWith("Above the list: ")).join(" ");
+    const isDecline = hasWords ? name.startsWith("Declines ") : /\b(declin(e|es|ed)|refus(e|es|ed)|reject(s|ed)?|unacceptable|(not|never) (be )?(accept|insur|cover|quot)\w*)\b/i.test(`${name} ${lead}`);
+    // The rules of one text show its words one time, above them.
+    const above = /^“(.+)”\. /.exec(clean(box.closest(".rule-pair")?.querySelector(":scope > .rule-question")?.textContent))?.[1];
+    return { name, quote: quoteIn(box) || above || name, does: isDecline ? "declines" : name.startsWith("Refers ") ? "refers" : "other", fact: factIn(box), isDecided: false };
+  };
+  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, hasDecline: [...box.querySelectorAll(".rule-lines__name, [data-rule-name]")].some((one) => clean(one.textContent).startsWith("Declines ")) || rulesIn(box).some(({ does }) => does === "declines"), rules: rulesIn(box), form: formIn(box), list: listIn(box) }));
   const pairs = shown(".rule-pair__choice")
     .filter((box) => box.querySelector('[aria-pressed="true"]') === null)
-    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), question: null, list: null }));
+    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), question: null, sides: [...box.querySelectorAll(".rule-pair__keep")].map((one) => ({ button: nameOf(one), quotes: clean(one.parentElement?.querySelector(".compare__note")?.textContent) })), list: null }));
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, wording: wordingIn(box), list: listIn(box) }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
   const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
   const ratingDecisions = shown(".rating-decisions > ul > li").map((box) => {
     const own = buttonsIn(box);
