@@ -7,6 +7,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { AddPart } from "../built-parts";
 import type { AcceptedQuestion } from "../spec-suggest";
 import { decisionQuestions, type RequiredChoices } from "./decision-questions";
+import type { OppositeCheck } from "./opposite";
 import { bundleRules, type RuleSource } from "./record";
 import type { Review } from "./review";
 import { withWarnings } from "./warning-questions";
@@ -31,6 +32,11 @@ export const RULES_HAND_OVER_TEXT = {
   notBuilt: (count: number, places: readonly Place[]) => `${many(count, "item of the rules is", "items of the rules are")} not in the bundle, because Assist cannot build ${count === 1 ? "it" : "them"}: ${placesText(places)}. The list of the rules gives the reason. Add ${count === 1 ? "it" : "them"} in SchemeServe after the import.`,
   warningOut: (warning: string, reason: string) => `Assist cannot add the question of the warning "${warning}". ${reason} Leave out the warning to go on.`,
   warnings: (count: number) => `The bundle has ${many(count, "question", "questions")} for the warnings of the specification.`,
+  // The check against the whole specification (opposite.ts). It is an extra check, so these notes block nothing.
+  opposites: {
+    running: "Assist still compares the rules with the whole specification. The import does not wait for this check, and Assist can still find a text that does not agree with a rule. After the import, you must correct such a rule by hand in SchemeServe.",
+    failed: "Assist did not compare the rules with the whole specification, because the call failed. You can import without this check, or press \"Compare again\" in the list of the rules.",
+  },
   // names: each question that the person took out, with the one that stays. Assist does not change a wording.
   goneInWording: (identifiers: readonly string[], names: readonly (readonly [string, string])[]) => `The wording of ${identifiers.join(", ")} has the name of a question that you took out of the build. Change the name in the wording before you use the scheme: ${names.map(([gone, kept]) => `${gone} to ${kept}`).join(", ")}.`,
   // removals: the rules that Assist adds, so they do not come from the specification.
@@ -40,8 +46,8 @@ export const RULES_HAND_OVER_TEXT = {
   },
 } as const;
 
-// toMake is the count of the choices to make (decision-groups.ts).
-export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number };
+// toMake is the count of the choices to make (decision-groups.ts). oppositeCheck is the state of the check of opposite.ts.
+export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number; oppositeCheck?: OppositeCheck };
 
 const NO_REQUIRED: RequiredChoices = new Map();
 
@@ -67,7 +73,7 @@ function warningsOf({ accepted }: ReviewForHandOver, source: QuestionSet): Retur
 }
 
 // set has the questions of the warnings.
-function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[], gone: ReadonlyMap<string, string>): ReturnType<AddPart> {
+function rulesOf({ items, open, units, accepted, toMake, oppositeCheck }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[], gone: ReadonlyMap<string, string>): ReturnType<AddPart> {
   const sources = [...accepted.rules, ...referrals];
   if (sources.some(({ result }) => result.kind === "refer" && result.authorityLevel === null)) throw new Error("An accepted referral has no authority level.");
 
@@ -101,6 +107,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
       ...textOf(RULES_HAND_OVER_TEXT.failed, open.filter((item) => isFailed(item) && !isWaiting(item))),
     ],
     notes: [
+      ...(oppositeCheck === "running" || oppositeCheck === "failed" ? [RULES_HAND_OVER_TEXT.opposites[oppositeCheck]] : []),
       ...(rules.length + endorsements.length === 0 ? [] : [RULES_HAND_OVER_TEXT.built(rules.length - removals, removals, endorsements.length)]),
       ...(removed.length === 0 ? [] : [REMOVED_TEXT(removed)]),
       ...(goneIn.length === 0 ? [] : [RULES_HAND_OVER_TEXT.goneInWording([...new Set(goneIn.map(({ identifier }) => identifier))], [...gone].filter(([name]) => goneIn.some((one) => one.name === name)))]),

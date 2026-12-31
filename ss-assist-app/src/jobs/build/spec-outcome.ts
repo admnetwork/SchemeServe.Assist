@@ -3,6 +3,7 @@ import { emptyListsOf } from "../../domain/build/spec-compare";
 import { isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { isOpenSection } from "../../domain/build/spec-result";
 import { openPartsOf, faultsOf, type NotCoveredSection } from "./spec-not-covered";
+import type { RuleCheck } from "./spec-open-facts";
 import type { PageView } from "./spec-page-list";
 import { countsOf, openSuggestions, sectionMarks, sectionsOf } from "./spec-progress";
 import { isBuilding, type SpecBuildState } from "./useSpecBuild";
@@ -12,10 +13,11 @@ import { isBuilding, type SpecBuildState } from "./useSpecBuild";
 
 // reasons: what blocks the import. notCovered: the parts of the specification that the build does not have, or not in full.
 // openPoints: all that waits for the person, with the reasons and the parts that are not covered.
-export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number };
+// ruleCheck: why the rules are not all compared with the whole specification. Absent when they are, and before the reading of the rules.
+export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number; ruleCheck?: RuleCheck };
 
 // looking: the build ended, and Assist looks for missing questions. not-complete: a run stopped, or a section has no result.
-// open: nothing blocks the import, and a part is missing or a point waits for the person. complete: code knows of no open point.
+// open: nothing blocks the import, and a part is missing, a point waits for the person, or a check of the rules is not complete. complete: code knows of no open point.
 export type BuildState = "not-started" | "no-usable-plan" | "plan-ready" | "working" | "looking" | "not-complete" | "blocked" | "open" | "complete";
 
 // The worst state of the build. outcome is absent before the build, and until the panel has it.
@@ -27,7 +29,7 @@ export function buildState(spec: SpecBuildState, outcome: SpecOutcome | undefine
   const { failed, notRun } = countsOf(spec);
   if (canGoOn || failed + notRun > 0) return "not-complete";
   if (outcome === undefined) return "open";
-  return outcome.reasons > 0 ? "blocked" : outcome.openPoints > 0 || outcome.notCovered > 0 ? "open" : "complete";
+  return outcome.reasons > 0 ? "blocked" : outcome.openPoints > 0 || outcome.notCovered > 0 || outcome.ruleCheck !== undefined ? "open" : "complete";
 }
 
 export type Tone = "working" | "waiting" | "stop" | "open" | "done";
@@ -98,8 +100,9 @@ function countedReasons(spec: SpecBuildState): number {
 }
 
 // What each part of the page shows as open. unread: the pages of the PDF that Assist could not read. notRead: the parts of the text that it did
-// not read for the missing questions. base: the parts that the reference scheme does not have.
-export type OpenFacts = Record<"unread" | "notRead" | "base" | "plan" | "suggestions" | "rules" | "rates" | "documents", number>;
+// not read for the missing questions. base: the parts that the reference scheme does not have. ruleCheck: 1 when the check of the rules against the
+// whole specification needs another try.
+export type OpenFacts = Record<"unread" | "notRead" | "base" | "plan" | "suggestions" | "rules" | "ruleCheck" | "rates" | "documents", number>;
 
 // checks: what Assist did not check, or is not sure of (specChecks in spec-checks.ts).
 export type Points = { reasons: number; missing: readonly NotCoveredSection[]; pages: readonly PageView[]; checks: number; facts: OpenFacts };

@@ -144,6 +144,20 @@ describe("a decline with no such test", () => {
   });
 });
 
+describe("a question that asks the client for a cover by name only", () => {
+  const asks = (text: string) => {
+    const [first, ...others] = set.questionPages;
+    const own = { ...set, questionPages: [{ ...first!, questions: first!.questions.map((question) => (question.formName === "LicenceYN" ? { ...question, text } : question)) }, ...others] };
+    return wantedCoverFinder(own)({ measure: "answer", question: "LicenceYN", column: null, operator: "Equal_To", testValue: "Yes" });
+  };
+  it.each(["Do you want kennel tools?", "Do you require kennel tools?", "Do you need kennel tools?", "Would you like kennel tools?", "Does the owner require kennel tools?"])("counts as a cover beside one: %s", (text) => {
+    expect(asks(text)).toBe(true);
+  });
+  it.each(["Is a licence required?", "Do you need to hold a licence?", "Did you require a vet last year?", "Do you have kennel tools?"])("does not count: %s", (text) => {
+    expect(asks(text)).toBe(false);
+  });
+});
+
 describe("the conditions that say that the client wants a cover", () => {
   const isWanted = wantedCoverFinder(set);
   const of = (question: string, operator: RuleTest["operator"], testValue: string) => isWanted({ measure: "answer", question, column: null, operator, testValue });

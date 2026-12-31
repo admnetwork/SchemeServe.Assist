@@ -95,7 +95,7 @@ const nameOf = ({ question, column }: RuleTest) => (column === null ? question :
 
 // The conditions of one rule. result.ts gives one test for each excluded answer, and spec-conditions.ts adds its own test for an empty
 // answer.
-function testedIn(rule: readonly RuleTest[]): TestedAnswer[] {
+export function testedIn(rule: readonly RuleTest[]): TestedAnswer[] {
   const tested: TestedAnswer[] = [];
   for (const one of rule) {
     if (one.testValue === "") continue;

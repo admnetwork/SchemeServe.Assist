@@ -478,7 +478,24 @@ The join in the app:
   - The condition of the question does not change. Core does not check a hidden question.
   - A column of a `TableControl` stays optional, because Core then refuses a quote whose table has no row. The page names it.
   - A column of a MultiPage becomes required only when another column with no condition is required. If not, the table can have no item, and Core would refuse that quote. The page names it.
-  - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
+  - Each other question of the pages gets the same rule after the rating (agreed by Nic, 2026-12-31). A question that a decline, a referral, or a price reads becomes required. The person can make it optional.
+    - A question with a condition is required only for a client who sees it.
+    - Code does not force a question that the specification makes optional. It also does not force one that the specification asks only of some clients, when the build has no condition for it. `settingsOf` in `spec-compare.ts` finds both kinds. These questions are one group.
+    - Each question of the group needs a choice of the person: "Ask it only when it matters", "Required", or "Optional". An open choice blocks the import, because nobody sees that a decline did not start. The text names each rule that does not start with no answer. For a price, it says that the case gets a price without that part.
+    - A price that refers the case for an empty answer puts no question in the group.
+    - "Ask it only when it matters" is the first choice, when it is possible. A rule can read "the main trade is X and the column is No". The other tests of the rule are then the condition of the question, and the question is required when it shows. `whenItMatters` in `page-questions.ts` makes the condition.
+    - Core can do this for a column of a list and a question of another page. The trigger of a column runs for each row (QA `BLL/InternalValidationServiceDataProcessor.cs:188-215`). Its test reads a question outside the list with no row number (QA `BLL/RuleEvaluationService.cs:37-81`). Core checks a required column only when its cell is visible (QA `BLL/InternalValidationServiceDataProcessor.cs:46-68, 421`).
+    - The condition can show the question too often, but never too seldom. So each rule, warning, and endorsement rule that reads the question must give a condition. Code uses only tests of a question outside a list. That question must be on the same page or on an earlier one.
+    - The choice is not possible when the price of each client reads the question, or when its answer shows another question. It is also not possible when a rule reads the question alone and nothing connects the question to a cover.
+    - An answer can show that the client wants a cover, such as a limit with no answer for "no cover". When the rating takes the answer as the choice or the sum of the cover, the question stays optional, and its line says why.
+    - Each answer of a list can show another question. That is no proof of a cover, so the question goes in the group. A yes/no question is not in this.
+    - A question that only the prices of chosen covers read shows only with one of these covers, and it is then required. The rating gives the covers, also for a loading (`priceCovers` in `ratings/priced-questions.ts`). A loading with no named cover in the specification is for each client. A rule that needs the answer of another client adds its own condition. When Assist cannot make the condition, the question goes in the group.
+    - A question can be in the section of one cover, with no price that reads it. It goes in the group. The first choice is then to ask it with the cover. The page says that a rule does not start for a client without the cover. This is not for a question outside a list, when the client takes the cover for each item of the list.
+    - A sum insured that a rule reads for each client goes in the group. It cannot hide, because the referral of the rating for an empty sum would then refer each row without the cover.
+    - A column of a list that can have no item goes in the group too, also in a `TableControl`. "Required" is not possible, because Core then refuses a quote with no item. A condition on an answer of the same row is possible. The choice of a cover is not in this, when each rule reads only the answer that takes the cover. An empty answer is then the same as "No".
+    - The choice "Optional" holds the rules and the prices that the person saw. A new decline, a new referral, or a first price that reads the question makes the choice open again. New words for the reason do not.
+    - Without the input `limited`, a question of the pages keeps its setting. The view must give it.
+  - The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
   - A tick box and the count of the rows are not in this rule, because an empty one is an answer.
 - A question that the price of a cover needs is also required when it comes from the specification (built on 2026-12-31). An empty sum insured gives a premium of 0 for the cover. In a list of items, no rule refers that case, and the case can still have a price from the other items.
   - Only a client who takes the cover must answer. The condition of the question must need the cover (`cover-condition.ts`). Core does not check a hidden question.
@@ -621,10 +638,45 @@ Changes after the first run of the commercial combined specification (2026-12-31
   - Code finds the question of a cover in the question set (`spec-cover-words.ts`). It is the same check that decides the place of a cover. A yes or no question with a limit of its own also counts, and a chosen limit in a list. A question that shows only for the answer of a cover counts too.
   - **Limits.** Code can miss a cover whose name does not say that it is one. It then has no limit and no cover beside it. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are not used, because that call comes after the rules.
   - A decline that does not test a cover stays a decline with no question, also when the text names a cover.
+  - "Do you require X?" and "Would you like X?" count as "Do you want X?", beside a question about a cover. "Do you need to do X?" does not count.
+  - The page counts each decline that a choice made a referral, also one that is now part of a referral of another text.
+  - **Open limit.** Code reads "Do you need a permit?" beside a cover as a question about a wish for a cover. A decline on it then asks one question too many.
+  - **Open limit.** A question that has only the name of a cover, with no limit and no cover beside it, is not found.
   - In the saved runs, 2 declines or fewer ask in each run. In the property specification, these are the two rules on a sum insured of zero.
-- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. Each other kind of open text beside no condition is still a fault.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. This compare can be wrong, for example for a question with a name of one word. So after the last call, the exception is a question for the person and not a fault. Each other kind of open text beside no condition is still a fault.
 - **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes. The rule has the reasons of both texts, while the field has room (200 characters). The view shows a reason that has no room.
+  - Two reasons that differ only in the sign at the end are one reason.
+  - Two reasons can each have a number or a name that the other one does not have. The review then asks if it is one rule. Examples are two levels, or two insurers. A name at the start of a reason, or a name of one letter, is not found. An example is a short reason, such as "Refer to Quillfen" and "Refer to Marrowby". In 16 saved runs, this question came two times, both in one run.
 - **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
+- **A text that disagrees with a rule.** The match reads the specification in small groups. So no call sees that a text of one section permits what a rule of another section declines. The first design had a list of words for this. We removed the list, because it only finds the words that we already know.
+  - One more call gets the words of each decline and referral with the whole specification (`rules/opposite.ts`, the task `build-opposites`). It finds two kinds of text: another outcome for the same case, and another amount for the same limit.
+  - Code checks each quote. The words must be in the specification, and they must not be the words of the rule. Another amount must have a number that the rule does not have. The page shows the words of the specification, and never those of the reply.
+  - The call starts after the reading of the rules, and the person works while it runs. A new reading makes a call only for the rules with new words. A rule that the person accepted opens again only when Assist finds such a text later. The page gives the reason.
+  - It is an extra check and not a gate. The import says that the check still runs, or that it failed. A failed call does not start again by itself, and the page has a button for it. A text that it finds is a decision, and it blocks the import as each other decision does.
+  - There is no second question when the review already has a pair for the two rules.
+  - The other text can also give a rule. The question then names that rule and says that it stays. The person answers for both rules at one place.
+  - The person can keep both rules, leave out this rule, or go to the other rule. "Go to the other rule" opens the list with that rule and gives it the focus. The person then uses "Leave out" there. The question goes away while the other rule is out. It comes back when the person takes that answer back.
+  - **Removed: "Build only this rule".** This button accepted one rule and left out a rule in another row. So the review had to remember why the other rule was out. Three reviews each found a case where the other rule stayed out with no message. The cases were an undo or a "Leave out", a new reading, and two rules of one text. A lost rule is worse than one more click. An action must not leave out a rule in another row, except when the person chooses for a pair or a group.
+  - The state of the build says that the check runs, failed, or left out a rule. The build is then not green. A question with no answer blocks the import.
+  - The usage job of the build does not fail with this extra call.
+  - **Open limit.** The page can ask one question more than necessary, beside a pair for the same rule.
+  - A wider rule can cover the rule of the other text. The question then names the wider rule and says that it stays. "Go to the other rule" goes to the wider rule.
+  - **Open limit.** A rule with an exception, or a decline of one cover, has the button "Build it without that part". That button answers both questions and builds both rules. To leave out the other rule, the person goes to it.
+  - **Open limit.** The import text can omit a scheme. If the same rule went to a new scheme and to an existing one, the page names only the new scheme. This comes from a reading of the code, and no test shows it.
+  - The reply can come after an import. The page then says that the scheme already has the rule, and names the scheme. The person must compare the rule by hand in SchemeServe. Assist knows the scheme only when the import made it. For an import into another scheme, the page says that the scheme has the rule if the import ran.
+  - In the first real runs, both efforts found the two planted places in the made-up text. That was so in each of the 6 runs, with no false pair. For the property specification, `max` gave 1 real pair and 0 false ones in two saved builds. `high` gave 1 real pair and 3 false ones. So the effort stays at the default of the model, `max` (`OPPOSITES_EFFORT`).
+  - The false pairs of `high` are a referral and a decline of one scale. Code does not remove such a pair, because `max` does not give it. Read this again before a change of the effort.
+  - It is on (`CHECKS_OPPOSITES`). With `false`, no call starts. `eval/e4/README.md`, "The texts that disagree", has the steps.
+  - **Limits.** A specification of more than 40,000 characters goes in parts, each one with all the rules. The call has only the rules with a condition that Assist can build. It does not have the warnings, the endorsements, or the prices.
+- **Open.** We did not build these points:
+  - U14: a referral for a large change of the total sums insured, on an adjustment only.
+  - U15: a referral for a large increase of the premium, at renewal only.
+  - W3: a warning about an absent employer reference number, for a firm that is not exempt.
+  - W4: a warning when the parts of an amount do not agree with its total.
+  - L1: a check on the start date, such as a maximum number of days ahead.
+  - L3: a cover that the client can buy only with another cover for the same property.
+  - L6: a cover that is necessary after one answer.
+  - F3: a question to the underwriter about a term that the specification does not explain.
 
 ### Task 11: The endorsement rules
 

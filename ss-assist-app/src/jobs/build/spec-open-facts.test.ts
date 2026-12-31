@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
-import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints } from "./spec-open-facts";
+import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints, ruleCheckOf } from "./spec-open-facts";
 
 // The points that the parts of a build show as open and that block nothing. Synthetic values only.
 
@@ -12,6 +12,11 @@ it("counts the rules that Assist cannot build, and not those that wait or that t
   const notes = [{ isAboutRules: true, isMissedRow: false }, { isAboutRules: false, isMissedRow: true }, { isAboutRules: false, isMissedRow: false }];
   const units = [{ state: "done", openLines: ["a"] }, { state: "done", openLines: [] }, { state: "waiting", openLines: ["b"] }];
   expect(openRules(as({ items: [], notes, units }))).toBe(3);
+});
+
+it("gives the state of the check against the whole specification while it is not complete", () => {
+  const states = [{ check: undefined, missing: 0 }, { check: "running", missing: 1 }, { check: "failed", missing: 0 }, { check: "done", missing: 2 }, { check: "done", missing: 0 }] as const;
+  expect(states.map(ruleCheckOf)).toEqual([undefined, "running", "failed", "missing", undefined]);
 });
 
 it("counts each part that the rating does not have, and each default", () => {

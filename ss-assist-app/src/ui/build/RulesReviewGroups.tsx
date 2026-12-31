@@ -4,7 +4,7 @@ import { asksAction } from "../../domain/build/rules/untested-question";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
 import { namedFor, coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
-import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
+import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, weakerDeclines, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { QuestionDraftNote, QuestionForm } from "./RulesQuestionForm";
@@ -65,7 +65,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const isBuildable = (member: GroupMember) => rows.get(member.id)?.can.action === true;
   const noCondition = asksAction(kind) ? open.filter((member) => !isBuildable(member)).length : 0;
   const notAll = asksAction(kind) ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
-  const weaker = kind === "one-cover" ? members.filter(({ id: itemId, isOpen: isAsked, isOut }) => !isAsked && !isOut && rows.get(itemId)?.rule?.result.kind === "refer").length : 0;
+  const weaker = kind === "one-cover" ? weakerDeclines(rows.values()) : undefined;
   const lostDeclines = members.filter((member) => isLostDecline(member, rows)).length;
   const declines = kind === "missing-fact" ? members.filter(({ id: itemId }) => rows.get(itemId)?.rule?.result.kind === "decline").length : 0;
   return (
@@ -92,7 +92,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       {kind === "missing-fact" && canChoose && canAsk && (list.context.askFacts !== undefined ? <FactsFailed name={words.name} onAsk={() => list.context.askFacts?.(rows.get(members[0]?.id ?? ""), id)} /> : suggestions.length === 0 && <p className="compare__note">{GROUP_TEXT.noSuggestion}</p>)}
       {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
       {answer !== "" && <p className="rule-question">{answer}</p>}
-      {weaker > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker)}</p>}
+      {weaker !== undefined && weaker.count > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker.count, weaker.joined)}</p>}
       {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
       {isLost && canChoose && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
       <div className="export-row">
