@@ -388,7 +388,9 @@ const MONTH_YEAR = /(?<![\p{L}\d/.-])(?:(\p{L}{3,9})\.?\s+|(\d{1,2})\/)(\d{4})(?
 // A day beside the month: then the text has a full date, and the month alone does not say it.
 const DAY_BEFORE = /\d(?:st|nd|rd|th)?(?:\s+of)?\s+\p{L}{3,9}\.?\s+\d{4}/iu;
 // A word right before the month that makes it a limit or an end of a range, and not the date itself.
-const LIMIT_BEFORE = /(?:\b(?:before|since|after|between|until|till|from|by|to|and|or|prior)|[-–])\s*$/iu;
+const LIMIT_BEFORE = /(?:\b(?:before|since|after|between|until|till|from|by|to|and|or|prior)|(?:\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*)\s*[-–])\s*$/iu;
+// The same right after the year, such as "November 2021 to 2023" or "November 2021 or earlier".
+const LIMIT_AFTER = /^\s*(?:[-–]|(?:to|or|and|until|till|onwards?)\b)/iu;
 const WITHIN_YEARS = /\b(?:within|in|during)\s+(?:the\s+)?(?:last|past|previous)\s+(\d{1,2})\s+(?:years?|yrs?)\b/giu;
 // Any year or date in digits. Beside a period, the submission says more than the period.
 const YEAR_OR_DATE = /(?<!\d)\d{4}(?!\d)|\d{1,2}[/.-]\d{1,2}[/.-]\d{2}/u;
@@ -422,16 +424,17 @@ function monthOf(word: string | undefined, digits: string | undefined): number |
 // two months, or two periods gives no offer.
 export function proposedDate(input: { value: string; quote: string; reference: ReferenceDate }): { value: string; note: string } | null {
   const reference = readIso(input.reference.date);
-  const quote = foldWhiteSpace(input.quote);
+  // The bold marks of a transcript stand between words, so they go before the checks.
+  const quote = foldWhiteSpace(input.quote.replace(/\*/gu, " "));
   if (/^no\b/iu.test(input.value.trim()) || /\|[\s*]*no[\s*|.]*$/iu.test(quote) || NOT.test(quote)) return null;
   const months = [...quote.matchAll(MONTH_YEAR)].flatMap((match) => {
     const month = monthOf(match[1], match[2]);
-    return month === null ? [] : [{ month, year: Number(match[3]), text: match[0].trim(), index: match.index }];
+    return month === null ? [] : [{ month, year: Number(match[3]), text: match[0].trim(), index: match.index, end: match.index + match[0].length }];
   });
   if (months.length > 0) {
-    const { month, year, text, index } = months[0]!;
+    const { month, year, text, index, end } = months[0]!;
     if (months.length > 1 || parseDate(quote) !== null || DAY_BEFORE.test(quote)) return null;
-    if (LIMIT_BEFORE.test(quote.slice(0, index)) || NO.test(clauseAt(quote, index)) || year < EARLIEST_YEAR) return null;
+    if (LIMIT_BEFORE.test(quote.slice(0, index)) || LIMIT_AFTER.test(quote.slice(end)) || NO.test(clauseAt(quote, index)) || year < EARLIEST_YEAR) return null;
     const date = { year, month, day: 1 };
     if (before(reference, date)) return null;
     return { value: isoOf(date), note: `The submission gives ${text} with no day. Assist offers the first day of the month.` };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { col, page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, setOf, yesNo } from "../../../test/property-owners-set";
 import { proposalOf, statusText } from "../../jobs/submission/decision-words";
 import { checkMapping } from "./check-mapping";
 import { NO_FULL_DATE, proposedDate } from "./derived";
@@ -18,6 +18,8 @@ describe("proposedDate", () => {
     ["Last inspected? | November 2021", "2021-11-01"],
     ["Last inspected: Sept 2020", "2020-09-01"],
     ["Last inspected: 11/2021", "2021-11-01"],
+    ["Last inspected - November 2021", "2021-11-01"],
+    ["Last inspected? | **November 2021** |", "2021-11-01"],
   ])("offers the first day of the month for %s", (quote, wanted) => expect(offer(quote, "November 2021")).toBe(wanted));
 
   it("offers the middle of a time that a Yes names", () => {
@@ -43,6 +45,11 @@ describe("proposedDate", () => {
     ["a denial of the month", "Not inspected since November 2021", "November 2021"],
     ["a limit", "Inspected before May 2022", "before May 2022"],
     ["a range", "Inspected between March and May 2022", "between March and May 2022"],
+    ["a limit in bold", "Inspected before **May 2022**", "May 2022"],
+    ["a range in bold", "Between March and **May 2022**", "May 2022"],
+    ["the start of a range", "November 2021 to 2023", "November 2021"],
+    ["a limit after the month", "November 2021 or earlier", "November 2021"],
+    ["a range with a dash", "March - May 2022", "May 2022"],
     ["an amount after a month", "Rent from May 1200 per month", "May 1200"],
     ["a year of long ago", "Built May 1200", "May 1200"],
     ["a month after the reference date", "Due May 2027", "May 2027"],
@@ -110,5 +117,27 @@ describe("a question of the model about a date question", () => {
       quote, rows, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z") },
     );
     expect(resolveDecisions(checked, rows, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "derive", derived: { value: "2021-11-01" } }]);
+  });
+});
+
+describe("an amount that does not answer a gate", () => {
+  const set = setOf([
+    page("Contents", [
+      q("AwayYN", "Radio", { text: "Is cover required for jewellery away from the home?", options: yesNo(), defaultValue: "No" }),
+      q("Total", "Money", { text: "Total jewellery sum insured" }),
+    ]),
+  ]);
+  const quote = "Total sum insured for all jewellery | 4,000";
+  const fact: Fact = { id: "f1", topic: "risk", label: "Jewellery", value: "4,000", source: "submission", quote };
+
+  it("sends the amount, and asks the person for the gate, also when the gate has a default", () => {
+    const dispositions: Disposition[] = [
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Total" }, value: "4000", conversion: "The amount with no comma." },
+      { factId: "f1", state: "needs clarification", question: "Is cover away from the home required?", destination: { kind: "question", name: "AwayYN" } },
+    ];
+    const checked = checkMapping({ facts: [fact], dispositions }, quote, set, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z"), defaults: { AwayYN: "No", Total: "0" } });
+    expect(checked.answers).toMatchObject([{ name: "Total", value: "4000" }]);
+    expect(checked.issues.map(({ kind }) => kind)).toEqual(["misfit"]);
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "misfit", name: "AwayYN", closed: null }]);
   });
 });

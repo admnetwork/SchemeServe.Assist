@@ -1480,6 +1480,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion, new Set(across.remainders.keys()));
     const others = gate === null ? list : list.filter((disposition) => disposition !== gate);
     if (others.length < 2) continue;
+    // An amount on its own question, and a question to the person about one gate (rule 11, Nic, 2026-12-31): the amount goes to
+    // the body, and the gate gets its decision. A total of jewellery does not say if cover away from the home is required.
+    const asked = others.filter((disposition) => disposition.state === "needs clarification" && disposition.destination !== undefined && isYesNoQuestion(disposition.destination));
+    const amount = others.filter((disposition) => disposition.state === "mapped" && isNumberQuestion(disposition.destination));
+    if (gate === null && others.length === 2 && asked.length === 1 && amount.length === 1) continue;
     const subLimit = subLimitParts(fact, others, isNumberQuestion);
     if (subLimit !== null) {
       for (const [disposition, part] of subLimit.parts) parts.set(disposition, part);
@@ -1731,7 +1736,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // Another fact gives the date, so the date goes to the body, and the fact with a part of the date stays open as a fact that
   // the model asked about. An offer beside it could replace the proven date unseen.
   issues.forEach((issue, index) => {
-    if (issue.kind === "derive" && issue.derivation === "date" && answers.some((answer) => fold(answer.name) === fold(issue.name))) {
+    if (issue.kind === "derive" && issue.derivation === "date" && (answers.some((answer) => fold(answer.name) === fold(issue.name)) || issues.some((other) => other.kind === "unproven-conversion" && fold(other.name) === fold(issue.name)))) {
       issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
     }
   });
