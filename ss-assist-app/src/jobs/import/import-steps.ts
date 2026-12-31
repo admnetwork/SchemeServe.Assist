@@ -51,6 +51,7 @@ import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 import { failureText, notSent } from "../step-failure";
 import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, settleRatingFiles, type RatingFiles, type RatingFilesInput, type RatingResults } from "./rating-files-step";
+import { FIXED_PREMIUM_TEXT, fixedPremiums, lostPremiums } from "./fixed-premium-check";
 import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
@@ -1564,6 +1565,15 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (!insurers.ok) return { state: "failed", message: `${insurers.reason} ${RATING_FILES_TEXT.noFiles}` };
     const set = await getQuestionSet(reads, scheme.targetId, "saved");
     if (!set.ok) return { state: "failed", message: `${RATING_FILES_TEXT.setUnreadable} ${failureText(set.kind, "status" in set ? set.status : undefined)}` };
+    // Slice 12 Task 24: a fixed premium with no risk group is in no total, and SchemeServe gives no error. So no rating goes to such a set.
+    const premiums = manifest.origin.kind === "built" ? fixedPremiums(records) : [];
+    if (premiums.length > 0) {
+      const [published, groups] = [await getQuestionSet(reads, scheme.targetId, "published"), await listSchemeRiskGroups(reads, scheme.targetId)];
+      if (!published.ok) return { state: "failed", message: `${FIXED_PREMIUM_TEXT.unread} ${failureText(published.kind, "status" in published ? published.status : undefined)}` };
+      if (!groups.ok) return { state: "failed", message: `${FIXED_PREMIUM_TEXT.unread} ${failureText(groups.kind, "status" in groups ? groups.status : undefined)}` };
+      const lost = lostPremiums(premiums, published.data, groups.data);
+      if (lost.length > 0) return { state: "failed", message: FIXED_PREMIUM_TEXT.lost(lost) };
+    }
     const labels = new Map((plan.ratings ?? []).map(({ key, label }) => [key, label]));
     const inBatch = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === "rating").map((unit) => planUnitKey(unit)));
     const filesInput: RatingFilesInput = {

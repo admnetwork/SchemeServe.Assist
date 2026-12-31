@@ -6,6 +6,7 @@ import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
+import { eachThing } from "./left-over";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { coverPhrase, hasWords, isFree, wordsOf } from "./source-words";
 
@@ -89,15 +90,15 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
 }
 
 const QUOTE_TEXT = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
-// "£27 for each boiler" is not one amount for the policy. A limit for each claim says nothing about the price.
-const FOR_EACH = /\b(?:per|for (?:each|every)|each|every)\s+(?!policy|year|annum|case|quote|client|insured|other|claim|occurrence|event|incident|loss)(£[\d,]+|[a-z][a-z-]*)/i;
+// A line above the price that says what each price of the list is for.
+const PRICE_LINE = /\b(?:premiums?|prices?|costs?|charges?|amounts?|rates?)\b/i;
 
 function fixedReasons(given: GivenItem, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   if (given.basis !== "flat-premium" || cover === undefined) return [];
   const own = pricedCover(cover, context);
   if (own?.sumInsured !== undefined || own === undefined) return [`${cover.name} has a rate for its sum insured too. Assist can use one price for each cover.`];
-  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header }) => [text, ...header]);
-  const each = texts.flatMap((text) => FOR_EACH.exec(text)?.[1] ?? [])[0];
+  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|"))]);
+  const each = texts.flatMap((text) => eachThing(text) ?? [])[0];
   if (each !== undefined) return [`The specification gives this premium for each ${each}, and Assist can build a fixed premium for the policy only.`];
   const asked = [...given.factors.map(({ question }) => question), own.selectedBy?.question ?? null];
   return asked.some((question) => question !== null && questions.get(question)?.table !== undefined) ? ["It depends on an answer of each property, and Assist can build a fixed premium for the policy only."] : [];
@@ -125,6 +126,7 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
   return [
     ...(given.basis === "tax" && given.appliesTo !== "new-business" ? ["Assist uses one IPT rate for each type of quote."] : []),
+    ...(given.basis === "minimum" && given.appliesTo === "adjustment" ? ["On an adjustment, the rating of SchemeServe has the premium of the full term, so it cannot give a minimum for the charge. The Adjustment rating keeps the minimum of the policy."] : []),
     ...(given.basis === "minimum" && given.target !== "policy" ? [`SchemeServe has no action for a minimum for each ${given.target}.`] : []),
     ...(ONE_NUMBER.includes(given.basis) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.`] : []),
     ...(ONE_NUMBER.includes(given.basis) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
@@ -226,7 +228,9 @@ function choiceOf(given: GivenItem, plain: GivenItem, context: ItemContext): Pic
   const labels = plain.cells.map(({ label }) => label);
   const sections = new Set(unitsOf(given).map((unitId) => context.units.get(unitId)?.sectionId));
   const texts = [...context.units.values()].filter(({ sectionId }) => sections.has(sectionId)).map(({ text }) => text);
-  return { choice: { fact: factOf(given, labels), used: null, ...defaultOf(labels, texts) } };
+  const fact = factOf(given, labels);
+  const columns = given.cells.flatMap(({ unitId }) => context.units.get(unitId)?.header[0] ?? []);
+  return { choice: { fact, used: null, ...defaultOf(labels, texts, [fact, ...columns]) } };
 }
 
 // id is the id that code made for the item.

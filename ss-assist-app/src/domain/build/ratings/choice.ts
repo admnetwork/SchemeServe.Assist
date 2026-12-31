@@ -1,6 +1,7 @@
 import type { GivenItem } from "./reply";
 import type { Cell, RatingItem, RatingSpec } from "./items";
-import { hasWords, wordsOf } from "./source-words";
+import { limitWords, numberWords, sentencesOf, stemsOf } from "./left-over";
+import { hasWords, rowCells, wordsOf } from "./source-words";
 
 // A fixed price that depends on a fact that no question asks, such as the limit of a liability cover (slice 12 Part B Task 24). The rating
 // can use one row only. It uses the default of the specification, or the row that the person chooses. With no default, each case refers.
@@ -8,26 +9,39 @@ import { hasWords, wordsOf } from "./source-words";
 // This file has no amount, no limit, and no name of a cover. They all come from the specification.
 
 const DEFAULT_WORD = /\b(?:default|standard|unless|normally|usual(?:ly)?)\b/i;
-const SIZES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
+const amountsIn = (text: string): number[] => numberWords(text).map(({ value }) => value);
 
-// The amounts of a text, also as "£2 million", "£2m", and "£500k".
-export function amountsIn(text: string): number[] {
-  return [...text.matchAll(/([0-9][0-9,]*(?:\.[0-9]+)?)\s?(thousand|million|billion|mn|bn|m|k)?(?![a-z0-9])/gi)].map(([, number, size]) => Math.round(Number(number!.replaceAll(",", "")) * (SIZES[size?.toLowerCase() ?? ""] ?? 1) * 100) / 100);
+// The words between "standard" and the value: "excess" in "The standard excess is £2m". The last one says what the default is of.
+const SUBJECT = /\b(?:default|standard|normal|usual)\s+((?:[a-z-]+\s+)*?)(?:is|are|of|for|to|on|at|will|=)\b/i;
+function isAbout(sentence: string, about: readonly string[]): boolean {
+  const known = new Set(about.flatMap(stemsOf));
+  const subject = stemsOf(SUBJECT.exec(sentence)?.[1] ?? "").at(-1);
+  if (subject !== undefined) return known.has(subject);
+  return stemsOf(sentence).some((word) => word.length > 3 && known.has(word));
 }
 
-const sentencesOf = (text: string) => text.split(/(?<=[.;])\s+|\n/).map((one) => one.trim()).filter((one) => one !== "");
-
-// The label that the specification gives as the default, with its sentence. Undefined: no sentence names exactly one of the labels.
-export function defaultOf(labels: readonly string[], texts: readonly string[]): { used: string; source: string } | undefined {
-  for (const source of texts.flatMap(sentencesOf).filter((text) => DEFAULT_WORD.test(text))) {
+// The label that the specification gives as the default, with its sentence. Undefined: no sentence names exactly one of the labels. about: the
+// fact, and the header of the labels. A default with a condition, with another number, or for another subject is not one.
+export function defaultOf(labels: readonly string[], texts: readonly string[], about: readonly string[]): { used: string; source: string } | undefined {
+  for (const source of texts.flatMap(sentencesOf).filter((text) => DEFAULT_WORD.test(text) && isAbout(text, about))) {
     const amounts = amountsIn(source);
     const named = labels.filter((label) => {
       const own = amountsIn(label);
       return own.length > 0 ? own.some((amount) => amounts.includes(amount)) : hasWords(wordsOf(source), wordsOf(label));
     });
-    if (named.length === 1) return { used: named[0]!, source };
+    const [used] = named;
+    if (used === undefined || named.length > 1) continue;
+    const own = amountsIn(used);
+    if (amounts.every((amount) => own.includes(amount)) && limitWords(source, (_, word) => word === "unless" || stemsOf(used).includes(word)).length === 0) return { used, source };
   }
   return undefined;
+}
+
+// "limit £2 million assumed": the row that the rating uses, with the header of its column.
+export function assumedText({ choice, source: { header = [] } }: RatingItem): string | undefined {
+  if (choice === undefined || choice.used === null) return undefined;
+  const column = rowCells(header[0] ?? "")[0];
+  return `${column === undefined || hasWords(wordsOf(choice.used), wordsOf(column)) ? "" : `${column.toLowerCase()} `}${choice.used} assumed`;
 }
 
 const list = new Intl.ListFormat("en-GB", { type: "disjunction" });

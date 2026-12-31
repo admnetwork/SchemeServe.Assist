@@ -23,6 +23,7 @@ export const RATING_TEXT = {
   noChange: "No change",
   noExample: "No example uses this.",
   noRow: "The specification no longer has this row.",
+  shareOn: "Two such percentages of one premium add. One is not on the other.",
   multiply: "25% and then 10% give 37.5%.",
   add: "25% and 10% give 35%.",
   policy: "The policy",

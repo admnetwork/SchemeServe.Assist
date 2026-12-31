@@ -50,9 +50,9 @@ const calculate = (cell: Cell) => {
   if (cell.rate !== undefined) cell.result = percentOf(cell.value, cell.rate);
 };
 const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n);
-// The two formulas of the builder that give an amount (F20): a part of the charge of the same property, and IPT on the
-// premium and the policy fee.
-const LOADING_AMOUNT = /^(0-)?\[([^[\]]+)_Result\]\*([0-9]+)\/([0-9]+)$/;
+// The two formulas of the builder that give an amount (F20): a part of the charge of the same property, also with its loadings, and IPT on
+// the premium and the policy fee.
+const LOADING_AMOUNT = /^(0-)?(\[[^[\]]+_Result\]|\(\[[^[\]]+_Result\](?:\+\[[^[\]]+_Result\])*\))\*([0-9]+)\/([0-9]+)$/;
 const IPT_AMOUNT = /^RoundUp\(\(\[TotalPremiumNet_Result\]\+\[PolicyFee_Result\]\)\*([0-9]+)\/([0-9]+), 2\)$/;
 const MINIMUM_LOADS = ["AutoLoad_Total", "AutoLoad_Total_Main", "Z-AutoLoad_Total_Main"];
 
@@ -195,10 +195,11 @@ class Calculator {
   }
 
   private loadingAmount(value: string | null, row: number): bigint {
-    const [, minus, name, top, bottom] = LOADING_AMOUNT.exec(value ?? "") ?? [];
-    const charge = this.lines.find((line) => !line.load && line.name === name)?.cells[row] ?? this.rows.find((one) => one.name === name)?.cell;
-    if (charge === undefined) return this.number(value);
-    const amount = partOf(charge.result, BigInt(top), BigInt(bottom));
+    const [, minus, names, top, bottom] = LOADING_AMOUNT.exec(value ?? "") ?? [];
+    if (names === undefined) return this.number(value);
+    const loads = this.groups.flatMap((group) => group.loads);
+    const parts = [...names.matchAll(/\[([^[\]]+)_Result\]/g)].map(([, name]) => this.lines.find((line) => line.name === name)?.cells[row] ?? this.rows.find((one) => one.name === name)?.cell ?? loads.find((one) => one.name === name)?.cell);
+    const amount = partOf(sum(parts.map((cell) => cell?.result ?? refuse(`Assist cannot calculate the value ${String(value)}.`))), BigInt(top), BigInt(bottom));
     return minus === undefined ? amount : -amount;
   }
 

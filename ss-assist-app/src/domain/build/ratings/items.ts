@@ -38,6 +38,8 @@ export type CellState =
 // edited: a person changed the cell, so it does not need to agree with the source.
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true } & CellState;
 
+export type OpenWords = { reason: string; does: string };
+
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
   id: string;
@@ -58,6 +60,8 @@ export type RatingItem = {
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
   // null: each case with the cover refers. source: the sentence of the specification that gives the default.
   choice?: { fact: string; used: string | null; source?: string; byPerson?: true };
+  // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
+  openWords?: OpenWords[];
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

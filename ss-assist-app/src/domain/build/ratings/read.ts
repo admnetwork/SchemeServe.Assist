@@ -9,6 +9,7 @@ import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { factOf } from "./choice";
 import { itemIds } from "./item-id";
+import { openWords } from "./price-text";
 import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { rateUnits } from "./units";
@@ -276,6 +277,15 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
+  const words = openWords({
+    units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule" })),
+    built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
+    aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
+    covers: allCovers(read).map(({ name }) => name),
+    defaults,
+    set,
+  });
+  found.spec.items = found.spec.items.map((item) => (words.has(item.id) ? { ...item, openWords: words.get(item.id)! } : item));
   found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

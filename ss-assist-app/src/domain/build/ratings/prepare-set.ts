@@ -1,4 +1,5 @@
 import type { Question, QuestionSet, RiskGroup, RiskGroupModifier, TableCharge, TableDiscount } from "../../question-set/types";
+import { assumedText } from "./choice";
 import { nameWords } from "./item-id";
 import type { RatingItem, RatingSpec } from "./items";
 import { isUplift } from "./quote-types";
@@ -25,8 +26,8 @@ const COLOURS = ["#4234AB", "#3936AB", "#9A7BEA", "#8AA6B8", "#B7C9D6", "#C7B8F5
 // charge: the name of the premium. For a cover with a fixed price, isFixed is true, and the charge is a question of the policy (F31).
 export type PreparedGroup = { cover: string; id: number; name: string; charge: string; isFixed?: true };
 // name: the name that a rating uses. A loading of a property is on each property, and one of the policy is on the group.
-// isAmount: the rating sets the loading as an amount, because the loadings add.
-export type PreparedLoad = { item: string; cover: string; name: string; level: "property" | "policy"; isAmount: boolean };
+// isAmount: the rating sets the loading as an amount, because the loadings add. on: the amount is a part of the charge with these loadings.
+export type PreparedLoad = { item: string; cover: string; name: string; level: "property" | "policy"; isAmount: boolean; on?: string[] };
 export type PreparedSet = { set: QuestionSet; insurerId: number; groups: PreparedGroup[]; loads: PreparedLoad[]; mainId: number };
 export type PrepareResult = { ok: true; prepared: PreparedSet } | { ok: false; reason: string };
 
@@ -47,7 +48,7 @@ const pascal = (text: string) => (text.match(/[A-Za-z0-9]+/g) ?? []).map((word) 
 const CALCULATION_PAGE = "PageCalculation";
 
 // A fixed premium: a question that only the rating sets.
-const premiumRow = (formName: string, cover: string, riskGroup: string | null): Question => ({
+const premiumRow = (formName: string, text: string, riskGroup: string | null): Question => ({
   cancellationCalculation: "ProRata",
   controlType: "Money",
   formName,
@@ -60,7 +61,7 @@ const premiumRow = (formName: string, cover: string, riskGroup: string | null): 
   showOnFirstPremiumQuote: true,
   showOnMtaQuote: true,
   showOnRenewalQuote: true,
-  text: `${cover} premium`,
+  text,
   uploadTypes: "",
   terms: [],
   charges: [],
@@ -125,7 +126,9 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
     if (table === undefined || holder === undefined) {
       const base = `${pascal(cover.name)}Calc`;
       const charge = `${base}${free((n) => `${base}${n}`)}`;
-      page?.questions.push(premiumRow(charge, cover.name, group.name));
+      // An underwriter sees the text on the case, so it has the limit that the rating assumes.
+      const assumed = spec.items.filter(({ target }) => target.kind === "cover" && target.cover === cover.name).flatMap((item) => assumedText(item) ?? []);
+      page?.questions.push(premiumRow(charge, [`${cover.name} premium`, ...assumed].join(", "), group.name));
       groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, charge, isFixed: true });
       continue;
     }
@@ -140,17 +143,21 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   const loads: PreparedLoad[] = [];
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
   const isOnBase = ({ share }: RatingItem) => share !== undefined && (share.on ?? settings.shareOn) === "base";
+  // Two percentages of the premium of one cover: one is not on the other. A rate would be on the running total, so each one is an amount.
+  const isBeside = (item: RatingItem, cover: string) => item.share !== undefined && !isOnBase(item) && loadings.some((other) => other !== item && other.share !== undefined && !isOnBase(other) && loadingCovers(other, spec, settings).includes(cover));
   // A percentage on the base premium is an amount, and no other loading changes it. So it comes after the other ones of its property. A
   // loading of the group would change it, so each loading is then on the property.
-  const hasBase = loadings.some(isOnBase);
+  const hasBase = loadings.some((item) => isOnBase(item) || loadingCovers(item, spec, settings).some((cover) => isBeside(item, cover)));
   const others = loadings.filter((one) => !isUplift(one));
   // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
-  for (const item of [...others.filter(({ share }) => share === undefined), ...others.filter(({ share }) => share !== undefined), ...loadings.filter(isUplift)]) {
-    // Loadings that add are amounts on the charge of a property, so each one is on the property.
-    const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) : isOnBase(item);
-    const isOnProperty = !isUplift(item) && (isAmount || item.share !== undefined || hasBase);
+  for (const item of [...others.filter(({ share }) => share === undefined), ...others.filter((one) => one.share !== undefined && !isOnBase(one)), ...others.filter(isOnBase), ...loadings.filter(isUplift)]) {
     const isOfProperty = hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
+      const isShareAmount = isBeside(item, cover);
+      // Loadings that add are amounts on the charge of a property, so each one is on the property.
+      const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) : isOnBase(item) || isShareAmount;
+      const isOnProperty = !isUplift(item) && (isAmount || item.share !== undefined || hasBase);
+      const on = isShareAmount ? { on: loads.filter((load) => load.cover === cover && spec.items.some(({ id, share }) => id === load.item && share === undefined)).map(({ name }) => name) } : {};
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
       // A fixed premium has no property, so a loading of a property cannot change it.
@@ -160,14 +167,14 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
         const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;
         const load: TableDiscount = { discountOrLoad: "Load", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: group.name, name: item.label, formName };
         tableOf(table)?.modifiers.push(load);
-        loads.push({ item: item.id, cover, name: `${table}_${formName}`, level: "property", isAmount });
+        loads.push({ item: item.id, cover, name: `${table}_${formName}`, level: "property", isAmount, ...on });
       } else {
         // The save adds "_<group>" to a name that does not end with it (QS/BLL/QuestionSetSerializerService.cs:1320-1385).
         const base = pascal(nameWords(item.id));
         const formName = `${base}${free((n) => `${base}${n}_${group.name}`)}_${group.name}`;
         const load: RiskGroupModifier = { text: item.label, formName, isRate: true, isFee: false, insurerValues: null, cancellationCalculation: "ProRata", type: "Load" };
         set.riskGroups.find(({ id }) => id === group.id)?.modifiers.push(load);
-        loads.push({ item: item.id, cover, name: formName, level: "policy", isAmount });
+        loads.push({ item: item.id, cover, name: formName, level: "policy", isAmount, ...on });
       }
     }
   }

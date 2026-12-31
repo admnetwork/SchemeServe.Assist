@@ -1,4 +1,5 @@
 import type { PriceCase } from "./case";
+import { assumedText } from "./choice";
 import type { Cell, Cover, RatingItem, RatingSpec } from "./items";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
@@ -17,7 +18,8 @@ export type ExpectedPrice = Amounts & {
   noPrice: string[];
   // The covers with no price, because the specification gives none or the case has no sum insured.
   open: string[];
-  // The numbers of the case that are above the last band of a loading. The price has no loading for them.
+  // The numbers of the case that are above the last band of a loading, because the price has no loading for them. Also each limit that the
+  // price assumes.
   notes: string[];
   // For a premium below one penny for each cover. The rating rounds in more places, so it can be on the other side of 0.00, and the policy
   // minimum then applies or not. This is the price on that side.
@@ -139,8 +141,11 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       const found = cellsOf(item, 0);
       const priceCell = found.find(({ state }) => state === "built");
       if (priceCell && amount !== undefined) throw new Unanswered(`${cover.name} has two prices for the same case.`);
-      if (priceCell) amount = builtNumber(priceCell);
-      else if (found.length === 0) open.add(`${item.label} has no cell for the answers.`);
+      if (priceCell) {
+        amount = builtNumber(priceCell);
+        const assumed = assumedText(item);
+        if (assumed !== undefined) notes.add(`${cover.name}: ${assumed}.`);
+      } else if (found.length === 0) open.add(`${item.label} has no cell for the answers.`);
       else for (const { state, label } of found) if (state !== "not-built") (state === "refer" ? noPrice : open).add(`${cover.name}: ${label}`);
     }
     return amount ?? ZERO;
@@ -162,6 +167,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     // The uplift of a renewal is on the premium with each loading, also when the loadings add.
     let uplift: Fraction = [1n, 1n];
     // The price of another cover, as a percentage of this premium with its loadings, or of the premium of the rate.
+    // One such percentage is not on another one, so they add.
     let onLoaded: Fraction = [1n, 1n];
     let onBase = ZERO;
     for (const item of loadings) {
@@ -176,7 +182,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (item.appliesTo === "renewal" && item.factors.length === 0) uplift = times(uplift, add([1n, 1n], change));
       else if (item.share) {
         if ((item.share.on ?? settings.shareOn) === "base") onBase = add(onBase, change);
-        else onLoaded = times(onLoaded, add([1n, 1n], change));
+        else onLoaded = add(onLoaded, change);
       } else factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
     }
     return times(add(times(factor, onLoaded), onBase), uplift);

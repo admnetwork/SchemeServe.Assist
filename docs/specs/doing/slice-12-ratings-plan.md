@@ -704,6 +704,17 @@ Status (2026-12-31): the fixed amounts work in the tests, with two made-up schem
 
 Accidental damage also works, as a percentage of the premium of the covers that the text names. SchemeServe gets it as a loading of these covers, for each property that has the cover. So its amount is in the premiums of buildings and contents, and it has no line of its own. The specification does not say if the percentage is on the premium with its loadings. The default is with them, and a switch changes it. When the text says it, Assist uses the words of the text and shows no switch.
 
+Two such percentages of one premium add, because one is not on the other: 20% and 10% of 200.00 give 260.00.
+
+Both calculations use the same reading, so they agree on a wrong price. So code compares the text of each price with what the rating uses (`price-text.ts`). It also reads the next bullet or sentence, and each text of the section that names the cover.
+- A number that is left over gives a question with the words. A word for a limit does the same, such as "not", "unless", or "each". The import waits until the person agrees.
+- The question also comes when a cover can belong to the rows of a table. It comes only when the text does not say "policy".
+- A minimum that leaves a cover out also gives a question, because the minimum of the rating is on all covers together.
+- A minimum charge for an adjustment is "not built", because the rating of an adjustment has the premium of the full term. The minimum of the policy stays.
+- A limit that the rating assumes is in the text of the SchemeServe question and beside the example price.
+
+After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
+
 Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.
 
 **Dependencies:** Task 22.

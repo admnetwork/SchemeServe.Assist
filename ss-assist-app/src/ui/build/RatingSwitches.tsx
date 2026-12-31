@@ -72,6 +72,7 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
           <Choice
             legend="A percentage of the premium of other covers"
             effect={effects.shareOn}
+            note={RATING_TEXT.shareOn}
             options={[
               { label: "On the premium with its loadings (default)", isOn: settings.shareOn === "loaded", onPick: () => setSettings({ shareOn: "loaded" }) },
               { label: "On the premium without its loadings", isOn: settings.shareOn === "base", onPick: () => setSettings({ shareOn: "base" }) },

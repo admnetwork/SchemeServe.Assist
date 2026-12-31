@@ -109,13 +109,16 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     const rates = spec.items.filter(({ basis, target }) => (basis === "per-1000" || basis === "percent") && target.kind === "cover" && target.cover === cover.name);
     return [sumTable(cover, group), ...rates.map((item) => cellTable(item, ({ value }) => [set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)]))];
   });
-  const loadings = of("loading").map((item) =>
+  // A percentage of the premium of other covers can use the amounts of the other loadings, so its table comes after them.
+  const ordered = [...of("loading").filter(({ share }) => share === undefined), ...of("loading").filter(({ share }) => share !== undefined)];
+  const loadings = ordered.map((item) =>
     cellTable(item, ({ value, discount }) =>
-      loads.filter((load) => load.item === item.id).map(({ name, cover, isAmount }) => {
+      loads.filter((load) => load.item === item.id).map(({ name, cover, isAmount, on = [] }) => {
         // With loadings that add, only the uplift is a rate. So it also works at the next adjustment.
         if (!isAmount) return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
         const charge = groups.find((group) => group.cover === cover)?.charge;
-        return set("SetFee", name, `${discount === true ? "0-" : ""}[${charge}_Result]*${asFraction(value)}`);
+        const premium = [charge, ...on].map((one) => `[${one}_Result]`).join("+");
+        return set("SetFee", name, `${discount === true ? "0-" : ""}${on.length === 0 ? premium : `(${premium})`}*${asFraction(value)}`);
       }),
     ),
   );

@@ -190,11 +190,13 @@ function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
 
 // The order of a percentage among the loadings changes the price, and a specification often leaves it out.
 const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDecision[] =>
-  items.flatMap(({ id, label, share, covers = [] }) =>
-    share === undefined || share.on !== undefined
+  items.flatMap(({ id, label, share, covers = [] }) => {
+    const others = items.flatMap((other) => (other.id !== id && other.share !== undefined && other.covers?.some((name) => covers.includes(name)) ? [other.share.cover] : []));
+    const beside = others.length === 0 ? "" : ` It is not on the percentage of ${new Intl.ListFormat("en-GB").format(others)}.`;
+    return share === undefined || share.on !== undefined
       ? []
-      : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }],
-  );
+      : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.${beside}`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }];
+  });
 
 function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[]): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
