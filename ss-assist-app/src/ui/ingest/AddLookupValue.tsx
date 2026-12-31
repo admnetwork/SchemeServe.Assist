@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { downloadFile } from "../../jobs/download";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { useUnloadAsk } from "../notes/useUnloadAsk";
-import { LOOKUP_ROW_TEXT } from "../../jobs/ingest/add-lookup-row";
-import { useAddLookupValue, type LookupWrite } from "../../jobs/ingest/useAddLookupValue";
+import { LOOKUP_ROW_TEXT } from "../../jobs/submission/add-lookup-row";
+import { useAddLookupValue, type LookupWrite } from "../../jobs/submission/useAddLookupValue";
 
 // "Add a value to this list" on a decision whose options come from a data lookup (docs/specs/idea/add-lookup-row.md).
-// Only a click on Confirm writes. The job is in src/jobs/ingest/useAddLookupValue.ts.
+// Only a click on Confirm writes. The job is in src/jobs/submission/useAddLookupValue.ts.
 
 type Props = { write: LookupWrite; lookupId: number; name: string; label: string; seed: string };
 export function AddLookupValue({ write, lookupId, name, label, seed }: Props) {
