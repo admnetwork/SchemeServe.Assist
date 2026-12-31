@@ -56,7 +56,8 @@ describe("The words that the reading did not use", () => {
     const open = asked({ "- The smallest": "- The smallest premium of a policy is £100. It doesn't count road liability" }, GROUP);
     expect(open).toHaveLength(1);
     expect(open[0]!.reason).toContain("It doesn't count road liability");
-    expect(open[0]!.reason).toContain("on the premium of all covers together");
+    // The words of Assist are not in the quote of the specification.
+    expect(open[0]!.reason).toContain(`It doesn't count road liability" (3. Other premiums). The minimum of the rating is on the premium of all covers together`);
   });
 
   it("asks when a cover can belong to the things of a table, and the text does not say that the price is for the policy", () => {
