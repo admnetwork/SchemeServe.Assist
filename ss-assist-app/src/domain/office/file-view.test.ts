@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CSV_ROW_CAP, gridAddColumn, gridAddRow, gridSetCell } from "./csv-grid";
 import { bytesOf, fileDocument, markdownDocument, TEXT_LIMIT } from "./file-document";
-import { isEdited, isPdf, JSON_PARSE_CAP, jsonText, jsonView, openView, viewedFile, withGrid, withText } from "./file-view";
+import { isEdited, isPdf, JSON_PARSE_CAP, NOT_UTF8, jsonText, jsonView, openView, viewedFile, withGrid, withText } from "./file-view";
 
 // A port of test/doc-viewer.test.ts and test/doc-viewer-kinds.test.ts of ss-intent-assistant. All values are made up.
 
@@ -92,6 +92,39 @@ describe("a CSV file in the viewer", () => {
     const state = openView(csv('a\n"open\n'), true);
     expect([state.grid, state.canEdit, state.shown]).toEqual([undefined, false, 'a\n"open\n']);
     expect(state.readOnly).toMatch(/quote/);
+  });
+});
+
+describe("a document template in the viewer", () => {
+  const template = (name: string, content: string | Uint8Array) => fileDocument({ name, type: "", content, place: "document-template" });
+
+  it("takes an edit of a QSD file, and does not change the file that opened", () => {
+    const file = template("schedule.qsd", "<p>One</p>\r\n");
+    const state = withText(openView(file, true), "<p>Two</p>\n");
+    expect(viewedFile(state)).toEqual({ ...file, content: "<p>Two</p>\r\n" });
+    expect(file.content).toBe("<p>One</p>\r\n");
+  });
+
+  it("takes no edit of an HTML file", () => {
+    const state = openView(template("schedule.html", "<p>One</p>"), true);
+    expect([state.canEdit, state.shown]).toEqual([false, "<p>One</p>"]);
+    expect(withText(state, "x")).toBe(state);
+  });
+
+  it("keeps the whole text for the page when Source shows the first part", () => {
+    const long = "a".repeat(TEXT_LIMIT + 5);
+    const state = openView(template("schedule.qsd", long), true);
+    expect([state.text.length, state.shown.length, state.canEdit]).toEqual([TEXT_LIMIT + 5, TEXT_LIMIT, false]);
+  });
+
+  it.each([
+    ["Windows-1252", [0x3c, 0x70, 0x3e, 0xa3, 0x31], "<p>£1"],
+    ["UTF-16", [0xff, 0xfe, 0x3c, 0x00, 0xa3, 0x00], "<£"],
+  ])("shows a file in %s read only, and gives its exact bytes", (_name, given, text) => {
+    const bytes = new Uint8Array(given);
+    const state = openView(template("schedule.qsd", bytes), true);
+    expect([state.text, state.shown, state.canEdit, state.readOnly]).toEqual([text, text, false, NOT_UTF8]);
+    expect(bytesOf(viewedFile(withText(state, "x")))).toEqual(bytes);
   });
 });
 
