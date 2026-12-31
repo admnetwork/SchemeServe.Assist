@@ -3,7 +3,7 @@ import type { SectionState } from "../../domain/build/spec-build";
 import { skippedParts } from "../../domain/build/spec-rerun";
 import { isOpenSection, itemsOf } from "../../domain/build/spec-result";
 import { planNeeds } from "../../domain/build/spec-schedule";
-import { acceptedOf } from "../../domain/build/spec-suggest";
+import { acceptedOf, progressOf } from "../../domain/build/spec-suggest";
 import type { SpecBuildState } from "./useSpecBuild";
 
 // How far a specification build is, in counts (slice 11 Tasks 22 and 39). A view gives the words.
@@ -64,4 +64,27 @@ export function blocksAgain({ build, plan, leftOut, work, buildsAgain }: SpecBui
   // "Run again" also makes each second call that waits.
   const again = new Set(buildsAgain.map((one) => one.sectionId));
   return waitsFor(build, planNeeds(plan), leftOut, sectionId).map((need) => need.sectionId).filter((id) => !again.has(id));
+}
+
+// The progress of the step that runs now, for the bar (BU6 of slice 19). It counts finished calls or sections, so it is never an estimate
+// of the time. Null for a step of one call, and before Assist knows the count.
+export function stepProgress(spec: SpecBuildState): { done: number; of: number } | null {
+  const { work, suggest } = spec;
+  if (work === undefined || work.step === "plan" || work.step === "divide") return null;
+  const progress = work.step === "list" || work.step === "read" ? work.reading : work.step === "correct" ? { done: work.n - 1, of: work.of } : work.step === "suggest" ? (suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest)) : completeOf(spec);
+  return progress.of === 0 ? null : { done: progress.done, of: progress.of };
+}
+
+// The state of each section of the plan for the rows of the progress. part: the section is built, and a part of it is not.
+export type SectionProgress = { sectionId: string; state: "done" | "part" | "out" | "running" | "waiting" | "failed" };
+
+export function sectionProgress(spec: SpecBuildState): SectionProgress[] {
+  const running = new Set(sectionMarks(spec).running);
+  return sectionsOf(spec).map((section) => {
+    const { sectionId, state } = section;
+    if (running.has(sectionId)) return { sectionId, state: "running" };
+    if (isOpenSection(section) && spec.leftOut[sectionId] !== undefined) return { sectionId, state: "out" };
+    if (state === "built") return { sectionId, state: section.notBuilt !== null || (section.skipped?.length ?? 0) > 0 ? "part" : "done" };
+    return { sectionId, state: state === "not-built" ? "out" : state === "failed" ? "failed" : "waiting" };
+  });
 }

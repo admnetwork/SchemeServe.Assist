@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type Ref } from "react";
 
 // The small parts that the views of the build share (slice 11 Task 25).
 
@@ -27,8 +27,8 @@ export function CommitInput({ value, onCommit, ...props }: { value: string; onCo
 
 // A button that opens the content below it. The content is not in the page while it is closed, so a long list costs
 // nothing until the person opens it. of names the item for a screen reader, because each row has the same button.
-export function Disclosure({ label, of, verb: opens = "Open", children }: { label: string; of?: string; verb?: string; children: () => ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Disclosure({ label, of, verb: opens = "Open", startsOpen = false, children }: { label: string; of?: string; verb?: string; startsOpen?: boolean; children: () => ReactNode }) {
+  const [open, setOpen] = useState(startsOpen);
   const id = useId();
   const verb = open ? "Close" : opens;
   return (
@@ -49,7 +49,7 @@ export function Disclosure({ label, of, verb: opens = "Open", children }: { labe
 
 // The reason for an item that the build leaves out. Nothing changes until the person gives one. input gives the caller the
 // field, for the focus.
-export function ReasonForm({ of, onReason, input }: { of: string; onReason: (reason: string) => void; input?: Ref<HTMLInputElement> }) {
+export function ReasonForm({ of, onReason, input, submit: submitText = "Do not build", disabled = false }: { of: string; onReason: (reason: string) => void; input?: Ref<HTMLInputElement>; submit?: string; disabled?: boolean }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -69,6 +69,7 @@ export function ReasonForm({ of, onReason, input }: { of: string; onReason: (rea
         className="input build-input"
         autoComplete="off"
         aria-label={`Reason not to build ${of}`}
+        disabled={disabled}
         aria-invalid={empty || undefined}
         aria-describedby={empty ? `${id}-error` : undefined}
         value={reason}
@@ -77,8 +78,8 @@ export function ReasonForm({ of, onReason, input }: { of: string; onReason: (rea
           setEmpty(false);
         }}
       />
-      <button type="submit" className="small-button">
-        Do not build
+      <button type="submit" className="small-button" disabled={disabled}>
+        {submitText}
       </button>
       {empty && (
         <span id={`${id}-error`} className="error" role="alert">
@@ -86,6 +87,37 @@ export function ReasonForm({ of, onReason, input }: { of: string; onReason: (rea
         </span>
       )}
     </form>
+  );
+}
+
+// The two steps of an item that the build leaves out (BU11 of slice 19): a button, and then the reason. actions are the other buttons of the
+// item, in the same row. The form stays on the page from its first use, so a run or a second press drops no typed word.
+export function ReasonStep({ of, label = "Do not build", disabled, onReason, actions, button }: { of: string; label?: string; disabled: boolean; onReason: (reason: string) => void; actions?: ReactNode; button?: Ref<HTMLButtonElement> }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [used, setUsed] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const toggle = () => {
+    setUsed(true);
+    setOpen(!open);
+  };
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+  return (
+    <>
+      <div className="export-row">
+        {actions}
+        <button ref={button} type="button" className="small-button" disabled={disabled} aria-expanded={open} aria-controls={used ? id : undefined} aria-label={open ? `Cancel: do not build ${of}` : `${label}: ${of}`} onClick={toggle}>
+          {open ? "Cancel" : label}
+        </button>
+      </div>
+      {used && (
+        <div id={id} className="build-open" hidden={!open}>
+          <ReasonForm of={of} onReason={onReason} input={input} submit={label} disabled={disabled} />
+        </div>
+      )}
+    </>
   );
 }
 

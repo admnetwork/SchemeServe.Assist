@@ -28,6 +28,8 @@ export type PageView = {
   state: PageState;
   // How many sections or points the state is about.
   count: number;
+  // The points of these sections in the compare with the specification, which has its own place on the page.
+  compare: number;
   // True when the person must look at the page: it starts open.
   needsPerson: boolean;
 };
@@ -55,11 +57,11 @@ type Options = { spec: SpecBuildState; set: HandOverBuild["set"]; missing: reado
 export function pageList({ spec, set, missing, conditions }: Options): PageView[] {
   const { build } = spec;
   if (build === undefined) return [];
-  const { other } = faultsOf(spec);
+  const { other, missing: missingOf } = faultsOf(spec);
   // A reason of the person closes the points of its section.
   const points = new Map(missing.map((one) => [one.sectionId, one.parts.some(({ kind }) => kind === "left-out") ? 0 : pointsOf(one)]));
   const left = [...set.questionPages];
-  const viewOf = (key: string, title: string, sections: readonly SectionState[], page: QuestionPage | undefined): Omit<PageView, "state" | "count" | "needsPerson"> => {
+  const viewOf = (key: string, title: string, sections: readonly SectionState[], page: QuestionPage | undefined): Omit<PageView, "state" | "count" | "needsPerson" | "compare"> => {
     const ids = new Set(sections.map(({ sectionId }) => sectionId));
     return {
       key,
@@ -75,10 +77,11 @@ export function pageList({ spec, set, missing, conditions }: Options): PageView[
   const planned = build.pages.map(({ title, sections }) => {
     const at = left.findIndex((page) => pageKey(page.pageTitle ?? "") === pageKey(title));
     const [page] = at === -1 ? [] : left.splice(at, 1);
-    const open = sections.reduce((sum, { sectionId }) => sum + (points.get(sectionId) ?? 0) + (other.get(sectionId) ?? 0) + (spec.decideSections.get(sectionId) ?? 0), 0);
-    return { ...viewOf(`plan:${title}`, title, sections, page), ...stateOf(spec, sections, open) };
+    const sumOf = (counts: ReadonlyMap<string, number>) => sections.reduce((sum, { sectionId }) => sum + (counts.get(sectionId) ?? 0), 0);
+    const compare = sumOf(other) + sumOf(spec.decideSections);
+    return { ...viewOf(`plan:${title}`, title, sections, page), ...stateOf(spec, sections, sumOf(points) + compare), compare: compare + sumOf(missingOf) };
   });
-  const others = left.map((page, index) => ({ ...viewOf(`set:${page.questionPageId ?? index}`, page.pageTitle ?? "", [], page), state: "from-start" as const, count: 0, needsPerson: false }));
+  const others = left.map((page, index) => ({ ...viewOf(`set:${page.questionPageId ?? index}`, page.pageTitle ?? "", [], page), state: "from-start" as const, count: 0, compare: 0, needsPerson: false }));
   return [...planned, ...others];
 }
 

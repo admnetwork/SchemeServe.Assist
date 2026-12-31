@@ -7,6 +7,8 @@ import type { SpecReadRefusal } from "./spec-read";
 export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",
   dropTitle: "Drop an Acturis workbook or a written specification here",
+  other: "Load another source file",
+  dropMore: "What Assist does with the file",
   dropLead:
     "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. When the specification has no heading, the model first gets the whole text, to find the sections. It gets each of these only after you start the step. A DOCX goes to the Assist Worker, which gives its text. When Assist cannot read a page of a PDF, the model can read a picture of the page. Nothing is stored, and nothing is written to SchemeServe.",
   choose: "Choose a workbook",

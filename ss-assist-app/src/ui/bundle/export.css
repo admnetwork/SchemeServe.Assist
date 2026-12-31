@@ -259,6 +259,17 @@
   color: var(--text-strong);
 }
 
+/* A point in a folded card that does not block. */
+.export-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--state-warning);
+}
+
 .export-problem > .icon,
 .export-unmoved > .icon {
   margin-top: 2px;
@@ -1102,6 +1113,239 @@
 .spec-status--waiting::before {
   background: var(--muted);
   clip-path: path(evenodd, "M7.5 1a6.5 6.5 0 110 13 6.5 6.5 0 010-13zM7.5 2.2a5.3 5.3 0 100 10.600 5.3 5.3 0 000-10.600zM6.900 4h1.200v3.200l2.200 1.500-.7 1-2.700-1.800z");
+}
+
+/* The bar takes the whole width of the status. */
+.spec-status__bar {
+  align-self: stretch;
+}
+
+/* The build of a specification, slice 19 Task 16, artboards A03 and A04. */
+.build-part {
+  gap: 12px;
+}
+
+/* A state has one colour, so the line beside an amber mark is amber too (BU14). */
+.build-steps .mapping-row--choice {
+  border-left-color: var(--state-warning);
+}
+
+/* Each section in a small box. Many sections scroll in their own box, so the rest of the page keeps its place. */
+.section-units {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* The parts that the build does not cover: the state, the text, and the pill. */
+.not-covered {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.not-covered__count {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--state-warning);
+}
+
+.not-covered__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--state-warning);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.not-covered__row > .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--state-warning);
+}
+
+.not-covered__row--blocks {
+  border-color: var(--state-danger);
+}
+
+.not-covered__row--blocks > .icon {
+  color: var(--state-danger);
+}
+
+.not-covered__row > .mapping-pill {
+  flex: none;
+}
+
+.not-covered__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.not-covered__text > p {
+  margin: 2px 0 4px;
+}
+
+/* One line for each page of the build. Its sections and questions are below the line. */
+.page-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-row {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.page-row--choice {
+  border-color: var(--state-warning);
+}
+
+.page-row--unresolved {
+  border-color: var(--state-danger);
+}
+
+.page-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.page-row__head:hover {
+  background: var(--subtle);
+}
+
+.page-row__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.page-row__counts {
+  color: var(--muted);
+}
+
+.page-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px 10px;
+}
+
+.page-row__body[hidden] {
+  display: none;
+}
+
+.build-counts__open .change-tile__n {
+  color: var(--state-warning);
+}
+
+/* One row for each page of the plan: its name, and then its sections. */
+.plan-pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-page {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+
+.plan-page__name {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The specification in Context: each section with its state, and the text of the open one. */
+.spec-context {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spec-context__row {
+  min-width: 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.spec-context__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spec-context__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.spec-context__row--open .spec-context__title {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.spec-context__state {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.spec-context__state--done {
+  color: var(--state-success);
+}
+
+.spec-context__state--part,
+.spec-context__state--out {
+  color: var(--state-warning);
+}
+
+.spec-context__state--failed {
+  color: var(--state-danger);
 }
 
 .spec-status .export-row:empty {

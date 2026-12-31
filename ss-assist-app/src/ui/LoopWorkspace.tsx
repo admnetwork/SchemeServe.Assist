@@ -138,6 +138,8 @@ import { testReply } from "../jobs/rules/test-text";
 import { useRequestedRun, type RequestedRun } from "../jobs/rules/useRequestedRun";
 import { useRuleTest, type TestChoices } from "../jobs/rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
+import { SPEC_SOURCE_ID, specNotRead, specSources, type SpecContext } from "../jobs/build/spec-context";
+import { SpecInContext } from "./build/SpecText";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
 import { buildIds } from "../domain/build/built-bundle";
 import { FIND_ID, START_BUSY, SubjectBar } from "./SubjectBar";
@@ -496,12 +498,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
   // Since slice 19 Task 24, one question does this for all work in progress.
   const [activity, setActivity] = useState(NO_ACTIVITY);
+  const [buildContext, setBuildContext] = useState<SpecContext>();
   const leaving = useLeave();
   const { stay } = leaving;
   useEffect(() => {
     if (importShown || buildShown) return;
     setBuildOpen(false);
     setActivity(NO_ACTIVITY);
+    setBuildContext(undefined);
   }, [importShown, buildShown]);
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
@@ -1805,8 +1809,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       </>
     );
   } else if (view.kind === "build" && canImport) {
-    // The build view reads no environment, so Context names no read of one.
-    showContext([], [BUILD_TEXT.notRead]);
+    // The build view reads no environment. Context has the specification and the reference scheme (BU3 of slice 19).
+    if (buildContext === undefined) showContext([], [BUILD_TEXT.notRead]);
+    else showContext(specSources(buildContext, environment), specNotRead(buildContext), { sourceId: SPEC_SOURCE_ID, content: <SpecInContext context={buildContext} /> });
     // The build panel is outside this chain, so that it stays while the import panel shows.
     proposal = null;
   } else if (view.kind === "rules" && rules.data) {
@@ -2127,7 +2132,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
                   <NotesFilePanel files={notesFiles} />
                   {buildOpen && canImport && (
                     <div hidden={!buildShown}>
-                      <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                      <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} onContext={setBuildContext} />
                     </div>
                   )}
                   {proposal}
