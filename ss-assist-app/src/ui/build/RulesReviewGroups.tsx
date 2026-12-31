@@ -2,10 +2,11 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { coveredText, allRowsText, isJoined, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
+import { NO_DRAFT, QuestionForm } from "./RulesQuestionForm";
 import { LevelOptions, QuestionPlaces, type SuggestedText } from "./RulesReviewItem";
 import { EntryItem, type ListProps } from "./RulesReviewList";
 import type { RulesReview } from "./useRulesReview";
@@ -32,6 +33,9 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const titleId = useId();
   const [isChanging, setChanging] = useState(false);
   const [level, setLevel] = useState("");
+  const [isWriting, setWriting] = useState(false);
+  const [draft, setDraft] = useState(NO_DRAFT);
+  const formId = useId();
   const { suggestions, notAdded, canAsk } = list.context;
   const words = GROUP_TEXT.kinds[kind];
   const question = suggestions.find((one) => one.id === suggestionId);
@@ -51,6 +55,8 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
     setLevel("");
     onChoose(choice, GROUP_TEXT.done(text, words.name));
   };
+  // A rule with no question must not go out as the first answer, so the person can add a question first.
+  const lacking = kind === "missing-fact" && canChoose ? members.flatMap((member) => (member.isOpen ? (rows.get(member.id) ?? []) : [])) : [];
   const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
   // The rules whose actions are at another place, or all of them while the group is not open one by one.
   const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : members.filter((member) => isLostDecline(member, rows));
@@ -76,6 +82,11 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
       {isLost && canChoose && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
       <div className="export-row">
+        {lacking.length > 0 && (
+          <button type="button" className="small-button" disabled={!canAsk} aria-expanded={isWriting} aria-controls={isWriting ? formId : undefined} aria-label={`${GROUP_TEXT.writeQuestion}: ${words.name}`} onClick={() => setWriting(!isWriting)}>
+            {GROUP_TEXT.writeQuestion}
+          </button>
+        )}
         {canChoose &&
           counts.map(({ choice, own }) => {
             if (own.length === 0) return null;
@@ -118,6 +129,11 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
           {isOneByOne ? GROUP_TEXT.allTogether : GROUP_TEXT.oneByOne}
         </button>
       </div>
+      {lacking.length > 0 && isWriting && (
+        <div id={formId}>
+          <QuestionForm rows={lacking} labels={list.labels} name={words.name} places={list.context.places} canAsk={canAsk} draft={draft} onDraft={setDraft} onWrite={list.context.write} />
+        </div>
+      )}
       {canChoose && most === 0 && <p className="compare__note">{kind === "level" ? GROUP_TEXT.ownLevels : GROUP_TEXT.noChoice}</p>}
       {canChoose && most > 0 && most < all && <p className="compare__note">{GROUP_TEXT.changes(most, all, kind === "limits" ? "pairs" : "rules")}</p>}
       {canChoose && <QuestionPlaces rules={others} title={RULES_TEXT.questionAlsoFor} />}
@@ -192,6 +208,11 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
             {noDateTexts(row).map((text) => (
               <p key={text} className="compare__note">
+                {text}
+              </p>
+            ))}
+            {narrowerTexts(row).map((text) => (
+              <p key={text} className="rule-question">
                 {text}
               </p>
             ))}

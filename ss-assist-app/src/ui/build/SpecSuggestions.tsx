@@ -23,6 +23,8 @@ export const SUGGEST_TEXT = {
   held: "Assist looks for missing questions when each section is built and the build is complete. It did not look at this build yet. You can look now, but a suggestion can then repeat what a section that is not built asks.",
   working: "Assist looks for questions that the specification needs but does not ask for.",
   ready: "The build is ready, and you can use it now.",
+  forRules: "Assist looks for the questions that the rules with a missing fact need.",
+  written: "You wrote this question in the review of the rules.",
   canAccept: (count: number) => `accept ${plural(count, "suggested question", "suggested questions")}`,
   progress: (done: number, of: number, atWork = "") => `${done} of ${of} parts of the specification are complete${atWork}.`,
   notRead: (count: number) => `Assist did not read ${plural(count, "section", "sections")} for missing questions.`,
@@ -203,7 +205,7 @@ type RowProps = { suggestion: Suggestion; titleOf: (sectionId: string) => string
 
 // Accept and Undo are one button with two labels, so the focus stays on it.
 function SuggestionRow({ suggestion, titleOf, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
-  const { text, type, options, reason, unused = [] } = suggestion;
+  const { text, type, options, reason, unused = [], isWritten } = suggestion;
   const places = placesOf(suggestion);
   const action = isAccepted ? SUGGEST_TEXT.undo : SUGGEST_TEXT.accept;
   const isIn = isAccepted && notAdded === undefined;
@@ -234,7 +236,7 @@ function SuggestionRow({ suggestion, titleOf, place, isAccepted, notAdded, asked
           {SUGGEST_TEXT.unused(words)}
         </p>
       ))}
-      <AssistSays text={reason} />
+      {isWritten ? <p className="compare__note">{SUGGEST_TEXT.written}</p> : <AssistSays text={reason} />}
       <p className="compare__note">{`Answer: ${typeWords(type)}${options.length === 0 ? "" : ` with ${options.join(", ")}`}. Place: ${place}. The question is optional.`}</p>
       {notAdded === undefined &&
         asked.map((other) => (

@@ -28,6 +28,9 @@ import {
   suggestInput,
   undoSuggestion,
   withAccepted,
+  writeQuestion,
+  factsInput,
+  recordFacts,
   type SuggestOutcome,
   type Suggestion,
   type SuggestReply,
@@ -570,5 +573,57 @@ describe("the state of the suggestions", () => {
     const note = (text: string) => ({ reply: reply([], [{ question: "Heating", note: text }]) });
     const state = record(record(record(begin(), p3, note("B.")), p1, note("A.")), p2, note("a"));
     expect(state.notes.map(({ note: text }) => text)).toEqual(["A.", "B."]);
+  });
+});
+
+describe("the call for the facts that the rules lack", () => {
+  const ALL = SECTIONS.map(({ text }) => text).join("");
+  const RULE = "| R2 | Decline a dog that has bitten a person |";
+  const FACTS = [{ text: RULE, sectionTitle: "Rules", lead: "Each dog:", start: ALL.indexOf(RULE), fact: "No question says if the dog has bitten a person." }];
+  const reply: SuggestReply = { suggestions: [{ quotes: ["Decline a dog that has bitten a person"], question: "Has the dog bitten a person?", controlType: "YesNo", options: [], table: "Dogs", page: null, reason: "The rule needs it." }], notes: [] };
+
+  it("has only the texts of these rules, each with its missing fact", () => {
+    expect(factsInput(SET, SECTIONS, FACTS)).toMatchObject({ sections: [{ title: "Rules", above: ["Each dog:"], text: RULE }], facts: [{ rule: RULE, fact: FACTS[0]!.fact }] });
+  });
+
+  it("adds its suggestions to the list, and they stay when another call ends later", () => {
+    const state = recordFacts(beginSuggestions(undefined, SET, SECTIONS), SET, SECTIONS, reply);
+    expect(state.suggestions.map(({ text }) => text)).toEqual(["Has the dog bitten a person?"]);
+    const later = recordPart(state, SET, SECTIONS, openParts(state)[0]!.id, { reply: { suggestions: [], notes: [] } });
+    expect(later.suggestions).toHaveLength(1);
+    expect(recordFacts(undefined, SET, SECTIONS, reply).suggestions).toHaveLength(1);
+  });
+});
+
+describe("a question that the person writes", () => {
+  const ALL = SECTIONS.map(({ text }) => text).join("");
+  const placeOf = (words: string) => ({ start: ALL.indexOf(words), end: ALL.indexOf(words) + words.length });
+  const RULES = [placeOf("Decline a dog that has bitten a person"), placeOf("Refer a kennel with more than 20 dogs")];
+  const written = { question: " Has the dog bitten a person? ", controlType: "YesNo", options: ["not used"], table: "Dogs", page: null };
+  const write = (more: Partial<Parameters<typeof writeQuestion>[3]> = {}, state?: SuggestState) => writeQuestion(state, SET, SECTIONS, { ...written, ...more }, RULES);
+
+  it("is an accepted suggestion with the place of each rule, and it goes in the set", () => {
+    const result = write();
+    if (!("id" in result)) throw new Error(result.why);
+    const [own] = acceptedOf(result.state);
+    expect(own).toMatchObject({ id: result.id, text: "Has the dog bitten a person?", type: "YesNo", options: [], table: "Dogs", isWritten: true });
+    expect(placesOf(own!).map(({ quote, mark }) => quote.slice(mark.start, mark.end))).toEqual(["Refer a kennel with more than 20 dogs", "Decline a dog that has bitten a person"]);
+    expect(withAccepted(SET, acceptedOf(result.state))).toMatchObject({ added: [{ id: result.id, table: "Dogs" }], notAdded: [] });
+  });
+
+  it("stays when a call ends later", () => {
+    const result = write({}, beginSuggestions(undefined, SET, SECTIONS));
+    if (!("id" in result)) throw new Error(result.why);
+    const later = recordPart(result.state, SET, SECTIONS, openParts(result.state)[0]!.id, { reply: { suggestions: [], notes: [] } });
+    expect(acceptedOf(later).map(({ id }) => id)).toEqual([result.id]);
+  });
+
+  it("says why it cannot be in the set, and changes nothing", () => {
+    expect(write({ question: "  " })).toEqual({ why: "no-text" });
+    expect(write({ controlType: "DropDown", options: ["One", "one", ""] })).toEqual({ why: "options" });
+    expect(write({ controlType: "DropDown", options: ["One", "x".repeat(MAX_OPTION_CHARS + 1)] })).toEqual({ why: "long-option" });
+    expect(write({ controlType: "Postcode" })).toEqual({ why: "type" });
+    expect(write({ table: "Cats" })).toEqual({ why: "table" });
+    expect(write({ question: "Type of heating", table: null, page: "PageKennel" })).toEqual({ why: "asked", same: "Type of heating" });
   });
 });
