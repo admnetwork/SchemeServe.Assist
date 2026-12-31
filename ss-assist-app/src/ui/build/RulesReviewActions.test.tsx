@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { decline, listSpec, refer } from "../../../test/rules-review";
+import { decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
@@ -63,7 +63,7 @@ it("has a text with no condition open after “Refer all”, and says so before 
 
 const FACT = /^3 rules need a fact that no question asks for\. Do you leave them out\?/;
 const missing = (make: typeof refer, quote: string) => make(quote, "VetYN", { anyOf: [], untested: `A fact about ${quote}`, untestedKinds: ["missing-fact"] });
-const FACTS = [listSpec("Refer an island", "Decline a ruin", "Decline a swamp"), { "- Refer an": [missing(refer, "Refer an island")], "- Decline a ruin": [missing(decline, "Decline a ruin")], "- Decline a swamp": [missing(decline, "Decline a swamp")] }] as const;
+const FACTS: [string, Replies] = [listSpec("Refer an island", "Decline a ruin", "Decline a swamp"), { "- Refer an": [missing(refer, "Refer an island")], "- Decline a ruin": [missing(decline, "Decline a ruin")], "- Decline a swamp": [missing(decline, "Decline a swamp")] }];
 
 it("asks one time about the rules that need a fact, says what happens then, and keeps each decline on the page", async () => {
   await open(...FACTS);

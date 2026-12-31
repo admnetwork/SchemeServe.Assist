@@ -38,6 +38,7 @@ export type RulesReview = Omit<Review, "items"> & {
   // The ids of the referrals with no authority level, for one choice for all of them.
   noLevel: string[];
   accept: (ids: readonly string[]) => void;
+  setAction: (ids: readonly string[], action: RiskAction) => void;
   leaveOut: (ids: readonly string[]) => void;
   setBack: (id: string) => void;
   setLevel: (ids: readonly string[], level: number) => void;

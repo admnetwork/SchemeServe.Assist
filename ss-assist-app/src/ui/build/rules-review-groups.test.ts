@@ -16,7 +16,7 @@ import { entriesOf, type Entry, type Row } from "./rules-review-list";
 
 const row = (id: string) => ({ id, sources: [{ key: id, decides: true }], state: "decision", choice: {} }) as unknown as Row;
 const pair = (id: string, a: string, b: string) => ({ id, itemIds: [a, b], isOpen: true, chosen: null }) as unknown as ReviewPair;
-const member = (id: string, isOpen = true, key = id): GroupMember => ({ id, itemIds: [id], key, isOpen, isOut: false, hasOwnLevel: false, untested: [] });
+const member = (id: string, isOpen = true, key = id): GroupMember => ({ id, itemIds: [id], key, isOpen, isOut: false, hasOwnLevel: false, canRefer: false, canDecline: false, untested: [] });
 const group = (id: DecisionGroup["kind"], ...members: GroupMember[]): DecisionGroup => ({ id, kind: id, suggestionId: null, members, choices: [], isOpen: members.some(({ isOpen }) => isOpen) });
 const entry = (items: Row[], pairs: ReviewPair[] = []): Entry => ({ key: items[0]!.id, items, pairs });
 const [A, B, C, D] = ["a", "b", "c", "d"].map(row) as [Row, Row, Row, Row];
