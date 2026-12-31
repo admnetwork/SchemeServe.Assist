@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { ratingReferrals, ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
-import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
+import { groupsWith, ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -57,9 +57,10 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   return { reading, units, job, part, referrals, hasRating, withoutRatings, chooseWithoutRatings };
 }
 
-type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };
+// gone: the questions that the person took out of the build, because two sections built them.
+type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; gone?: ReadonlyMap<string, string>; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };
 
-export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, isReady, progress, ruleOf, onUnsent }: Props) {
+export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, isReady, progress, gone, ruleOf, onUnsent }: Props) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const { read, work, stopped, tryingAgain, canGoOn } = reading;
@@ -73,6 +74,7 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
     const own = units.filter((one) => one.groupId === groupId && one.state === "failed");
     return failure === null || own.length === 0 ? [] : [{ groupId, failure, count: own.length }];
   });
+  const goneGroups = read === undefined || gone === undefined || work !== undefined ? [] : groupsWith(read, gone);
   const hasItems = job.review.read.items.length > 0;
   const isDone = read !== undefined && work === undefined && !canGoOn && failed.length === 0;
   return (
@@ -111,6 +113,14 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
             </button>
           </div>
         </>
+      )}
+      {goneGroups.length > 0 && (
+        <div className="export-row">
+          <button type="button" className="small-button" disabled={!isReady} onClick={then(() => reading.readAgain(goneGroups))}>
+            {RATING_READ_TEXT.readGone}
+          </button>
+          <span className="mapping-row__source">{RATING_READ_TEXT.gone}</span>
+        </div>
       )}
       {canGoOn && (
         <div className="export-row">

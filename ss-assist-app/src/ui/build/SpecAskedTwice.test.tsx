@@ -31,14 +31,22 @@ const twice = (title: string) => {
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const list = () => within(screen.getByRole("region", { name: ASKED_TWICE_TEXT.title }));
 
-async function build(sectionOf: (title: string) => object = twice) {
+// The same parts with no heading. The call that finds them also gives the later sentence, which is the proof that the two questions are one.
+const FILLER = "It also says why the fact is needed. ".repeat(30).trim();
+const LATER = "Ask if the site keeps any geese.";
+const PARTS = [["Say who proposes.", "1. Proposer"], ["Ask each property: its address.", "2. Premises"], ["The heating is a type.", "3. Heating"], ["I forgot a thing.", "4. Notes for the team"]] as const;
+const PLAIN = PARTS.map(([start, title]) => `${start} ${title.startsWith("4.") ? `${LATER} ` : ""}${FILLER}\n\n`).join("");
+const divide = () => json(200, { starts: PARTS.map(([quote, title]) => ({ quote, title, asks: true })), general: [], changes: [LATER], model: "synth-model", durationMs: 1, issues: [] });
+
+async function build(sectionOf: (title: string) => object = twice, text = SPEC) {
   const quote = "Refer a property over 100 years old";
   const api = specAct({
+    divide,
     section: (body) => sectionReply(sectionOf(body.section.title)),
     rules: (body) => json(200, { reply: replyFor((body as unknown as RulesInput).units, { "Ask each property": [given(quote, { anyOf: [[test("GeeseYN", "is", "Yes")]], reason: quote, authorityLevel: 5 })] }), model: "synth-model", durationMs: 1, issues: [] }),
   });
   render(<StrictMode><BuildPanel handOver={noHandOver()} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} onActivity={vi.fn()} /></StrictMode>);
-  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
   await waitFor(() => expect(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done));
@@ -47,7 +55,7 @@ async function build(sectionOf: (title: string) => object = twice) {
 }
 
 it("says which question stays, sends only that one to the rules, and does not list the pair again", async () => {
-  const api = await build();
+  const api = await build(twice, PLAIN);
   expect(list().getByText(new RegExp(`Assist kept the one on page "Client Details"`))).toBeTruthy();
   expect(screen.queryByRole("list", { name: CORRECTION_TEXT.unsure })?.textContent ?? "").not.toContain(TEXT);
   fireEvent.click(button(RULES_TEXT.start));
@@ -58,6 +66,9 @@ it("says which question stays, sends only that one to the rules, and does not li
 
 it("changes the question at once before the reading, and asks first after it", async () => {
   await build();
+  // The headings give no later sentence, so nothing proves that the two are one.
+  expect(list().getByText(/These two questions have the same words\. Do they ask for the same thing\?/)).toBeTruthy();
+  expect(list().getByText(/Section "1\. Proposer": Assist found no words/)).toBeTruthy();
   fireEvent.click(button('Keep the one on page "Premises"'));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(list().getByText(/You kept the one on page "Premises"/)).toBeTruthy();
@@ -89,7 +100,7 @@ it("asks when the conditions differ, counts it as a decision, and does not block
     const yard = addQuestion("PagePremises", "HasYardYN", { text: "Is there a yard?", controlType: "YesNo" });
     return { ...reply, operations: [...reply.operations, yard], conditions: [{ show: ["HasGeeseYN"], question: "HasYardYN", test: "is", answers: ["Yes"] }] };
   });
-  expect(list().getByText(/They do not show at the same time/)).toBeTruthy();
+  expect(list().getByText(/Do they ask for the same thing\?/)).toBeTruthy();
   expect(list().getByText(/The one on page "Client Details": .* always shows\./)).toBeTruthy();
   expect(list().getByText(/The one on page "Premises": .* shows when "Is there a yard\?" is Yes\./)).toBeTruthy();
   const decide = () => screen.queryByRole("button", { name: CORRECTION_TEXT.toDecide(1) });

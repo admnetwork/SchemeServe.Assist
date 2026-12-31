@@ -18,6 +18,8 @@ export const RATING_READ_TEXT = {
   stop: "Stop the reading of the rates",
   goOn: "Go on with the rates",
   again: "Run them again",
+  gone: "Some of these rates name a question that is no longer in the build, because you kept the other one.",
+  readGone: "Read these rates again",
   stopped: {
     person: "You stopped the reading. The results so far stay.",
     failures: "The reading stopped, because too many calls in a row failed. The results so far stay.",

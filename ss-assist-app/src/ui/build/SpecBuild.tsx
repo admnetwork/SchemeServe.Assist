@@ -352,7 +352,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
           <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : countOfWarnings(handedOver.set, ruled.review.withWarnings.added, pageId))} />
           <SpecRules rules={canRead(ratings.reading.work)} prices={prices} calls={handed.calls} progress={progress} />
-          <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
+          <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} gone={spec.askedTwice.names} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
           <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
           <HandOverStep lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />} partOf={(reason) => {
               const place = placeOfReason(reason, partReasons);

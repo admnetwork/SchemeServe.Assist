@@ -1242,15 +1242,25 @@ The page calls do not see each other. When a later sentence of the specification
 
 `spec-asked-twice.ts` works on the set after the correction, and before the rules, the rates, the documents, and the bundle. The build itself keeps both questions, so each choice can change later.
 
-- Two questions are one when the text, the type, the options, and the conditions are the same. Both must be in the policy or in the same table. A question and its follow-up question are one group.
-- Code keeps the question of the section that holds the later sentence. If that section built none, code keeps the one whose own text asks for it, and then the first one.
-- The person can keep the other question, or both. When Assist already read the rules or the rates, the page asks first and says what Assist must read again.
-- Code keeps both questions and asks in these cases. The question is then in the open decisions, and the import can continue:
-    - The conditions differ. The page shows the two conditions.
-    - The specification asks for the question in each of the two sections. The questions can then be about two things, such as the names of two people.
-    - A question on an earlier page would wait for an answer on a later page.
-- A condition or a note about the question that goes is then about the one that stays. A page with no other question also goes.
-- Limits: code joins no questions with other words or with other options. It joins no question of the policy with a column. One section that builds a question two times also stays as it is.
+- Code compares questions with the same text, type, and options. Both must be in the policy or in the same table. A question and its follow-up question are one group.
+- The same words do not prove that two questions are one. "Full name" can be the name of the owner and of the driver. Code keeps one with no question only when it has all of this proof:
+    - Both sections got a later sentence that has all the words of the question and takes nothing back.
+    - No other text of the two sections can ask for the question.
+    - The sentence has no word that only one of the two questions has in its name, its help text, its page, or its section.
+    - The conditions are the same, and no question or page before the one that stays needs its answer.
+- With the proof, code keeps the question of the section that holds the sentence. If that section built none, code keeps the first one.
+- In each other case code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" The page shows the words of the specification for each one. The question is in the open decisions, and the import can continue.
+- There is no question when the texts of the sections name different things, such as "of the buildings" and "of the contents". Tick boxes that are answers of one question also get none.
+- The person can keep one of them, or both. The page gives no button for a question that would then wait for its own answer. It names the earlier questions and pages that would wait for a later answer.
+- The one that stays is required when one of the two was required. A page that then has only titles goes.
+- When Assist already read the rules or the rates, the page asks first and says what Assist must read again. A button reads the rates with the old question again.
+- A condition or a note about the question that goes is then about the one that stays. Code changes only the fields of the set that hold the name of a question. `mapSetReferences` has the list.
+- Limits:
+    - The proof needs the later sentences, and only a specification with no heading has them. With headings, the person always gets the question.
+    - Code joins no questions with other words or other options, and no question of the policy with a column.
+    - One section that builds a question two times stays as it is.
+    - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there.
+    - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
 
 Not built: stop the second question in the page call. A call can build a question whose words are only in the later sentences, and not in its own section.
 

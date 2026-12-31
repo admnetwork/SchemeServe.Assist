@@ -6,7 +6,7 @@ import { buildRating } from "./build-rating";
 import { expectedPrice } from "./expected-price";
 import { prepareSet } from "./prepare-set";
 import { priceRating } from "./price";
-import { openReadGroups, ratingSpecOf, readInput, readUnits, READ_PROBLEM, recordRead, runReadAgain, startRead, type RatingRead } from "./read";
+import { groupsWith, openReadGroups, readFromStart, ratingSpecOf, readInput, readUnits, READ_PROBLEM, recordRead, runReadAgain, startRead, type RatingRead } from "./read";
 import type { GivenItem, RatingsReply } from "./reply";
 
 // Slice 12 Task 19: the state of the read of the rate tables, with one correction.
@@ -82,6 +82,15 @@ describe("the correction", () => {
     expect(readInput(again, GROUP, set)).not.toBeNull();
     const done = record(start, GOOD);
     expect(runReadAgain(done, GROUP, set)).toBe(done);
+  });
+});
+
+describe("a question that goes after the read", () => {
+  it("names the groups with the question, and reads them from the start", () => {
+    const read = record(start, GOOD);
+    expect(groupsWith(read, new Set(["Other"]))).toEqual([]);
+    for (const name of ["MP_PropertyType", BUILDINGS.sumInsured, BUILDINGS.chosenBy.question]) expect(groupsWith(read, new Set([name]))).toEqual([GROUP]);
+    expect(readInput(readFromStart(read, [GROUP]), GROUP, set)).toEqual(readInput(start, GROUP, set));
   });
 });
 
