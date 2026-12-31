@@ -4,6 +4,7 @@ import type { PicturePage } from "../../domain/build/rules/review-signs";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
 import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import { placesOf, type Suggestion } from "../../domain/build/spec-suggest";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
@@ -15,6 +16,7 @@ import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup, SectionNotes } from "./RulesReviewList";
+import { typeWords } from "./SpecCorrection";
 import { useRulesReview, type SuggestedQuestions } from "./useRulesReview";
 
 // The review of the rules, declines, warnings, and endorsements of a specification (slice 18 Task 8b). useRulesReview has the state, and
@@ -30,7 +32,7 @@ type Props = {
   // The set with the accepted suggestions.
   set: QuestionSet;
   pictures: readonly PicturePage[];
-  suggested: Omit<SuggestedQuestions, "suggestions"> & { suggestions: readonly (SuggestedText & SuggestedQuestions["suggestions"][number])[] };
+  suggested: Omit<SuggestedQuestions, "suggestions"> & { suggestions: readonly Suggestion[] };
   // The insurers of the reference scheme.
   insurers: readonly Insurer[];
   // The build is complete, and no call of it runs.
@@ -38,6 +40,19 @@ type Props = {
   calls: RulesCalls;
   progress?: ModelProgress;
 };
+
+// Two suggestions can have the same words and other answers, so then the text has the answers too.
+function suggestedTexts(suggestions: readonly Suggestion[], sections: readonly SpecSection[]): SuggestedText[] {
+  const titles = new Map(sections.map(({ id, title }) => [id, title]));
+  return suggestions.map((one) => {
+    const isSame = suggestions.some((other) => other !== one && other.text === one.text);
+    return {
+      id: one.id,
+      text: isSame ? `${one.text} (${[typeWords(one.type), ...(one.options.length === 0 ? [] : [one.options.join(", ")])].join(": ")})` : one.text,
+      rules: placesOf(one).map(({ quote, mark, sectionId, at }) => ({ section: titles.get(sectionId) ?? "", words: quote.slice(mark.start, mark.end).replace(/\s+/g, " ").trim(), at })),
+    };
+  });
+}
 
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
@@ -160,7 +175,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
   const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, setEndorsement, choosePair, divide, join, addQuestion, titles } = review;
   const { runAgain } = match;
-  const { suggestions } = suggested;
+  const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
   const askFor = useCallback(
     (own: readonly Row[], question: SuggestedText, action: () => void, groupId?: string) => {

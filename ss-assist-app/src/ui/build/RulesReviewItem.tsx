@@ -15,7 +15,8 @@ import type { RulesReview } from "./useRulesReview";
 // limit with no click. The whole text, the reason on the case, and the other details open on a click.
 
 export type Insurer = { id: number; name: string };
-export type SuggestedText = { id: string; text: string };
+// rules has each rule of the specification that needs the answer: its section, its words, and the place of the words.
+export type SuggestedText = { id: string; text: string; rules: readonly { section: string; words: string; at: number }[] };
 
 // What each item needs from the review. It must stay the same object while nothing of it changes, because an item draws again for a new one.
 // - run does an action, says it in the status, and keeps the focus at the item.
@@ -353,6 +354,22 @@ export const LevelOptions = () => (
   </>
 );
 
+// The rules that one question is for, so that the person sees them before the choice.
+export function QuestionPlaces({ rules, title }: { rules: SuggestedText["rules"]; title: (count: number) => string }) {
+  const id = useId();
+  if (rules.length === 0) return null;
+  return (
+    <div>
+      <p id={id} className="compare__note">{title(rules.length)}</p>
+      <ul className="build-limits" aria-labelledby={id}>
+        {rules.map(({ section, words, at }) => (
+          <li key={at}>{RULES_TEXT.questionPlace(section, words)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // The suggested questions of the build whose words are in the texts of the item, or all of them when there is none.
 function AddQuestion({ row, label, context: { ask, suggestions, notAdded, canAsk } }: { row: Row; label: string; context: ItemContext }) {
   const id = useId();
@@ -378,6 +395,7 @@ function AddQuestion({ row, label, context: { ask, suggestions, notAdded, canAsk
           {RULES_TEXT.askAgain}
         </button>
       </div>
+      <QuestionPlaces rules={question.rules} title={RULES_TEXT.questionFor} />
       {isLost && <Note>{RULES_TEXT.notAdded}</Note>}
     </>
   );

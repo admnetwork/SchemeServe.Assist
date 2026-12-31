@@ -20,6 +20,8 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 
 These rules apply to each new policy, unless the owner of the scheme agrees in writing.
 
+A kennel in Scotland has its own form.
+
 | Ref | Rule | Level |
 | --- | --- | --- |
 | R1 | Refer more than 20 dogs | |
@@ -142,7 +144,7 @@ const BUILT = {
   ],
   notBuilt: null,
 };
-const COUNTRY = { quote: "Decline a kennel outside England", question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Scotland", "Wales"], table: null, page: "PageKennel", reason: "The rule needs the country." };
+const COUNTRY = { quotes: ["Decline a kennel outside England", "A kennel in Scotland has its own form"], question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Scotland", "Wales"], table: null, page: "PageKennel", reason: "The rule needs the country." };
 
 // The model: one page with the first section of questions.
 const act: FetchHandler = (_url, init) => {

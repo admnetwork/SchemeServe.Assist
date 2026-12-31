@@ -194,6 +194,10 @@ export const RULES_TEXT = {
   addQuestion: "Add a question",
   askAgain: "Add it and read the text again",
   questionLabel: "Question to add",
+  // One suggested question can be for many rules of the specification.
+  questionFor: (count: number) => `One question for ${plural(count, "rule", "rules")}:`,
+  questionAlsoFor: (count: number) => `${plural(count, "other text", "other texts")} of the specification ${count === 1 ? "needs" : "need"} this answer. Assist does not read ${count === 1 ? "it" : "them"} again:`,
+  questionPlace: (section: string, words: string) => `From the section "${section}": “${words}”`,
   otherQuestions: "No suggested question comes from this text. These are all the suggestions:",
   noQuestions: "Assist has no suggested question to add here. Leave the rule out, or add it in SchemeServe after the import.",
   notAdded: "You accepted this question, but it is not in the build. See the list of suggested questions.",
