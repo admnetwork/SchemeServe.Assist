@@ -521,7 +521,15 @@ Limits: an answer such as "30%" matches no band, and a decimal in a Number quest
 **Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/` (`units.ts`, `reply.ts`, `read-item.ts`, `read.ts`), `src/worker/routes/act.ts`, `src/ui/build/rating-calls.ts`, `src/ui/build/rating-run.ts`, `eval/e4/ratings-run.ts`, tests.
 **Estimated scope:** L.
 
-Status: the code is built (2026-12-31), and no model run was made. So the first criterion is open. `eval/e4/README.md`, "The ratings", has the commands. No view starts the call yet. Task 20b calls `runRead` and then `ratingSpecOf`. In the tests, a fake model gives the hand-written items, and the ratings then give the hand prices.
+Status: the code is built (2026-12-31). The first model run (`high`) built 4 rows only. The cause was code: it gave no answers to the Yes and No questions of a built set. After the fix, the same replies give 27 rows, and each unit has an item or a reason. Four hand prices agree. The prompt changed after that run, so the first criterion needs a new run.
+
+The read now also compares each cell with the words of its row. It checks the direction of a loading, the referral, the covers, the answers, and the bands. A review put 1,256 wrong entries in a good reply. 172 of them changed a price with no sign before, and 22 do now.
+
+No swap of two rates is left. The 22 are:
+- 14 in the table with two columns of construction. The rate goes to the other column, or to one more answer.
+- 8 in the claims rows. A cell has a wrong number of claims, or the number is in another row.
+
+A person sees these only in the comparison with the source row (Task 20b). `eval/e4/README.md`, "The ratings", has the commands. No view starts the call yet. Task 20b calls `runRead` and then `ratingSpecOf`. In the tests, a fake model gives the hand-written items, and the ratings then give the hand prices.
 
 #### Task 20: The state of the editor
 

@@ -39,7 +39,7 @@ function cellIndex(item: RatingItem, { label, when }: CellRef): number {
   return named.length === 1 ? named[0] : (named.find((index) => same(item.cells[index].when, when)) ?? -1);
 }
 
-function stateOf({ label: _label, when: _when, source: _source, ...state }: Cell): CellState {
+export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, ...state }: Cell): CellState {
   return state;
 }
 
@@ -107,9 +107,10 @@ const numberOf = (edit: RatingEdit): string[] => (edit.kind === "result" && edit
 function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: CellRef }>): void {
   const cell = item.cells[at];
   if (edit.kind === "result") {
-    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), ...edit.to };
+    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), edited: true, ...edit.to };
     return;
   }
+  cell.edited = true;
   const match = cell.when[edit.factor];
   const { [edit.end]: _, ...other } = match.kind === "range" ? match : { kind: "range" as const, from: undefined, to: undefined };
   const band: Match = { ...other, kind: "range", ...(edit.to === null ? {} : { [edit.end]: edit.to }) };

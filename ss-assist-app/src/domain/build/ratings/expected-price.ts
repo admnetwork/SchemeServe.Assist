@@ -7,20 +7,21 @@ import { RATING_SETTINGS, type RatingSettings } from "./settings";
 // IPT, and the commission. It shares no calculation with price.ts, prepare-set.ts, or build-rating.ts on purpose: it
 // checks them. So it has its own number code and its own match of an answer to a cell.
 
-export type ExpectedPrice = {
+export type Amounts = { net: string; ipt: string; fee: string; total: string; insurerCommission: string };
+export type ExpectedPrice = Amounts & {
   // The premium of each cover after the loadings, before the policy minimum.
   covers: Record<string, string>;
-  net: string;
-  ipt: string;
-  fee: string;
-  total: string;
-  insurerCommission: string;
   // The cells that refer. A case that refers can still have a price.
   refers: string[];
   // The cells that refer in place of a rate, so the cover has no price.
   noPrice: string[];
-  // The covers with no price, because the specification gives none.
+  // The covers with no price, because the specification gives none or the case has no sum insured.
   open: string[];
+  // The numbers of the case that are above the last band of a loading. The price has no loading for them.
+  notes: string[];
+  // For a premium below one penny for each cover. The rating rounds in more places, so it can be on the other side of 0.00, and the policy
+  // minimum then applies or not. This is the price on that side.
+  otherSide?: Amounts;
   // What the specification asks and the rating does not have, such as a minimum for each property. It is the same for each case.
   notBuilt: string[];
 };
@@ -74,7 +75,8 @@ const builtNumber = (cell: Cell | undefined): Fraction => (cell?.state === "buil
 
 function changes(item: RatingItem, cover: Cover, settings: RatingSettings): boolean {
   if (item.covers) return item.covers.includes(cover.name);
-  return (item.theftExposedOnly ? settings.theftExposedCovers : settings.loadingCovers).includes(cover.name);
+  const wanted = item.theftExposedOnly ? settings.theftExposedCovers : settings.loadingCovers;
+  return wanted === "all" || wanted.includes(cover.name);
 }
 
 export function expectedPrice(spec: RatingSpec, priced: PriceCase, { iptRate, settings = RATING_SETTINGS }: ExpectedOptions = {}): ExpectedResult {
@@ -90,6 +92,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   const refers = new Set<string>();
   const noPrice = new Set<string>();
   const open = new Set<string>();
+  const notes = new Set<string>();
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
   // A cell of a property names it. A cell of the policy is the same for each property, so it has no number.
   const place = (item: RatingItem, property: number) => (item.factors.some(({ question }) => Object.hasOwn(priced.properties[property], question)) ? `Property ${property + 1}: ` : "");
@@ -117,11 +120,23 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     return rate ?? ZERO;
   };
 
+  // A number above each band of a loading, when no cell fits the case. The end of the last band is the largest "to".
+  const noteAbove = (item: RatingItem, property: number) =>
+    item.factors.forEach(({ question, kind }, index) => {
+      if (kind !== "range") return;
+      const bands = item.cells.filter((cell) => fits(item, { ...cell, when: cell.when.map((match, at) => (at === index ? { kind: "any" } : match)) }, priced, property)).flatMap(({ when }) => (when[index]!.kind === "range" ? [when[index]!.to] : []));
+      const number = toFraction(given(question, priced, property));
+      const ends = bands.flatMap((end) => (end === undefined ? [] : [{ end, size: toFraction(end) ?? ZERO }])).sort((a, b) => (less(a.size, b.size) ? 1 : -1));
+      if (number !== undefined && ends.length > 0 && ends.length === bands.length && less(ends[0]!.size, number)) notes.add(`${place(item, property)}${item.label} has no loading above ${ends[0]!.end}.`);
+    });
+
   // 1.25 for a loading of 25%, and 0.90 for a discount of 10%.
   const loadingFactor = (cover: Cover, property: number): Fraction => {
     let factor: Fraction = [1n, 1n];
     for (const item of loadings) {
-      const cell = cellsOf(item, property).find(({ state }) => state === "built");
+      const found = cellsOf(item, property);
+      if (found.length === 0) noteAbove(item, property);
+      const cell = found.find(({ state }) => state === "built");
       if (cell?.state !== "built" || !changes(item, cover, settings)) continue;
       const [top, bottom] = over(builtNumber(cell), 100n);
       const change: Fraction = [cell.discount ? -top : top, bottom];
@@ -130,15 +145,18 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     return factor;
   };
 
+  let exact = ZERO;
   const covers = spec.covers.map((cover): [string, Fraction] => {
     let premium = ZERO;
     priced.properties.forEach((_, property) => {
       if (cover.selectedBy && given(cover.selectedBy.question, priced, property) !== cover.selectedBy.answer) return;
       const text = given(cover.sumInsured, priced, property);
+      if (text.trim() === "") open.add(`Property ${property + 1}: The sum insured of ${cover.name} is blank.`);
       const insured = text.trim() === "" ? ZERO : toFraction(text);
       if (insured === undefined) throw new Unanswered(`${cover.sumInsured} has the answer ${text}, and it is not a plain number.`);
       premium = add(premium, times(times(insured, rateOf(cover, property)), loadingFactor(cover, property)));
     });
+    exact = add(exact, premium);
     return [cover.name, pence(premium)];
   });
 
@@ -152,17 +170,19 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   // A case with no premium refers or has no cover. It has no price, so it has no minimum.
   const net = less(ZERO, premium) && less(premium, minimum) ? minimum : premium;
   const fee = policy("fee");
-  const ipt = pence(times(settings.iptOnFee ? add(net, fee) : net, over(toFraction(iptRate ?? "0") ?? ZERO, 100n)));
+  const amounts = (own: Fraction): Amounts => {
+    const ipt = pence(times(settings.iptOnFee ? add(own, fee) : own, over(toFraction(iptRate ?? "0") ?? ZERO, 100n)));
+    return { net: money(own), ipt: money(ipt), fee: money(fee), total: money(add(add(own, ipt), fee)), insurerCommission: money(times(own, over(policy("commission"), 100n))) };
+  };
+  const isTiny = less(ZERO, exact) && less(ZERO, minimum) && !less([BigInt(covers.length), 100n], exact);
   return {
     covers: Object.fromEntries(covers.map(([name, amount]) => [name, money(amount)])),
-    net: money(net),
-    ipt: money(ipt),
-    fee: money(fee),
-    total: money(add(add(net, ipt), fee)),
-    insurerCommission: money(times(net, over(policy("commission"), 100n))),
+    ...amounts(net),
+    ...(isTiny ? { otherSide: amounts(less(ZERO, premium) ? ZERO : minimum) } : {}),
     refers: [...refers],
     noPrice: [...noPrice],
     open: [...open],
+    notes: [...notes],
     notBuilt: [
       ...(spec.notBuilt ?? []).map(({ label, reason }) => `${label}: ${reason}`),
       ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" || cell.state === "decision" ? [`${cell.label}: ${cell.reason}`] : []))),

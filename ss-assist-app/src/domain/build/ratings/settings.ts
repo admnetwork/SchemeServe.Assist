@@ -2,11 +2,14 @@
 // defaults of 7 and 9 on 2026-12-31, and the person can switch each one that SchemeServe can do. Assist shows the effect of
 // a default in pounds, and it does not stop. Question 11 is still open.
 
+// "all": each cover with a rate.
+export type CoverChoice = readonly string[] | "all";
+
 export type RatingSettings = {
   // Question 7: the covers that a loading changes when the specification names none.
-  loadingCovers: readonly string[];
+  loadingCovers: CoverChoice;
   // Question 7: the "theft-exposed covers".
-  theftExposedCovers: readonly string[];
+  theftExposedCovers: CoverChoice;
   // Question 8: multiply: 25% and then 10% give 37.5%, which is what SchemeServe does with rates. add: they give 35%, and
   // the rating then sets each loading as an amount.
   loadings: "multiply" | "add";
@@ -19,7 +22,7 @@ export type RatingSettings = {
 };
 
 export const RATING_SETTINGS: RatingSettings = {
-  loadingCovers: ["Buildings", "Contents"],
+  loadingCovers: "all",
   theftExposedCovers: ["Contents"],
   loadings: "multiply",
   iptOnFee: false,

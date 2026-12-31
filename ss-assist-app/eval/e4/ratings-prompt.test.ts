@@ -27,6 +27,11 @@ it("names no cover, no factor, and no rate of the test specification", () => {
   expect(PROMPT).not.toMatch(/buildings|contents base|flat roof|listed|unoccup|theft|alarm|security protection|HMO|warehouse|liability|terrorism|legal expenses|loss of rent|accidental|claims history|uplift|bordereau/i);
 });
 
+// The limits and the rates of the tables 6.2 to 6.8, with the words that the specification has beside them.
+it("gives no band and no percentage of the test specification as an example", () => {
+  expect(PROMPT).not.toMatch(/\b(?:over|under|above|below)\s+"?(?:25|50)\b|\b50\.01\b|\bcosts (?:5|7\.5|10|15|25|50)%/i);
+});
+
 it("sends each unit of the rating guide, and has each unit of the specification one time", () => {
   const { sections } = loadE4();
   const { groups, notSent } = rateUnits(sections);

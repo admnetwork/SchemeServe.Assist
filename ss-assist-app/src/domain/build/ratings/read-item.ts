@@ -6,6 +6,7 @@ import type { Basis, Cell, Cover, Match, RatingItem } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
 //
@@ -110,19 +111,30 @@ function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: 
   return result === "no-change" ? { ...base, state: "not-built", reason: reason ?? NO_CHANGE } : { ...base, state: "decision", reason: reason ?? NOT_DECIDED };
 }
 
+// The covers of a loading. The text must name each one, or give words for them. When it does not, the loading has no covers here, and the
+// default of the settings applies. The model can leave the words out, so code looks for them too.
+function loadingCoversOf(given: GivenItem, units: readonly PlacedUnit[], context: ItemContext): Pick<RatingItem, "covers" | "theftExposedOnly" | "coverWords"> {
+  const near = units.flatMap(({ text, header, before = "", sectionTitle }) => [text, ...header, before, sectionTitle]).map(wordsOf);
+  const names = [...(given.covers ?? []), ...(given.cover === null ? [] : [given.cover])].filter((name) => near.some((words) => hasWords(words, wordsOf(name))));
+  const covers = names.flatMap((name) => coverOf(context, name) ?? []).filter(({ sumInsured }) => sumInsured !== null).map(({ name }) => name);
+  if (covers.length > 0) return { covers: [...new Set(covers)] };
+  const words = given.coverWords ?? units.flatMap(({ text }) => coverPhrase(text) ?? [])[0];
+  if (words === undefined) return {};
+  return /\btheft\b/i.test(words) ? { theftExposedOnly: true } : { coverWords: words };
+}
+
 function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): RatingItem {
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
-  const priced = given.covers?.flatMap((name) => coverOf(context, name) ?? []).filter(({ sumInsured }) => sumInsured !== null).map(({ name }) => name);
+  const headers = [...new Set(own.map(({ header }) => header.join(" | ")))].filter((header) => header !== "");
   return {
     id,
     label: given.label,
     basis,
     target: given.cover === null || basis === "loading" ? { kind: "policy" } : { kind: "cover", cover: coverOf(context, given.cover)!.name },
-    ...(priced === undefined || priced.length === 0 ? (given.cover !== null && basis === "loading" ? { covers: [coverOf(context, given.cover)!.name] } : {}) : { covers: priced }),
-    ...(basis === "loading" && /\btheft\b/i.test(given.coverWords ?? "") ? { theftExposedOnly: true as const } : {}),
+    ...(basis === "loading" ? loadingCoversOf(given, own, context) : {}),
     factors: given.factors.flatMap(({ question }) => (question === null ? [] : [{ question, kind: stepOf(questions.get(question)!) === undefined ? ("answers" as const) : ("range" as const) }])),
     cells: given.cells.map((cell) => cellOf(cell, context.units.get(cell.unitId)?.text)),
-    source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n") },
+    source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n"), ...(headers.length === 0 ? {} : { header: headers }) },
   };
 }
 

@@ -1,4 +1,5 @@
 import type { Cell, Match, RatingItem } from "./items";
+import { numbersIn } from "./source-numbers";
 
 // Two rating items that can change the same case, for slice 12 Part B. In a rating the last rate, minimum, or fee wins with no word, and
 // two copies of a loading both count. So the checks refuse such a pair.
@@ -18,10 +19,17 @@ const meet = (a: RatingItem, one: Cell, b: RatingItem, other: Cell) =>
     return at === -1 || canBoth(one.when[index], other.when[at]);
   });
 
+// True when two cells of one item can match the same case.
+export const cellsMeet = (one: Cell, other: Cell) => one.when.every((match, index) => canBoth(match, other.when[index]!));
+
+// The lines of the specification that give the number of a cell.
+const linesOf = (cell: Cell) => (cell.state === "built" ? (cell.source ?? "").split("\n").filter((line) => numbersIn(line).has(Number(cell.value))) : []);
+
 const isRate = ({ basis }: RatingItem) => basis === "per-1000" || basis === "percent" || basis === "fixed";
 const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);
 
-// same: only one of the two can stay. ask: two loadings that share one of their questions. Both can be right, so the person decides.
+// same: only one of the two can stay. ask: two loadings that share one of their questions, or that come from one line of the text. "Two
+// claims or a total above 10,000" is one loading, and as two items it counts two times. Both can be right, so the person decides.
 export function clashOf(a: RatingItem, b: RatingItem): "same" | "ask" | undefined {
   if (isRate(a) && isRate(b) ? coverOf(a) === undefined || coverOf(a) !== coverOf(b) : a.basis !== b.basis) return undefined;
   const built = (item: RatingItem) => item.cells.filter(({ state, when }) => state === "built" && when.length === item.factors.length);
@@ -32,5 +40,6 @@ export function clashOf(a: RatingItem, b: RatingItem): "same" | "ask" | undefine
   const [left, right] = [names(a), names(b)];
   const shared = [...left].filter((name) => right.has(name)).length;
   if (shared === left.size && shared === right.size) return "same";
-  return shared > 0 ? "ask" : undefined;
+  const isOneLine = built(a).some((one) => built(b).some((other) => meet(a, one, b, other) && linesOf(one).some((line) => linesOf(other).includes(line))));
+  return shared > 0 || isOneLine ? "ask" : undefined;
 }

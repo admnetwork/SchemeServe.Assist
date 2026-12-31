@@ -28,7 +28,7 @@ export type PrepareResult = { ok: true; prepared: PreparedSet } | { ok: false; r
 
 export function loadingCovers(item: RatingItem, spec: RatingSpec, settings: RatingSettings): string[] {
   const wanted = item.covers ?? (item.theftExposedOnly ? settings.theftExposedCovers : settings.loadingCovers);
-  return spec.covers.map(({ name }) => name).filter((name) => wanted.includes(name));
+  return spec.covers.map(({ name }) => name).filter((name) => wanted === "all" || wanted.includes(name));
 }
 
 export function hasPropertyFactor(item: RatingItem, questions: ReadonlyMap<string, RatedQuestion>): boolean {

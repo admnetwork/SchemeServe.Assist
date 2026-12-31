@@ -3,9 +3,10 @@ import { shownWhen } from "../rules/shown-when";
 import type { SpecUnit } from "../rules/units";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
-import { pagesOf } from "../spec-suggest";
+import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
 import { clashOf } from "./item-clash";
 import type { RatingItem, RatingSpec } from "./items";
+import { ratedQuestions } from "./questions";
 import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { rateUnits } from "./units";
@@ -79,6 +80,17 @@ const wrongOf = ({ items }: GroupCheck) => items.flatMap((one) => (one.state ===
 const isOpen = (check: GroupCheck) => !check.group.hasReply || check.missing.length > 0 || check.group.unread > 0 || wrongOf(check).length > 0;
 const checkOf = (read: RatingRead, groupId: string, set: QuestionSet) => checkGroups(read, set).find(({ group }) => group.id === groupId);
 
+// The pages with the answers of each question that has no options of its own, such as a YesNo question of a built set. Without them the
+// model cannot know what the question stores.
+function withAnswers(pages: readonly SetPage[], set: QuestionSet): SetPage[] {
+  const questions = ratedQuestions(set);
+  const full = <Field extends SetField>(field: Field): Field => {
+    const answers = field.options === undefined ? (questions.get(field.name)?.answers ?? []) : [];
+    return answers.length === 0 ? field : { ...field, options: answers };
+  };
+  return pages.map((page) => ({ ...page, questions: page.questions.map((question) => ({ ...full(question), ...(question.columns === undefined ? {} : { columns: question.columns.map(full) }) })) }));
+}
+
 // The input of the next call of a group, or null when it needs no call. The second call has only the units of the wrong items and
 // the units with no item. When code cannot name the units of an item that it could not read, the call has each unit again.
 export function readInput(read: RatingRead, groupId: string, set: QuestionSet): RatingsInput | null {
@@ -93,7 +105,7 @@ export function readInput(read: RatingRead, groupId: string, set: QuestionSet): 
     return { id, sectionTitle: unit.sectionTitle, above, before, header: unit.header, text: unit.text };
   });
   const earlier = { covers: allCovers(read), done: items.filter(({ state }) => state !== "wrong").map(({ given }) => given.label), wrong: wrong.map(({ given, faults }) => ({ item: given, faults })) };
-  return { units, pages: pagesOf(set), shownWhen: shownWhen(set), ...(group.hasReply ? { earlier } : {}) };
+  return { units, pages: withAnswers(pagesOf(set), set), shownWhen: shownWhen(set), ...(group.hasReply ? { earlier } : {}) };
 }
 
 // The groups that "Go on" calls. A group that was too large needs "Run again".
@@ -142,7 +154,7 @@ export function runReadAgain(read: RatingRead, groupId: string, set: QuestionSet
 // - item: each of its items is built or aside. no-rate: the model gave a reason of the closed list.
 // - not-built: the calls ended, and the unit has a wrong item or no item. problem says why.
 // - failed: the call of the group failed. waiting: a call is still necessary. not-sent: its section can hold no rate.
-// openAmounts has the amounts of the text that no item uses. A rate can be there that the model did not give.
+// openAmounts has the amounts of the text that no item uses, also of a unit with no rate. A rate can be there that the model did not give.
 export type RateUnitState = { unit: SpecUnit; groupId: string | null; state: "item" | "no-rate" | "not-built" | "failed" | "waiting" | "not-sent"; items: ReadItem[]; reason: NoRate["reason"] | null; problem: string | null; failure: ReadFailure | null; openAmounts: string[] };
 
 export const READ_PROBLEM = { missing: "The model gave no item and no reason for this text.", wrong: "Assist does not use an item with a fault. Compare it with the text." } as const;
@@ -150,7 +162,6 @@ export const READ_PROBLEM = { missing: "The model gave no item and no reason for
 const AMOUNTS = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?([0-9][0-9,]*(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s?%/g;
 
 function openAmounts({ id, text }: SpecUnit, items: readonly ReadItem[]): string[] {
-  if (items.length === 0) return [];
   const used = items.flatMap(({ given }) => given.cells.filter(({ unitId }) => unitId === id)).flatMap(({ value, when }) => [value, ...when.flatMap(({ from, to }) => [from, to])]).flatMap((number) => (number === null ? [] : [Number(number)]));
   // The end of a range can be one step from the number of the text (check-items.ts).
   const isUsed = (amount: number) => used.some((number) => [0, 0.01, 1].some((step) => Math.abs(Math.abs(number - amount) - step) < 0.0001));
@@ -165,7 +176,7 @@ export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
       const own = items.filter(({ given }) => unitsOf(given).includes(id));
       const isWrong = own.some(({ state }) => state === "wrong");
       const isMissing = missing.includes(id);
-      const base = { unit, groupId: group.id, items: own, reason: null, problem: null, failure: null, openAmounts: openAmounts(unit, own) };
+      const base = { unit, groupId: group.id, items: own, reason: null, problem: null, failure: null, openAmounts: isMissing ? [] : openAmounts(unit, own) };
       if (!isWrong && !isMissing) return own.length > 0 ? { ...base, state: "item" } : { ...base, state: "no-rate", reason: group.noRate.find(({ unitId }) => unitId === id)!.reason };
       const problem = isWrong ? READ_PROBLEM.wrong : group.hasReply ? READ_PROBLEM.missing : null;
       if (group.failure !== null) return { ...base, state: "failed", problem, failure: group.failure };

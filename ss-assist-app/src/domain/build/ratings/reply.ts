@@ -82,7 +82,7 @@ export function ratingsReplySchema(unitIds: readonly string[]): Record<string, u
     covers: orNull(listOf(TEXT)),
     coverWords: OR_NULL,
     factors: listOf(object({ question: OR_NULL, fact: TEXT })),
-    cells: listOf(cell),
+    cells: { ...listOf(cell), minItems: 1 },
     alsoFrom: listOf(unitId),
   });
   const cover = object({ name: TEXT, sumInsured: OR_NULL, chosenBy: orNull(object({ question: TEXT, answer: TEXT })) });

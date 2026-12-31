@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, undoEdit, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
+import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
 import { caseForCell, exampleCases } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
 import { reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
@@ -97,6 +97,5 @@ function cellOf(shown: RatingSpec, itemId: string, cell: number): { basis: Basis
   const item = shown.items.find(({ id }) => id === itemId);
   const found = item?.cells[cell];
   if (item === undefined || found === undefined) return undefined;
-  const { label: _label, when: _when, source: _source, ...state } = found;
-  return { basis: item.basis, state };
+  return { basis: item.basis, state: stateOf(found) };
 }

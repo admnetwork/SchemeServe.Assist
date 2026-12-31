@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AROUND_MINIMUM, COVER_OFF, itemCases, OLD_QUOTES, TEN_PROPERTIES } from "../../../../test/rating-compare";
+import { caseOf, house } from "../../../../test/rating-case";
 import { specItems, specSet } from "../../../../test/rating-items";
 import type { QuestionSet } from "../../question-set/types";
 import type { RatingBody } from "../../change/rating-names";
@@ -55,6 +56,12 @@ describe.each(SWITCHES)("the two calculations with %s", (_name, change) => {
   it("agree at zero, and below, at, and above the minimum of the policy", () => {
     const made = setup(change);
     for (const priced of AROUND_MINIMUM) expect(differences(made, priced), priced.properties[0].MP_BuildingsSI).toEqual([]);
+  });
+
+  // 6 x 0.85 / 1000 = 0.0051. The rating rounds it to 0.01 and sets the minimum, and the items round it to 0.00.
+  it("agree for a premium of less than one penny", () => {
+    const made = setup(change);
+    for (const sum of ["2", "5", "6", "11", "12", "13", "17", "18"]) expect(differences(made, caseOf([house({ BuildingsSI: sum })])), sum).toEqual([]);
   });
 
   it("agree for ten properties", () => {

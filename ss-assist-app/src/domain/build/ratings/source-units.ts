@@ -34,9 +34,12 @@ const OVER = String.raw`(?<!\b(?:no|not) )\b(?:over|more than|above|exceed(?:s|i
 const UNDER = String.raw`(?<!\b(?:no|not) )\b(?:under|less than|fewer than|lower than|below|before|up to but not including)\b|<`;
 const WORDS = { from: OVER, to: UNDER } as const;
 
-// True when the text says that the band starts after this number ("from"), or ends before it ("to"). A header such as "Over" says it too.
-export function isBeside(end: "from" | "to", value: number, { text, context = "" }: Source): boolean {
+// True when the text says that the band starts after this number ("from"), or ends before it ("to"). The header of its own column can say
+// it too, such as "Over". A word further away says nothing about the number.
+export function isBeside(end: "from" | "to", value: number, { text, context = "", header = [] }: Source): boolean {
   const words = new RegExp(`(?:${WORDS[end]})${MONEY}`, "i");
   if (numberPlaces(`${context}\n${text}`, value).some(({ before }) => words.test(before))) return true;
-  return numberPlaces(text, value).length > 0 && new RegExp(WORDS[end], "i").test(context);
+  const inHeader = new RegExp(WORDS[end], "i");
+  const columns = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|");
+  return text.split("\n").filter((line) => line.includes("|")).some((line) => columns(line).some((cell, index) => numberPlaces(cell, value).length > 0 && header.some((one) => inHeader.test(columns(one)[index] ?? ""))));
 }

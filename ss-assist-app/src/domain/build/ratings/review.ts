@@ -10,7 +10,7 @@ import type { RatingItem, RatingSpec } from "./items";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
 import { priceRating } from "./price";
-import { RATING_SETTINGS, type RatingSettings } from "./settings";
+import { RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
 // What the editor shows of a rating, slice 12 Part B Task 20: the items with the changes in them, the checks, the open
 // decisions, and the example prices before and after. It is pure code, so each design of the UI can use it.
@@ -21,7 +21,7 @@ export const EXAMPLE_IPT_RATE = "12";
 
 export type Amounts = { net: string; ipt: string; fee: string; total: string; insurerCommission: string };
 export type PriceView =
-  | { kind: "price" | "part"; amounts: Amounts; text: string | null; reasons: string[] }
+  | { kind: "price" | "part"; amounts: Amounts; text: string | null; reasons: string[]; notes: string[] }
   | { kind: "none"; text: string; reasons: string[] }
   // The calculator does not know the form, a check fails, or the two calculations do not agree.
   | { kind: "unknown"; text: string; reasons: string[] };
@@ -98,11 +98,11 @@ function pricesOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, 
     if (!expected.ok) return none(expected.reason);
     const calculated = priceRating(rating.built.body, prepared.set, priced);
     if (!calculated.ok) return none(calculated.reason);
-    const { kind, text, reasons } = priceState(expected.price);
+    const { kind, text, reasons, notes } = priceState(expected.price);
     if (kind === "none") return { kind, text: text ?? "", reasons };
     if (priceDifferences(calculated.price, expected.price).length > 0) return none(NOT_EQUAL);
     const { net, ipt, fee, total, insurerCommission } = calculated.price;
-    return { kind, text, reasons, amounts: { net, ipt, fee, total, insurerCommission } };
+    return { kind, text, reasons, notes, amounts: { net, ipt, fee, total, insurerCommission } };
   });
 }
 
@@ -162,7 +162,13 @@ export type SettingEffect = { change: string; example: string } | null;
 export type CoverSetting = "loadingCovers" | "theftExposedCovers";
 export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
 
-export const otherCovers = (now: readonly string[], cover: string): string[] => (now.includes(cover) ? now.filter((name) => name !== cover) : [...now, cover]);
+export const coversOf = (choice: CoverChoice, all: readonly string[]): readonly string[] => (choice === "all" ? all : choice);
+// all has the covers of the rating. Each of them together is the choice "all", as in the default.
+export function otherCovers(choice: CoverChoice, cover: string, all: readonly string[]): CoverChoice {
+  const now = coversOf(choice, all);
+  const next = now.includes(cover) ? now.filter((name) => name !== cover) : [...now, cover];
+  return all.every((name) => next.includes(name)) ? "all" : next;
+}
 
 export function settingEffects({ read: source, set, edits, settings, cases }: ReviewInput): SettingEffects {
   const { spec } = applyEdits(withTax(source), edits);
@@ -173,7 +179,7 @@ export function settingEffects({ read: source, set, edits, settings, cases }: Re
       const change = totalChange(now[index], price);
       return change === null || (most !== null && size(change) <= size(most.change)) ? most : { change, example: cases[index].label };
     }, null);
-  const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name) })]));
+  const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers.map((one) => one.name)) })]));
   return {
     loadings: effect({ loadings: settings.loadings === "multiply" ? "add" : "multiply" }),
     iptOnFee: effect({ iptOnFee: !settings.iptOnFee }),

@@ -1,8 +1,10 @@
+import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
 import { clashOf } from "./item-clash";
 import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { coverQuestions, rowChecks } from "./row-checks";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { isBeside, unitCheck } from "./source-units";
 
@@ -27,7 +29,8 @@ export type FaultKind =
   | "same-target"
   | "wrong-target"
   | "wrong-unit"
-  | "other-table";
+  | "other-table"
+  | "not-as-text";
 
 // item: the id of the rating item, or the name of the cover.
 export type ItemFault = { item: string; kind: FaultKind; message: string };
@@ -98,6 +101,8 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
   // The person gave these numbers in the editor, so the source text does not need to have them.
   const own = new Set((item.given ?? []).map(Number));
   return item.cells.flatMap((cell) => {
+    const range = cell.when.findIndex((match, index) => match.kind === "range" && item.factors[index]?.kind === "answers");
+    if (range !== -1) return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} gives a range for ${asked[range].name}. Its answers are: ${asked[range].answers.join(", ")}.` }];
     if (cell.when.length !== item.factors.length || cell.when.some((match, index) => match.kind !== "any" && match.kind !== item.factors[index].kind)) {
       return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} does not have one match for each factor.` }];
     }
@@ -115,7 +120,22 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
 
 const UNIT_TEXT: Partial<Record<Basis, string>> = { "per-1000": "rates for each 1,000" };
 
-function itemCheck(item: RatingItem, covers: ReadonlySet<string>, table: string | undefined, questions: Questions): ItemCheck {
+// The questions of the factors with the answers that need a cell. The engine reads a rate only for a cover that the client wants, so the
+// other answers of the question that chooses the cover need none.
+function neededAnswers(item: RatingItem, asked: readonly RatedQuestion[], covers: readonly Cover[]): RatedQuestion[] {
+  const cover = item.target.kind === "cover" ? item.target.cover : undefined;
+  const chosen = covers.find(({ name }) => name === cover)?.selectedBy;
+  return asked.map((one) => (chosen?.question === one.name ? { ...one, answers: [chosen.answer] } : one));
+}
+
+// A box with no tick has an empty answer, and a condition cannot test it. So a rate that asks for a tick has no price without one.
+function tickGaps(item: RatingItem, asked: readonly RatedQuestion[]): string[] {
+  if (!isRate(item.basis)) return [];
+  return asked.filter(({ controlType, answers }, index) => parseControlType(controlType) === "CheckBox" && answers.length === 1 && item.cells.every(({ when }) => when[index].kind !== "any")).map(({ name }) => `No cell gives a rate when ${name} has no tick.`);
+}
+
+function itemCheck(item: RatingItem, all: readonly Cover[], table: string | undefined, questions: Questions): ItemCheck {
+  const covers = new Set(all.map(({ name }) => name));
   const stop = (...faults: { kind: FaultKind; message: string }[]): ItemCheck => ({ faults: faults.map((fault) => ({ item: item.id, ...fault })), decisions: [] });
   const named = [...(item.target.kind === "cover" ? [item.target.cover] : []), ...(item.covers ?? [])];
   const unknown = named.find((name) => !covers.has(name));
@@ -139,17 +159,22 @@ function itemCheck(item: RatingItem, covers: ReadonlySet<string>, table: string 
   const pair = conflict(item, asked);
   if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
 
+  const rows = rowChecks(item, asked);
+  if (rows.faults.length > 0) return stop(...rows.faults.map((message) => ({ kind: "not-as-text" as const, message })));
+
   const numbers = item.cells.flatMap((cell) => (cell.state === "built" && !item.given?.includes(cell.value) ? [cell.value] : []));
   const unit = numbers.length === 0 ? "agrees" : unitCheck(item.basis, item.source, numbers);
   const unitText = UNIT_TEXT[item.basis] ?? "percentages";
   if (unit === "conflict") return stop({ kind: "wrong-unit", message: `The source text does not give the numbers as ${isPolicyNumber(item.basis) && item.basis !== "tax" && item.basis !== "commission" ? "amounts" : unitText}.` });
 
-  const { missing, gaps } = holes(item, asked);
+  const { missing, gaps } = holes(item, neededAnswers(item, asked, all));
   return {
     faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: `No cell covers ${text}.` })),
+      ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason })),
+      ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
     ],
   };
@@ -157,8 +182,7 @@ function itemCheck(item: RatingItem, covers: ReadonlySet<string>, table: string 
 
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const questions = ratedQuestions(set);
-  const covers = new Set(spec.covers.map(({ name }) => name));
-  const checks = spec.items.map((item) => itemCheck(item, covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
+  const checks = spec.items.map((item) => itemCheck(item, spec.covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
   const pairs = spec.items.flatMap((second, index) => spec.items.slice(0, index).flatMap((first) => ({ first, second, clash: clashOf(first, second) })));
   const ids = spec.items.map(({ id }) => id);
   const same = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
@@ -170,6 +194,7 @@ export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
       ...checks.flatMap(({ faults }) => faults),
     ],
     decisions: [
+      ...coverQuestions(spec.covers),
       ...checks.flatMap(({ decisions }) => decisions),
       ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.` }] : [])),
     ],

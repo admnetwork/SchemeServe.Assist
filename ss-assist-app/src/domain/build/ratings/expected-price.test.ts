@@ -52,6 +52,30 @@ describe("expectedPrice", () => {
     expect(expected(caseOf([house()]), {}, spec).open).toEqual(["Property 1: Buildings base rate has no cell for the answers."]);
   });
 
+  it("names a cover that the client wants with a blank sum, so that it is not free with no word", () => {
+    // Buildings: 400 x 0.85 = 340.00, less 10% = 306.00.
+    expect(expected(caseOf([house({ ContentsCover: "Yes", ContentsSI: "" })]))).toMatchObject({ net: "306.00", open: ["Property 1: The sum insured of Contents is blank."] });
+    expect(expected(caseOf([house({ ContentsCover: "No", ContentsSI: "" })])).open).toEqual([]);
+  });
+
+  it("says that a number is above the last band of a loading", () => {
+    const empty = (days: string) => expected(caseOf([house({ Empty: "Yes", EmptyDays: days })])).notes;
+    expect(empty("200")).toEqual(["Property 1: Unoccupied property has no loading above 180."]);
+    expect(empty("180")).toEqual([]);
+    expect(empty("10")).toEqual([]);
+    expect(expected(caseOf([house({ Empty: "No", EmptyDays: "200" })])).notes).toEqual([]);
+    // The band above 50% refers, so the specification says what happens there.
+    expect(expected(caseOf([house({ FlatRoof: "70" })])).notes).toEqual([]);
+  });
+
+  it("puts a loading on each cover of the items when the specification names none", () => {
+    const spec = specItems();
+    spec.covers[0].name = "Kennels";
+    itemOf(spec, "buildings-rate").target = { kind: "cover", cover: "Kennels" };
+    // 340.00 less 10%.
+    expect(expected(caseOf([house()]), {}, spec).net).toBe("306.00");
+  });
+
   it("refuses a case with no answer for a question", () => {
     const priced = caseOf([house()]);
     delete priced.properties[0].MP_PropertyType;
