@@ -21,7 +21,6 @@ Depends on: [Slice 11](../doing/slice-11-build-from-specification.md) for the qu
 - [Risks](#risks)
 - [Tasks](#tasks)
 - [Decisions](#decisions)
-- [Open question](#open-question)
 
 ## Objective
 
@@ -95,10 +94,11 @@ In this table, `MP` is the system id of the property question, and `X` is anothe
 | A normal table, such as the claims | `[X]` writes the full table with its headings. `GroupBy` also works. |
 | A condition on a value | `##IF([X_Value]='Yes','Insured','Not insured')##` |
 | A condition on a row | `style="display:##IF([X_Value]='','none','')##"` on the element |
-| Premium | `##[TotalPremiumNet_Result].ToString("C2")##`, and the same for `IPT`, `PolicyFee`, and `TotalPremium` |
+| Premium of this record | `##[TotalPremiumNet_Result].ToString("C2")##`, and the same for `IPT`, `PolicyFee`, and `TotalPremium`. The commission is `£[TotalCommission_1]`. `[TotalPremium]` and `[Commission]` give the whole policy. |
 | Endorsements | `[Underwriting.Memorandum.Policy]` for the policy. `[Underwriting.Memorandum.MP]` in the block for one property. |
 | Insurer and broker | `[InsurerFullName]`, `##[Agent.Name]##`, `##[Agent.AccountRef]##` |
-| Policy | `[PolicyReference]`, `[SchemeName]`, `[InceptionDate]`, `[ExpiryDate]`, `[CurrentDate]`, `##[Record.Type]##`, `##[Record.Status]##` |
+| Policy | `[PolicyReference]`, `[SchemeName]`, `[ExpiryDate]`, `[CurrentDate]`, `##[Record.Type]##`, `##[Record.Status]##` |
+| Start of the term | `##[Policy.InceptionDate].ToString("dd MMMM yyyy")##`. `[InceptionDate]` is the date of the record, so on an adjustment it is the date of the change. |
 
 Limits that the writer must obey:
 
@@ -130,7 +130,8 @@ Code writes both documents. It uses one standard layout for each, with the house
 | Statement of Fact: a table for each page of the question set, with one row for each question | Code. The label is the text of the question. A row with no answer hides itself. |
 | Statement of Fact and schedule: the block for each property | Code, from the columns of the property question |
 | Schedule: heading, insured, broker, period, premium, and endorsements | Code, with standard tokens |
-| Schedule: covers and limits | Code, from the cover questions that the listed items name |
+| Schedule: covers | Code, from the cover questions that the listed items name |
+| Schedule: limits and special excesses | A person writes them. The specification names them and gives no values. |
 | Standard excesses | Code. It copies the table of the specification as static text. |
 | A listed item that code cannot match, such as "Unoccupancy status" | One model call picks a system id from the list of the build. Code refuses an id that is not in the list. |
 | Notices and legal text | The specification or a person. The model never writes it. |
@@ -241,7 +242,7 @@ Each of these is decided by the manager (2026-12-30), and Nic can change it.
 2. The Statement of Fact shows one block for each property, not one row. The specification asks for a row, but 13 columns are too narrow on a page.
 3. A document rule sends no email.
 
-## Open question
+Nic gave this rule on 2026-12-31: Assist uses a sensible default, and the person can change it. The manager applied it to these points. Nic did not answer them himself.
 
-**Does the Statement of Fact show the referral notes?** The token `[RecordReferralsHtml]` prints them. The specification asks for them "where applicable".
-Recommended, and the default until Nic answers: no, because the client gets this document and the notes are internal. Assist then lists the item as not built, with this reason.
+4. The Statement of Fact has no referral notes by default, because the client gets this document and the notes are internal. A switch in the layout data puts them in. Assist lists the item as not built, with the reason "off", until a person switches it on.
+5. The Policy Schedule has no commission by default, for the same reason. The specification asks for it "if shown". The agent that built Task 4 chose this default, and the manager can change it.

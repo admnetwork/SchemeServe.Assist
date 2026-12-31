@@ -8,7 +8,7 @@ timestamp: 2026-12-31T00:00:00Z
 
 # Plan: Build the documents of a scheme from a specification
 
-Status: draft. The manager started Tasks 1 to 3 on 2026-12-30. Nic did not approve the spec or this plan yet. Spec: [Build the documents of a scheme](build-documents-from-specification.md).
+Status: draft. The manager started Tasks 1 to 3 on 2026-12-30, and Tasks 4 and 5 on 2026-12-31. Nic did not approve the spec or this plan yet. Spec: [Build the documents of a scheme](build-documents-from-specification.md).
 The plan has no `cardLabel`, because the work has no slice number.
 
 - [Phase 1: The tokens and the first document](#phase-1-the-tokens-and-the-first-document)
@@ -59,24 +59,44 @@ Notes for the later tasks:
 
 ### Checkpoint 1
 
-- [ ] Nic looks at the PDFs of Task 1, and answers the open question of the spec.
+- [ ] Nic looks at the PDFs of Task 1.
 
 ## Phase 2: The schedule and the specification
 
 ### Task 4: The Policy Schedule
 
-- [ ] The document has the 10 sections of section 11, or a reason for each one that it does not have.
-- [ ] The standard excesses are the table of the specification.
-- [ ] The endorsements of the policy print one time, and those of a property print in its block.
-- [ ] The labels of the premium say if a figure is for the whole policy or for the change.
+`policy-schedule.ts` makes the layout from the question set and from the things that the specification names. It calls no model.
+
+- [x] The document has the 10 sections of section 11, or a reason for each one that it does not have.
+- [x] The standard excesses are the table of the specification.
+- [x] The endorsements of the policy print one time, and those of a property print in its block.
+- [x] On an adjustment, a line says if the figures are for the whole policy or for the change.
+- [ ] The result of Task 1 agrees with that line. If it is wrong, change `PREMIUM_BASIS` in `policy-schedule.ts` only.
+
+Notes for the later tasks:
+
+- `isOff` on a section or a row is the switch of the person. The referral notes and the commission are off by default.
+- The limits, the special excesses, and each notice have only a subject until a person gives the wording. Task 6 asks for it.
+- A property table with no key column has no block of endorsements, because SchemeServe prints nothing there.
 
 **Dependencies:** Task 2, and the premium result of Task 1. **Size:** M.
 
 ### Task 5: The items that the specification asks for
 
-- [ ] Each item of sections 9 to 11 for these two documents has a state, as the spec says. The counts add up.
-- [ ] Code matches the exact names. One model call picks a system id for each other item, and code refuses an id that is not in the list.
+`requested.ts` reads the items, matches them by their words, and gives each one a state.
+
+- [x] Each item of sections 9 to 11 for these two documents has a state, as the spec says. The counts add up.
+- [x] Code matches the items by their words. A match by some words only has the mark "not certain", and the review must show it.
+The test is the saved build of the test specification. The two documents have 63 items. Code built 49, 10 need a decision, and 4 are not built.
 - [ ] The model never writes a notice or a token.
+
+The test is the saved build of the test specification. The two documents have 63 items: 49 are built, 10 need a decision, and 4 are not built.
+Of the 10, three have no match and are the input of the model call. The other seven need the wording of a person.
+
+Limits of the match in code:
+
+- Code finds the sections by the name of the document in the title. A specification with other titles gives no items.
+- "Not built" with the reason "rules" stays for the two rows on when SchemeServe makes a document. Task 7 changes them.
 
 **Dependencies:** Tasks 3 and 4. **Size:** M.
 
