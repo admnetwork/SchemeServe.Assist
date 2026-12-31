@@ -33,7 +33,7 @@ const RULES = [
   "",
   "The fields of an item:",
   '6. "label" is a short name of the item in the words of the specification.',
-  '7. "basis" says what the numbers are. "rate-per-1000" is an amount for each 1,000 of the sum insured. "percent-of-sum-insured" is a percentage of the sum insured. "percent-of-premium" is the price of a cover as a percentage of the premium of another cover. "flat-premium" is a fixed price of a cover. "loading" is a percentage that makes a premium higher or lower because of an answer. "minimum" is the smallest premium. "fee" is an amount beside the premium. "commission" is the part of the premium for the insurer or the broker. "tax" is a tax on the premium.',
+  '7. "basis" says what the numbers are. "rate-per-1000" is an amount for each 1,000 in the sum insured. "percent-of-sum-insured" is a percentage that applies to the sum insured. "percent-of-premium" is a percentage that applies to the premium of another cover, and it gives the price of this cover. "flat-premium" is a fixed price of a cover. "loading" is a percentage that makes a premium higher or lower because of an answer. "minimum" is the smallest premium. "fee" is an amount beside the premium. "commission" is the part of the premium for the insurer or the broker. "tax" is a tax on the premium.',
   '8. "appliesTo" is "adjustment" when the number is only for a change during the policy, and "renewal" when it is only for a renewal. In each other case it is "new-business". When one sentence gives a number for a new policy and one for a renewal, make two items.',
   '9. "target" is "cover" when the number is for one cover, and "cover" then has its name. It is "property" for a smallest premium of each row of a table question. It is "policy" for each other number, and for a loading that changes more than one cover.',
   '10. "covers" is for a loading only: the names of the covers that the text says it changes. It is null when the text does not say it. "coverWords" has the exact words of the text when it describes the covers but does not name them, such as "covers for deck equipment". Otherwise it is null. Never guess the covers.',
@@ -43,9 +43,9 @@ const RULES = [
   "The fields of a cell:",
   '13. "when" has one entry for each factor, in the order of the factors. For a question with a list of answers, "answers" has the answers that select the cell, in the exact words of the options, and "from" and "to" are null. For a question with a number, an amount, or a percentage, "answers" is null, and "from" and "to" are plain numbers. Null in "from" or "to" is an open end. All three are null when each answer selects the cell.',
   '14. A range includes its two ends. So "over 50" is from 51 for a question of the type Number, and from 50.01 for Money or Percentage. "Under 50" is to 49 or to 49.99. "50 or more" is from 50. Two cells must not match the same answers with different numbers.',
-  '15. The words of the specification can be different from the options of the question. Select each option that has the same meaning. An option for each other case, such as "Other", goes with the row for each other case.',
+  '15. The specification can use other words than the options of the question. Select each option that has the same meaning. An option for each other case, such as "Other", goes with the row for each other case.',
   '16. Each option of a question must be in a cell. When the text gives nothing for an option, add a cell for it with the unit of the nearest row. Its "result" is "no-change" for a loading and "not-decided" for a rate, and "reason" says that the text does not name the option. For numbers, do not add a cell for a range that the text does not name.',
-  '17. "result" is "number" when the cell gives a number. It is "refer" when the text gives no number and sends the case to an underwriter, or declines it. It is "no-change" when the text says that nothing changes, or that the price is included. It is "not-decided" when the text does not give the number, or says that somebody must still decide. "reason" then says what is open.',
+  '17. "result" is "number" when the cell gives a number. It is "refer" when the text gives no number, and an underwriter must look at the case or the scheme declines it. It is "no-change" when the text says that nothing changes, or that the price is included. It is "not-decided" when the text does not give the number, or says that somebody must still decide. "reason" then says what is open.',
   '18. "value" is the number as the unit of the cell writes it, with no money sign, no percent sign, and no comma. It is null for each other result. The unit of "unitId" must contain the number.',
   '19. "isDiscount" is true when the number makes the premium lower. "alsoRefers" is true when the cell has a number and the text also sends the case to an underwriter.',
   '20. A limit with "or" for two questions gives two cells of one item with the same number. Use both questions as factors, and use null for the question that does not matter in a cell.',
@@ -54,7 +54,7 @@ const RULES = [
   '21. "covers" has one entry for each cover that an item names, with the same name in each place. "sumInsured" is the name of the question that asks its sum insured, or null when no question asks it. "chosenBy" has the question and the answer that say that the client wants the cover, or null when no question asks it.',
   "",
   "The units with no rate:",
-  '22. "noRate" has a reason for each unit that is in no item. "question" is for a unit that asks for an answer. "rule" is for a referral or a decline with no number of a price. "document" is for the contents of a document or a report. "test-case" is for an example case. "open-point" is for something that somebody must still decide. "summary" is for a title, an introduction, or a unit that names a price which another unit gives. "method" is for the way to calculate or to round. "other-subject" is for each other unit.',
+  '22. "noRate" has a reason for each unit that is in no item. "question" is for a unit that asks for an answer. "rule" is for a unit that refers or declines a case and gives no number of a price. "document" is for the contents of a document or a report. "test-case" is for an example case. "open-point" is for something that somebody must still decide. "summary" is for a title, an introduction, or a unit that names a price which another unit gives. "method" is for the way to calculate or to round. "other-subject" is for each other unit.',
   "23. An amount that is not a part of the price, such as a limit of a claim, an excess, or a sum insured that needs a referral, is not a rate.",
   "",
   "A second call:",
@@ -63,8 +63,8 @@ const RULES = [
 ].join("\n");
 
 const EXAMPLE_UNITS = [
-  { id: "unit-00000001", sectionTitle: "Hull prices", above: [], before: "Price for each £1,000 of the hull value:", header: ["Boat", "Price"], text: "| Dinghy | £4.20 |" },
-  { id: "unit-00000002", sectionTitle: "Hull prices", above: [], before: "Price for each £1,000 of the hull value:", header: ["Boat", "Price"], text: "| Raft | Ask the office |" },
+  { id: "unit-00000001", sectionTitle: "Hull prices", above: [], before: "Price for each £1,000 of hull value:", header: ["Boat", "Price"], text: "| Dinghy | £4.20 |" },
+  { id: "unit-00000002", sectionTitle: "Hull prices", above: [], before: "Price for each £1,000 of hull value:", header: ["Boat", "Price"], text: "| Raft | Ask the office |" },
   { id: "unit-00000003", sectionTitle: "Moorings", above: [], before: "", header: [], text: "A boat on land for 60 to 120 days costs 5% less." },
   { id: "unit-00000004", sectionTitle: "Moorings", above: [], before: "", header: [], text: "Paint the name of the boat on the hull." },
 ];

@@ -5,8 +5,8 @@ import { MAX_PART_CHARS } from "../spec-suggest-parts";
 // The units of a specification that can hold a rate, in groups for the calls (slice 12 Part B Task 19). The units are the ones
 // of slice 18 (rules/units.ts).
 //
-// Code sends whole sections. A section is not sent when it has no word of a price, or no number that a price can have. The
-// person sees each unit that is not sent, so nothing drops silently.
+// Code sends whole sections. A section goes in a call when its title has a word of a price, or when its text has such a word and
+// an amount. The person sees each unit that is not sent, so nothing drops silently.
 
 // The size of a group sets how long the person waits, and what one failed call loses. The numbers are our choice until the
 // first evaluation.
@@ -17,9 +17,9 @@ const PRICE_WORD = /\b(?:rat(?:e|es|ed|ing)|premiums?|loadings?|discounts?|commi
 const AMOUNT = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?\d|\d\s?%|\d\s?per ?cent\b|[‰]/i;
 
 function canHoldRate({ title, text }: SpecSection, units: readonly SpecUnit[]): boolean {
-  if (PRICE_WORD.test(text) && AMOUNT.test(text)) return true;
+  if (PRICE_WORD.test(title) || (PRICE_WORD.test(text) && AMOUNT.test(text))) return true;
   // A table can have the sign in no cell: "Rate per mille" and "0.85".
-  return units.some(({ text: words, header }) => /\d/.test(words) && PRICE_WORD.test([title, ...header].join(" ")));
+  return units.some(({ text: words, header }) => /\d/.test(words) && PRICE_WORD.test(header.join(" ")));
 }
 
 const sizeOf = (units: readonly SpecUnit[]) => units.reduce((sum, { text }) => sum + text.length, 0);
