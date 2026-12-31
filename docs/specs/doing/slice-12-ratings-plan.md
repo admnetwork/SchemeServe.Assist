@@ -11,18 +11,17 @@ timestamp: 2026-12-18T00:00:00Z
 
 ## Where this stands
 
-2026-12-31, branch `feat/slice-12-fixed-premiums`. Nobody merged it yet.
+2026-12-31, branch `feat/slice-12-fixed-premiums`. All its commits, up to `c124b7a2`, are in `feat/build-join-all`. They are not in `main` yet.
 
 - **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done. In a later run with the file of the ratings only, it checks that each fixed premium has a risk group. It cannot tell if that risk group is the one of the cover.
 - **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
 - **Done:** the changes after the review of `45e9fede`. Each word of a price that the reading did not use now goes to the person (`price-words.ts`, `price-text.ts`, `left-texts.ts`).
 - **Done:** the last round after the review of `a48ff675`. The header, the line above, and the title of each price now go to the person too.
-- **Open:** `feat/build-join-all` took `a48ff675`, so that branch must take the commits after it.
 - **Open:** the words that still pass with no question ("Words that wait", Task 24).
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
-- **Next step:** bring the last commits to `feat/build-join-all`.
+- **Next step:** the full gate on `feat/build-join-all`.
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
