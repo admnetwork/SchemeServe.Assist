@@ -16,9 +16,7 @@ import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./Spec
 import type { SpecBuildState } from "./useSpecBuild";
 import { RULES_TEXT } from "./rules-review-text";
 
-// The review of the rules with the check against the whole specification switched on (slice 18). Synthetic values only.
-
-vi.mock("../../domain/build/rules/opposite", async (load) => ({ ...(await load<typeof import("../../domain/build/rules/opposite")>()), CHECKS_OPPOSITES: true }));
+// The review of the rules with the check against the whole specification (slice 18). Synthetic values only.
 
 configure({ reactStrictMode: true });
 afterEach(cleanup);
@@ -31,10 +29,9 @@ it("opens an accepted rule again when the check finds a text later, and the pers
   const check = new Promise<Response>((resolve) => (release = resolve));
   let input: OppositeInput | undefined;
   await open(listSpec(WELCOME, VET), {}, {
-    answer: (body) => {
-      const { task } = body as unknown as { task: string };
-      if (task !== "build-opposites") return { "- Decline a": [decline(VET, "VetYN", { untested: "A boat", untestedKinds: [] })] } as never;
-      input = body as unknown as OppositeInput;
+    answer: () => ({ "- Decline a": [decline(VET, "VetYN", { untested: "A boat", untestedKinds: [] })] }),
+    opposites: (body) => {
+      input = body;
       return check;
     },
   });
@@ -86,9 +83,7 @@ async function two(more: Record<string, ReturnType<typeof refer>[]> = {}) {
     await gate;
     return json(200, { reply: { rules: body.rules.map(({ id, quotes }) => ({ id, against: quotes.includes(VET) ? [{ kind: "opposite", quote: LINE }] : [] })) } });
   };
-  await open(listSpec(LINE, VET, LAMP, SMALL), {}, {
-    answer: (body) => ((body as unknown as { task: string }).task === "build-opposites" ? reply(body as unknown as OppositeInput) : { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }) as never,
-  });
+  await open(listSpec(LINE, VET, LAMP, SMALL), { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }, { opposites: reply });
   return async () => {
     release();
     await waitFor(() => expect(screen.getByText(RULES_TEXT.opposites.done)).toBeTruthy());

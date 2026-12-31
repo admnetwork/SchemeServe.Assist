@@ -2,8 +2,8 @@
 import { cleanup, configure, fireEvent, render, renderHook, act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
-import { replyFor } from "../../../test/rule-match";
-import { listSpec, refer, reviewSet } from "../../../test/rules-review";
+import { isOppositesCall, noOpposites, replyFor } from "../../../test/rule-match";
+import { listSpec, refer, reviewSet, type Replies } from "../../../test/rules-review";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import type { SpecResult } from "../../domain/build/spec-result";
@@ -37,8 +37,14 @@ const reference = { scheme: { insurers: INSURERS } } as unknown as LoadedReferen
 type Props = Parameters<typeof useSpecRules>[0];
 const Page = (props: Props) => <SpecRules rules={useSpecRules(props)} calls={props.calls} />;
 
+const fakeModel = (replies: Replies) =>
+  fakeFetch((_url, init) => {
+    const body = JSON.parse(String(init.body)) as RulesInput;
+    return json(200, { reply: isOppositesCall(body) ? noOpposites(body) : replyFor(body.units, replies), model: "synth-model", durationMs: 1, issues: [] });
+  });
+
 function show(props: Partial<Props> = {}) {
-  const api = fakeFetch((_url, init) => json(200, { reply: replyFor((JSON.parse(String(init.body)) as RulesInput).units, { "- Refer": [refer("Refer no vet", "VetYN", { authorityLevel: null })] }), model: "synth-model", durationMs: 1, issues: [] }));
+  const api = fakeModel({ "- Refer": [refer("Refer no vet", "VetYN", { authorityLevel: null })] });
   render(<Page spec={spec} result={result} reference={reference} off={false} calls={{ send: api.fetch, onSessionEnded: vi.fn() }} {...props} />);
   return screen.getByRole<HTMLButtonElement>("button", { name: RULES_TEXT.start });
 }
@@ -85,7 +91,7 @@ it("shows why a suggested question is required, and the choice of the person sta
     isRequired = build!.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "VetYN")!.required;
     return <SpecRules rules={rules} calls={props.calls} />;
   };
-  const api = fakeFetch((_url, init) => json(200, { reply: replyFor((JSON.parse(String(init.body)) as RulesInput).units, { "- Refer": [refer("Refer no vet", "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] }));
+  const api = fakeModel({ "- Refer": [refer("Refer no vet", "VetYN")] });
   render(<Whole spec={spec} result={withVet} reference={reference} off={false} calls={{ send: api.fetch, onSessionEnded: vi.fn() }} />);
   const box = () => screen.queryByRole<HTMLInputElement>("checkbox", { name: /Is there a vet\?/ });
   expect([box(), isRequired]).toEqual([null, false]);

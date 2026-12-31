@@ -11,8 +11,9 @@ import { draftsOf, type Draft, type ReviewSource } from "./review-items";
 // it sees two sections together. One more call gets the declines and the referrals with the whole text. Code checks each quote of the reply, and
 // the review then asks the person. The call changes no rule, and it is not a gate: the person can work and import without it.
 
-// Off until the numbers of a real run are good (eval/e4/README.md, "The texts that disagree"). While it is off, no call starts, and the review has nothing new.
-export const CHECKS_OPPOSITES: boolean = false;
+// On since the real runs found the planted places with no false one (eval/e4/README.md, "The texts that disagree"). When it is off, no call starts, and the
+// review has nothing of this check.
+export const CHECKS_OPPOSITES: boolean = true;
 
 // The state of the check for the page and for the hand over. Undefined before the reading ends, and while the check is off.
 export type OppositeCheck = "running" | "failed" | "done";

@@ -37,9 +37,14 @@ function open(first: Props = {}, answer: (input: OppositeInput, call: number) =>
 }
 const rulesIn = ({ rules }: OppositeInput) => rules.flatMap(({ quotes }) => quotes);
 
-it("is off in the product, and then makes no call", () => {
-  expect(CHECKS_OPPOSITES).toBe(false);
-  const { now, bodies } = open({ isOn: "product" });
+it("is on in the product", async () => {
+  expect(CHECKS_OPPOSITES).toBe(true);
+  const { bodies } = open({ isOn: "product" });
+  await waitFor(() => expect(bodies).toHaveLength(1));
+});
+
+it("makes no call when it is off", () => {
+  const { now, bodies } = open({ isOn: false });
   expect(now()).toMatchObject({ found: [], check: undefined, missing: 0 });
   expect(bodies).toEqual([]);
 });

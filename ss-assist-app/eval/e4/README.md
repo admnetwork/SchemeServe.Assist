@@ -424,7 +424,7 @@ After a change of the code, read the saved replies again with `pnpm eval:e4:rule
 
 ## The texts that disagree
 
-One more call gets the words of each decline and referral with the whole specification. It finds the texts that do not agree with a rule. `src/domain/build/rules/opposite.ts` has the checks of the reply. The product does not make this call while `CHECKS_OPPOSITES` is false.
+One more call gets the words of each decline and referral with the whole specification. It finds the texts that do not agree with a rule. `src/domain/build/rules/opposite.ts` has the checks of the reply. The product makes this call after it reads the rules. With `CHECKS_OPPOSITES` set to false, it does not.
 
 This run compares the efforts `max` and `high` with the calls of the product.
 

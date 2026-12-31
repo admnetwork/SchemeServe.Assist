@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { GivenResult } from "../../src/domain/build/rules/match-reply";
 import type { FetchHandler } from "../fake-fetch";
 import type { UntestedKind } from "../../src/domain/build/rules/result";
-import { given } from "../rule-match";
+import { given, noOpposites } from "../rule-match";
 import { test } from "../rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "../spec-build";
 import { PATH_SPEC, pathCore, pathModel, UNPRICED_SPEC } from "../rules-path";
@@ -202,6 +202,8 @@ const act: FetchHandler = (_url, init) => {
       return questionsReply([]);
     case "build-suggest":
       return sectionReply({ suggestions: [COUNTRY], notes: [] });
+    case "build-opposites":
+      return sectionReply(noOpposites(body));
     case "build-rules":
       return sectionReply({ units: (body.units ?? []).map(({ id, text }) => ({ unitId: id, results: RESULTS.flatMap(([start, result]) => (text.startsWith(start) ? [result] : [])) })) });
     default:

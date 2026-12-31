@@ -1,4 +1,5 @@
 import { fakeFetch, json, type FakeFetch } from "./fake-fetch";
+import { isOppositesCall, noOpposites } from "./rule-match";
 
 // The replies of the act route for a specification build (slice 11 Task 22). All values are synthetic.
 
@@ -60,7 +61,7 @@ const noRules = (body: ActBody) => sectionReply({ units: (body.units as { id: st
 export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION), suggest = () => sectionReply(NO_SUGGESTION), divide = () => startsReply(null), list = () => questionsReply([]), rules = noRules }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct" | "build-suggest" | "build-sections" | "build-checklist" | "build-rules") => ActBody[] } {
   const api = fakeFetch((_url, init) => {
     const body = JSON.parse(String(init.body)) as ActBody;
-    return body.task === "build-rules" ? rules(body) : body.task === "build-sections" ? divide(body) : body.task === "build-checklist" ? list(body) : body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : body.task === "build-suggest" ? suggest(body) : section(body);
+    return isOppositesCall(body) ? sectionReply(noOpposites(body)) : body.task === "build-rules" ? rules(body) : body.task === "build-sections" ? divide(body) : body.task === "build-checklist" ? list(body) : body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : body.task === "build-suggest" ? suggest(body) : section(body);
   });
   return { ...api, bodies: (task) => api.calls.map(({ init }) => JSON.parse(String(init.body)) as ActBody).filter((body) => body.task === task) };
 }

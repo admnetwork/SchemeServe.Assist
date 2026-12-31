@@ -645,7 +645,7 @@ Changes after the first run of the commercial combined specification (2026-12-31
   - The reply can come after an import. The page then says that the scheme already has the rule, and names the scheme. The person must compare the rule by hand in SchemeServe. Assist knows the scheme only when the import made it. For an import into another scheme, the page says that the scheme has the rule if the import ran.
   - In the first real runs, both efforts found the two planted places in the made-up text. That was so in each of the 6 runs, with no false pair. For the property specification, `max` gave 1 real pair and 0 false ones in two saved builds. `high` gave 1 real pair and 3 false ones. So the effort stays at the default of the model, `max` (`OPPOSITES_EFFORT`).
   - The false pairs of `high` are a referral and a decline of one scale. Code does not remove such a pair, because `max` does not give it. Read this again before a change of the effort.
-  - It is off (`CHECKS_OPPOSITES`) until the last runs at `max` are read. `eval/e4/README.md`, "The texts that disagree", has the steps.
+  - It is on (`CHECKS_OPPOSITES`). With `false`, no call starts. `eval/e4/README.md`, "The texts that disagree", has the steps.
   - **Limits.** A specification of more than 40,000 characters goes in parts, each one with all the rules. The call has only the rules with a condition that Assist can build. It does not have the warnings, the endorsements, or the prices.
 - **Open.** We did not build these points:
   - U14: a referral for a large change of the total sums insured, on an adjustment only.
