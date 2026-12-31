@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewWords } from "../../../test/file-viewer";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -14,6 +15,7 @@ import * as check from "../../domain/scheme-doc/other-insurer-check";
 import { pageWork } from "../synthetic/page-work";
 import { INSURER_TEXT } from "./InsurerPart";
 import { SPEC_TEXT } from "./SpecificationPanel";
+import { SPEC_ERROR } from "./useSpecification";
 import { TABLES_TEXT, TablesPanel, type TablesPanelProps } from "./TablesPanel";
 
 // The panel "Export tables" (slice 13 Task 46), with a fake SchemeServe. Each test reads the finished file. All data is made up.
@@ -278,6 +280,28 @@ describe("the file for one insurer", () => {
     expect(screen.queryByText(INSURER_TEXT.drops)).toBeNull();
     expect(screen.queryByText(INSURER_TEXT.who)).toBeNull();
     expect(screen.getByText(TABLES_TEXT.values)).toBeTruthy();
+  });
+});
+
+// Slice 19 Task 26.
+describe("the view of the Excel file", () => {
+  it("names the file, and is no download", async () => {
+    await open();
+    const { name, words } = await viewWords(TABLES_TEXT.view);
+    expect(name).toMatch(/\.xlsx$/);
+    expect(words).toContain(name);
+    expect(files).toEqual([]);
+    expect(button().disabled).toBe(false);
+  });
+
+  it("does not open a file that names another insurer", async () => {
+    vi.mocked(check.notShown).mockReturnValueOnce(["Synthetic Mutual"]);
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    tick();
+    press(TABLES_TEXT.view);
+    expect(await screen.findByText(SPEC_ERROR.notShown("Synthetic Mutual"))).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

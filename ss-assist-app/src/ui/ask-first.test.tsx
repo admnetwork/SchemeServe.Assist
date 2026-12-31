@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "../../test/dialog";
 import { openRow } from "../../test/review-rows";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeCore } from "../../test/fake-core";
@@ -237,6 +238,21 @@ describe("an open scheme", () => {
   });
 
   // Nic, 2026-12-30: no question for work that a few seconds make again.
+  // Slice 19 Task 26.
+  it("asks before it drops an edited rating file of an export", async () => {
+    await start();
+    await openScheme();
+    await changeExport();
+    fireEvent.change(panel().getByLabelText("Rating CSV files (optional)"), { target: { files: [new File(["A,B\n1,2"], "synth.csv", { type: "text/csv" })] } });
+    fireEvent.click(await panel().findByRole("button", { name: "View" }));
+    const viewer = within(await screen.findByRole("dialog", { name: "synth.csv" }));
+    fireEvent.change(viewer.getByDisplayValue("2"), { target: { value: "3" } });
+    fireEvent.click(viewer.getByRole("button", { name: "Use edits" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Start");
+    expect(title()).toBe("You have 1 rating file that you edited. Leave it?");
+  });
+
   it("does not ask for changed choices of an export, or for the panel that shows", async () => {
     await start();
     await openScheme();

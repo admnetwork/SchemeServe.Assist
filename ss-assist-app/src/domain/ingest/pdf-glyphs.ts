@@ -93,3 +93,12 @@ export function safeFontName(font: string): string | null {
 export function codePointName(char: string): string {
   return `U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 }
+
+// The state of a box of a symbol font for a drawing of the page (slice 19 Task 26). With no Unicode map in the file, pdf.js gives
+// the font code itself, such as "o", so this adds 0xF000 to it. Null for another font and for a glyph that the map does not know.
+export function symbolBox(font: string, char: string): TickState | null {
+  if (!SYMBOL_FONT.test(baseFontName(font))) return null;
+  const code = char.codePointAt(0) ?? 0;
+  const state = boxGlyph(font, code > 0x20 && code <= 0xff ? String.fromCodePoint(0xf000 + code) : char);
+  return state === "ticked" || state === "empty" ? state : null;
+}

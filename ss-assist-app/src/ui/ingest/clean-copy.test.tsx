@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../../test/dialog";
 import { leaveWork } from "../../../test/leave-work";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
+import { viewFile } from "../../../test/file-viewer";
+import { ATTACH_EDITED_TEXT } from "../../jobs/submission/quote-words";
+import { SUBMISSION_SOURCE_TEXT } from "./SubmissionSource";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
@@ -154,6 +158,58 @@ afterEach(() => {
   cleanup();
   off();
   vi.restoreAllMocks();
+});
+
+// "Use edits" on the submission in the Context card (slice 19 Task 26).
+async function useEdits(value: string) {
+  fireEvent.click(within(screen.getByRole("region", { name: "Submission text" })).getByRole("button", { name: "View secret-file.md" }));
+  const viewer = within(await screen.findByRole("dialog"));
+  fireEvent.click(viewer.getByRole("tab", { name: "Source" }));
+  fireEvent.change(viewer.getByRole("textbox", { name: "Source text" }), { target: { value } });
+  fireEvent.click(viewer.getByRole("button", { name: "Use edits" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+describe("the edited text of the submission", () => {
+  it("does not go to the case. The proposal says that the original goes, and the original shows apart", async () => {
+    choose("real");
+    await open(server());
+    await drop();
+    await reviewed();
+    expect(panel().queryByText(ATTACH_EDITED_TEXT)).toBeNull();
+    await useEdits(TEXT.replace("thatch", "slate"));
+    await reviewed();
+    expect(await panel().findByText(ATTACH_EDITED_TEXT, undefined, { timeout: 8_000 })).toBeTruthy();
+    expect((await viewFile("View secret-file.md")).text).toBe(TEXT);
+    expect((await viewFile(SUBMISSION_SOURCE_TEXT.viewText)).text).toContain("slate");
+  });
+
+  it("asks before Remove drops used edits", async () => {
+    choose("real");
+    await open(server());
+    await drop();
+    await reviewed();
+    await useEdits(TEXT.replace("thatch", "slate"));
+    await reviewed();
+    click(/^Remove the submission/);
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have a submission with your edits. Remove it?");
+    leaveWork();
+    expect(await panel().findByLabelText("Submission file")).toBeTruthy();
+  });
+
+  it("goes to the search for personal data and to the mapping, in place of the first text", async () => {
+    const api = server();
+    await open(api);
+    await drop();
+    await panel().findByText(CLEAN_TEXT.lead);
+    await useEdits(TEXT.replace("thatch", "slate"));
+    await makeCopy();
+    await signAndMap();
+    await reviewed();
+    const sent = bodies(api).flatMap(({ text, submission }) => text ?? submission ?? []);
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent.filter((text) => !text.includes("Roof: slate"))).toEqual([]);
+  });
 });
 
 describe("a submission with Hide personal data", () => {

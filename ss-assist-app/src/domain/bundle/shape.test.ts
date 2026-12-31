@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkBundle } from "./check";
 import { buildManifest } from "./manifest";
 import { readBundleFiles, ZIP_READ_MAX_BYTES } from "./read";
-import { BundleChangedError, bundleDownloads, recommendShape, SUMMARY_FILE, type BatchCount, type BundleDownload, type ShapeOptions } from "./shape";
+import { BundleChangedError, bundleDownloads, bundleFile, recommendShape, SUMMARY_FILE, type BatchCount, type BundleDownload, type ShapeOptions } from "./shape";
 import { MANIFEST_FILE, type BundleFiles, type Manifest } from "./types";
 import { ZIP_SLICE_BYTES } from "./zip";
 
@@ -202,5 +202,21 @@ describe("bundleDownloads", () => {
     ).rejects.toBeInstanceOf(BundleChangedError);
     expect(given).not.toContain("rules-1.json");
     expect(given).not.toContain(ZIP);
+  });
+});
+
+// Slice 19 Task 26: the viewer takes one file, with the check of a download.
+describe("bundleFile", () => {
+  it("gives the manifest and a batch, and nothing for another name", async () => {
+    const { files, manifest } = await largeBundle(1);
+    expect(await bundleFile(files, manifest, MANIFEST_FILE)).toBe(files.get(MANIFEST_FILE));
+    expect(await bundleFile(files, manifest, "rules-1.json")).toEqual(files.get("rules-1.json"));
+    expect(await bundleFile(files, manifest, "other.json")).toBeUndefined();
+  });
+
+  it("refuses a batch that changed after the build", async () => {
+    const { files, manifest } = await largeBundle(1);
+    const changed = new Map([...files, ["rules-1.json", new TextEncoder().encode("{}")]]);
+    await expect(bundleFile(changed, manifest, "rules-1.json")).rejects.toThrow(BundleChangedError);
   });
 });

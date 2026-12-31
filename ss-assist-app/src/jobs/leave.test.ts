@@ -26,6 +26,8 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
+  ["submission", { submission: { form: false, answers: 0, isEdited: true } }, "scheme", "a submission with your edits"],
+  ["ratingEdits", { ratingEdits: 1 }, "panel", "1 rating file that you edited"],
   ["note", { note: "text" }, "page", "a note that you did not save"],
   ["notesFile", { notesFile: true }, "page", "a file of notes that you did not download"],
   ["message", { message: true }, "page", "a message that you did not send"],
@@ -104,6 +106,9 @@ describe("the words", () => {
     expect(files.title).toBe("You have the result of an import and 2 rating files that you did not download. Close this import?");
     expect(files.lines).toHaveLength(2);
     expect(removeSubmissionQuestion({ form: false, answers: 0 })).toBeUndefined();
+    // Slice 19 Task 26: the edits of the file viewer are work of the person too.
+    expect(removeSubmissionQuestion({ form: false, answers: 0, isEdited: true })).toMatchObject({ title: "You have a submission with your edits. Remove it?", lines: ["The submission and your edits go. Assist keeps no copy."] });
+    expect(removeSubmissionQuestion({ form: false, answers: 2, isEdited: true })).toMatchObject({ title: "You have a submission with your edits and 2 answers. Remove it?", lines: ["The submission, your edits, and your answers go. Assist keeps no copy."] });
     expect(removeSubmissionQuestion({ form: true, answers: 1 })).toMatchObject({ title: "You have a quote form with 1 answer. Remove it?", leave: "Yes, remove the form" });
   });
 });

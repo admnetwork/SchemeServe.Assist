@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  canTakeEdits,
+  editedSubmission,
   CONVERT_MAX_BYTES,
   convertedSubmission,
   convertKind,
@@ -9,6 +11,7 @@ import {
   submissionKind,
   submissionSource,
   tooLargeToRead,
+  type Submission,
 } from "./submission";
 
 // Slice 5 Task 3. Phase 1 takes a .txt or .md file, or pasted text. Synthetic text only.
@@ -207,5 +210,49 @@ describe("a quote request", () => {
     const pasted = pastedSubmission(REQUEST);
     if (!pasted.ok) throw new Error("not read");
     expect(submissionSource(pasted.submission, "dev", at)).toMatchObject({ name: "Pasted quote request", path: "(pasted quote request)" });
+  });
+});
+
+// Slice 19 Task 26.
+describe("the edited text of a submission", () => {
+  const original = Object.assign(new Blob(["bytes"]), { name: "synth.docx" });
+  const docx = { name: "synth.docx", kind: "docx" as const, text: TEXT, characters: TEXT.length, original };
+
+  it("keeps the name, the kind, and the original file, and counts the new text", () => {
+    expect(editedSubmission(docx, "New text")).toEqual({ ok: true, submission: { ...docx, text: "New text", characters: 8, first: docx, isEdited: true } });
+  });
+
+  it.each(["broker.md", "broker.txt"])("keeps the first text of %s as its original, also after more edits", async (name) => {
+    const first = readSubmission(name, "Words of the broker £");
+    const once = first.ok && editedSubmission(first.submission, "One edit");
+    const twice = once && once.ok && editedSubmission(once.submission, "Two edits");
+    if (!twice || !twice.ok) throw new Error("not read");
+    expect([twice.submission.text, twice.submission.original?.name, await twice.submission.original?.text()]).toEqual(["Two edits", name, "Words of the broker £"]);
+  });
+
+  it("is the first submission again when an edit brings the first text back", () => {
+    for (const first of [docx, { name: "broker.txt", kind: "txt" as const, text: TEXT, characters: TEXT.length }]) {
+      const once = editedSubmission(first as Submission, "One edit");
+      const twice = once.ok && editedSubmission(once.submission, "Two edits");
+      expect(twice && twice.ok && twice.submission.isEdited).toBe(true);
+      expect(twice && twice.ok && editedSubmission(twice.submission, TEXT)).toEqual({ ok: true, submission: first });
+    }
+  });
+
+  it.each([
+    [" \n", "empty"],
+    ["a".repeat(SUBMISSION_MAX_CHARACTERS + 1), "too-long"],
+    ['{"answers": [], "schemeId": 1}', "kind"],
+  ])("refuses a text as a new submission does (%#)", (text, reason) => {
+    expect(editedSubmission(docx, text)).toEqual({ ok: false, reason });
+  });
+
+  it.each([
+    ["a DOCX", {}, true],
+    ["a PDF with an unread page", { kind: "pdf" as const, unreadPages: [{ page: 2 }] }, false],
+    ["a bundle", { kind: "bundle" as const }, false],
+    ["a quote request", { kind: "quote-request" as const }, false],
+  ])("can take the place of %s only when no mark holds a place in the text", (_, change, can) => {
+    expect(canTakeEdits({ ...docx, ...change } as Submission)).toBe(can);
   });
 });

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../../test/dialog";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookups } from "../../../test/fake-lookups";
 import { question, setWithPages } from "../../../test/question-set-builder";
@@ -16,7 +17,7 @@ const SCHEME = { schemeId: 40055, name: "Synthetic cargo", description: "Test on
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
 const SET = { ...setWithPages([{ ...question("Trade", "FileLookup"), text: "What is the trade?", fileLookup: "71" }]), schemeId: 40055, questionSetId: 9 };
 const base = { model: "synthetic", durationMs: 5, issues: [] };
-const lookups = () => fakeLookups([{ id: 71, displayName: "Made-up trades", organiseDirectory: null, columns: [{ position: 1, name: "Trade", dataType: "NVarChar" }], rows: [["Bakery"], ["Florist"]] }]);
+const lookups = (options?: Parameters<typeof fakeLookups>[1]) => fakeLookups([{ id: 71, displayName: "Made-up trades", organiseDirectory: null, columns: [{ position: 1, name: "Trade", dataType: "NVarChar" }], rows: [["Bakery"], ["Florist"]] }], options);
 
 function server(core: FakeLookups, start = "") {
   return fakeFetch((url, init) => {
@@ -120,6 +121,23 @@ describe("add a value to a data lookup", () => {
     fireEvent.click(panel().getByRole("button", { name: LOOKUP_ROW_TEXT.cancel }));
     expect(panel().queryByLabelText(/^New value for/)).toBeNull();
     expect(writes(core)).toEqual([]);
+  });
+
+  // Slice 19 Task 26.
+  it("shows the copy of the rows in the viewer after a write that lost rows", async () => {
+    await open(
+      lookups({
+        onWrite: (_, all) => {
+          all[0]!.rows = [];
+          return json(500, {});
+        },
+      }),
+    );
+    fireEvent.click(await confirm());
+    await panel().findByRole("button", { name: LOOKUP_ROW_TEXT.download }, { timeout: 10_000 });
+    fireEvent.click(panel().getByRole("button", { name: "View" }));
+    const viewer = within(await screen.findByRole("dialog", { name: /\.csv$/ }));
+    expect(viewer.getByDisplayValue("Florist")).toBeTruthy();
   });
 
   it("warns that the platform refuses a value with a slash", async () => {

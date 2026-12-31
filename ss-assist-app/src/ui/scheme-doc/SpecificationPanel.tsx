@@ -49,7 +49,7 @@ export const SPEC_TEXT = {
   making: "Assist makes the file.",
   markdown: "Download Markdown",
   docx: "Download DOCX",
-  view: "View Markdown",
+  view: { md: "View Markdown", docx: "View DOCX" },
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
   // Before a new read, when the summary has edits or runs.
@@ -302,12 +302,15 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                 </button>
               ))}
               {/* It has the same checks as the downloads. */}
-              <ViewButton
-                label={SPEC_TEXT.view}
-                file={() => view(summary.summary, insurerInput, build)}
-                disabled={isWriting || waits || isEmpty}
-                describedBy={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
-              />
+              {(["md", "docx"] as const).map((extension) => (
+                <ViewButton
+                  key={extension}
+                  label={SPEC_TEXT.view[extension]}
+                  file={() => view(extension, summary.summary, insurerInput, build)}
+                  disabled={isWriting || waits || isEmpty}
+                  describedBy={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
+                />
+              ))}
             </div>
             {dropped && <p role="status" className="spec__warning">{INSURER_TEXT.dropped}</p>}
             {isWriting && (

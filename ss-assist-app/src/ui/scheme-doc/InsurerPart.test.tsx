@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { viewFile } from "../../../test/file-viewer";
+import { viewFile, viewWords } from "../../../test/file-viewer";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -257,6 +257,12 @@ describe("the files", () => {
     const shown = await viewFile("View Markdown");
     expect(files).toEqual([]);
     expect(shown).toEqual(await download(SPEC_TEXT.markdown));
+    // Slice 19 Task 26: the Word file has the same check, and shows its facts only.
+    vi.mocked(check.notShown).mockReturnValueOnce(["insurer “Quillon”"]);
+    fireEvent.click(screen.getByRole("button", { name: SPEC_TEXT.view.docx }));
+    expect((await screen.findByRole("alert")).textContent).toContain("insurer “Quillon”");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await viewWords(SPEC_TEXT.view.docx)).name).toMatch(/\.docx$/);
   });
 });
 
