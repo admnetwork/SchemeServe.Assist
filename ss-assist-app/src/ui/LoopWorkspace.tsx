@@ -534,7 +534,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const isCleaning = ingest.state.kind === "cleaning";
     return {
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
-      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
+      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, plan: buildOpen && activity.plan, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
       rules: buildOpen ? rules : undefined,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,

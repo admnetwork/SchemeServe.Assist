@@ -95,10 +95,11 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
 //   import panel. sections counts the sections that Assist built.
 // - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
+// - plan: the page plan is complete, and no section is built from it.
 // - rules: the review of the rules has results, or Assist reads the rules now. running does not count this reading: it changes nothing in
 //   the build, so it holds no control outside the panel, and the question before a click protects it. The bundle does not have them, so a download or an import does not keep them.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number; running?: boolean } };
+export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number; running?: boolean } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -144,7 +145,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
   function choose(list: FileList | null) {
     const files = [...(list ?? [])];
-    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running, reading: now.reading };
+    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, plan: now.plan, running: now.running, reading: now.reading };
     if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: now.rules }), () => void take(files));
   }
 
@@ -200,8 +201,8 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
 
   // Another reference scheme, or none, starts a specification build again. A workbook build keeps the changes of the person.
   function askReference(verb: "change" | "remove", go: () => void) {
-    const { results, running } = activity.now;
-    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, running }, rules: now.rules }) : undefined, go);
+    const { results, plan, running } = activity.now;
+    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, plan, running }, rules: now.rules }) : undefined, go);
   }
 
   async function takeReference(files: File[]) {
@@ -434,7 +435,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
 type Shown = { build: SpecBuild | undefined; set: QuestionSet | undefined };
 const isSame = (a: Shown | undefined, b: Shown) => a !== undefined && a.build === b.build && a.set === b.set;
 
-function useSpecActivity({ build, result, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
+function useSpecActivity({ build, plan, result, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
   const [downloaded, setDownloaded] = useState<Shown>();
   const [sent, setSent] = useState<{ shown: Shown; bundleId: string }>();
   const shown: Shown = { build, set: result?.build.set };
@@ -442,8 +443,9 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
   const running = isBuilding(work);
   const sections = build?.pages.reduce((sum, page) => sum + page.sections.filter(({ state }) => state === "built" || state === "not-built").length, 0) ?? 0;
   const hasResults = build !== undefined && !isSame(downloaded, shown) && sections > 0;
+  const hasPlan = plan !== undefined && sections === 0;
   const bundleId = isSame(sent?.shown, shown) ? sent?.bundleId : undefined;
-  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasResults, bundleId, sections]);
+  const now = useMemo<BuildActivity>(() => ({ running, ...(hasPlan ? { plan: true } : {}), ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasPlan, hasResults, bundleId, sections]);
   return {
     now,
     actions: {

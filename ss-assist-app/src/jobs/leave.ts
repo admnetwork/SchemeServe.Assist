@@ -32,7 +32,8 @@ export type InProgress = Readonly<{
   import?: ImportWork & Readonly<{ kept: boolean }>;
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
-  build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
+  // plan: the page plan is complete, and no section is built from it.
+  build?: Readonly<{ sections: number; changes: number; plan?: boolean; running?: boolean; reading?: boolean }>;
   // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
   // decisions of the person.
   rules?: Readonly<{ decisions: number; running?: boolean }>;
@@ -110,9 +111,10 @@ const proposalItem = (number: number, exit: Exit): Item => ({
   line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
 });
 
-function buildItem({ sections, changes, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
+function buildItem({ sections, changes, plan, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
   if (sections + changes === 0 && reading) return { name: "a document that Assist reads now", line: "The read stops, and the pages that Assist read go." };
-  if (sections + changes === 0) return running ? { name: "a build that runs now", line: "The build stops, and its plan and its sections go." } : undefined;
+  if (sections + changes === 0 && running) return { name: "a build that runs now", line: "The build stops, and its plan and its sections go." };
+  if (sections + changes === 0) return plan ? { name: "a page plan that you did not build", line: "The plan goes. To get a plan again, the model must make a new one, and that can take 2 minutes or more." } : undefined;
   if (sections === 0) {
     return { name: `a build with ${plural(changes, "change", "changes")}`, line: "The build and your changes go. To keep the build, finish its import, or download its bundle." };
   }
