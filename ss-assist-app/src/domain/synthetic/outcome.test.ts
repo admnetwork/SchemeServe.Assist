@@ -390,6 +390,18 @@ describe("syntheticCase", () => {
     ])).toEqual([{ questionName: "Stock_Value_Total", value: "0.3" }]);
   });
 
+  it("adds the cells of a column with no loss, and gives no total for a cell in another form", () => {
+    const totalOf = (...cells: string[]) => {
+      const read = syntheticCase(smallSet(), cells.map((value, row) => ({ questionName: `Stock_Value_Row#${row}`, value })), makeScenario(), "Quotation");
+      return read.answers.find(({ questionName }) => questionName === "Stock_Value_Total")?.value ?? read.unread?.get("Stock_Value_Total");
+    };
+    expect(totalOf("0.004", "0.004")).toBe("0.008");
+    expect(totalOf("9007199254740993", "0.5", "0.5")).toBe("9007199254740994");
+    expect(totalOf("-1.25", "1")).toBe("-0.25");
+    expect(totalOf("100", "200")).toBe("300");
+    expect(totalOf("1,000", "2")).toMatch(/not a plain number/);
+  });
+
   it("does not know the endorsements of an earlier record", () => {
     expect(syntheticCase(smallSet(), sent, makeScenario({ quoteType: "Renewal" }), "Quotation").endorsements).toBeNull();
   });
