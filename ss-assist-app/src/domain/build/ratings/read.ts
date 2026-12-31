@@ -9,6 +9,7 @@ import { clashOf } from "./item-clash";
 import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { factOf } from "./choice";
+import { addPoints } from "./rate-points";
 import { itemIds } from "./item-id";
 import { hasNumber, hasOneNumber, otherText } from "./normal-rate";
 import { openWords } from "./price-text";
@@ -377,7 +378,7 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
   });
   const sectionOf = (id: string) => read.units.get(id)?.unit.sectionId ?? [];
   found.spec.items = markAdded(
-    found.spec.items,
+    addPoints(found.spec.items, ratedCovers(read, set).flatMap((cover) => pricedCover(cover, { fixedCovers }) ?? []), set),
     ({ id }) => [...givenOf].flatMap(([own, given]) => (own.id === id ? unitsOf(given).flatMap(sectionOf) : [])),
     (section) => states.flatMap(({ unit }) => (unit.sectionId === section ? [unit.text] : [])),
   );

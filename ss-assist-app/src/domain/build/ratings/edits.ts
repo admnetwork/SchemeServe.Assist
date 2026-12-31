@@ -1,4 +1,5 @@
 import type { Basis, Cell, CellState, Match, RatingItem, RatingSpec } from "./items";
+import { followRows } from "./rate-points";
 import { withoutCovers } from "./slice-sums";
 import { PLAIN_NUMBER } from "./source-numbers";
 
@@ -53,7 +54,7 @@ function cellIndex(item: RatingItem, { label, when }: CellRef): number {
   return named.length === 1 ? named[0] : (named.find((index) => same(item.cells[index].when, when)) ?? -1);
 }
 
-export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, toCome: _toCome, ...state }: Cell): CellState {
+export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, toCome: _toCome, plus: _plus, ...state }: Cell): CellState {
   return state;
 }
 
@@ -197,7 +198,7 @@ const numberOf = (edit: RatingEdit): string[] => (edit.kind === "result" && edit
 function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: CellRef }>): void {
   const cell = item.cells[at];
   if (edit.kind === "result") {
-    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), edited: true, ...edit.to };
+    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), ...(cell.plus === undefined ? {} : { plus: cell.plus }), edited: true, ...edit.to };
     return;
   }
   cell.edited = true;
@@ -270,6 +271,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     }
     return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
+  spec.items.forEach(followRows);
   followSources(spec, left);
   // A cover refers when the person chose it, when its limits are for the total, or when the person left out its only price.
   const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
