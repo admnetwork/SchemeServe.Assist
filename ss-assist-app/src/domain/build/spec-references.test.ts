@@ -32,7 +32,8 @@ describe("referencesOf", () => {
     ["See 1.1 Hulls.", ["1.1 Hulls"]],
     ["The hull, as per 1.1", ["1.1 Hulls"]],
     ["The hull (\u00a71.1)", ["1.1 Hulls"]],
-    ["Part 3 says which boats we refuse.", ["Part 3. Boats we refuse"]],
+    ["The boats that we refuse are in Part 3.", ["Part 3. Boats we refuse"]],
+    ["See Part 3 or Part 1.", ["Part 3. Boats we refuse", "1.1 Hulls", "1.2 Engines"]],
     ["The lists are in Part 1.", ["1.1 Hulls", "1.2 Engines"]],
     ["Section 1.1 of this specification has the hulls.", ["1.1 Hulls"]],
   ])("reads: %s", (text, titles) => {
@@ -46,7 +47,7 @@ describe("referencesOf", () => {
   // An amount, a date, and a part of another document are no reference. The numbers here are also numbers of sections.
   describe("with sections whose numbers can be amounts", () => {
     const titlesOf = (text: string) => {
-      const sections = specSections(`# Boat scheme\n\n${["1. Boats", "1.1 Hulls", "1.2 Engines", "1.5 Sails", "1.15 Rigging", "2. Rating", "2.5 Loads", "3. Crew"].map((title) => `## ${title}\n\nText.\n\n`).join("")}## 4. Form\n\n${text}\n`);
+      const sections = specSections(`# Boat scheme\n\n${["1. Boats", "1.1 Hulls", "1.2 Engines", "1.5 Sails", "1.15 Rigging", "2. Rating", "2.5 Loads", "3. Crew", "8. Liability"].map((title) => `## ${title}\n\nText.\n\n`).join("")}## 9. Form\n\n${text}\n`);
       return referencesOf(sections, sections.at(-1)!).references?.map(({ title }) => title) ?? [];
     };
 
@@ -64,8 +65,25 @@ describe("referencesOf", () => {
       "Section 3 in the policy wording applies.",
       "A conviction under section 3(2).",
       "The form is part 1 of 3.",
+      "Has the landlord served a Section 8 notice?",
+      "Is a section 8 notice in force?",
+      "Has a notice under the Housing Act 1988 been served under section 8?",
+      "Is there a section 3 agreement?",
+      "Was it served in section 8 form?",
+      "Institute Yacht Clauses, clause 3",
+      "See clause 3 (policy wording)",
+      "The policy wording says in section 3 what crew means.",
+      "Schedule 1 part 2",
+      "The parts at 1.5, and labour at 2.5.",
+      "Spare parts 1.2",
+      "Parts 1.5 and labour 2.5",
+      "Section 3 says who is crew.",
     ])("finds nothing in: %s", (text) => {
       expect(titlesOf(text)).toEqual([]);
+    });
+
+    it.each(["For the crew, see section 3.", "The crew is in section 3.", "Use the list in section 3 for each boat.", "The table at paragraph 3 has them.", "The crew of section 3 below.", "The crew, as in clause 3.", "As per section 3.", "The policy is for a year. The crew is in section 3."])("reads: %s", (text) => {
+      expect(titlesOf(text)).toEqual(["3. Crew"]);
     });
 
     it("reads only the first number when the next one is an amount", () => {

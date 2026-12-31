@@ -1,19 +1,23 @@
 import { headingText, linesOf, ownTitle, type SpecSection } from "./spec-sections";
 
-// The other parts of a specification that the text of a section names by number, such as "the list of hulls in 1.1" or "as part 3 gives". The call
+// The other parts of a specification that the text of a section names by number, such as "the list of hulls in 1.1" or "see part 3". The call
 // of a section gets only its own section, so it cannot see the answers of such a list. Code finds the number and gives the text of that
 // section to the calls that build and correct the section. The text is for reference only: the call of the other section builds its questions.
 //
 // A missed reference only leaves the call as it was, and a false one gives it the wrong text. So a number is a reference only when a section of the
 // specification has it, and when the words around it clearly name a place:
-// - "section 3", "part 3", "sections 1.1 and 1.2". A part of another document, such as "section 3 of the Act", is no reference.
+// - A whole number, such as "section 3" or "part 3", only when the text points at it: after "see", "in", "as", "as per", or "the table at", or before
+//   "below" or "above". The next words must not make it a name, such as "section 8 notice". The sentence must not speak of another document, such as
+//   an Act or a policy.
+// - "section 1.1", "sections 1.1 and 1.2". A part of another document, such as "section 1.1 of the Act", is no reference.
 // - A number with a dot directly after a word for a place in a text, or after that word and "in" or "at": "table 1.1", "the list in 1.1", "the
-//   list (1.1)". Also after "see" at the start of a clause, "as per", and the section sign.
+//   list (1.1)". Also after "see" at the start of a clause, "as per", and the section sign. "Parts" can be goods, so "part 1.1" is no reference.
 // A number with a dot after only "in", "at", "from", "under", or "to" can be an amount or a date, so it is no reference.
 // "Part 3" is the text under the heading "Part 3", when the specification has such headings. In each other case it is section 3 with the
 // sections under it.
 //
 // Limits:
+// - "Section 3 has the crew" does not clearly point inside this specification, so it is no reference.
 // - "Hulls are in 1.1" and "the excess from 1.1" have no word for a place, so they are no reference.
 // - A name with no number, such as "see the list of hulls", is no reference.
 // - A specification with no heading has no numbers, so it has no reference.
@@ -33,8 +37,8 @@ const NUMBER = String.raw`\d{1,3}(?:\.\d{1,3})*`;
 const DOTTED = String.raw`\d{1,3}(?:\.\d{1,3})+`;
 const JOIN = String.raw`\s*(?:(?:,|&|-|–|\band\b|\bor\b|\bto\b)\s*)+`;
 const END = String.raw`(?![\d%]|\.\d)`;
-const WORDED = new RegExp(String.raw`\b(section|part|chapter|clause)(s?)\s+(${NUMBER}(?:${JOIN}${NUMBER})*)${END}`, "gi");
-const PLACE = String.raw`\b(?:lists?|tables?|sections?|parts?|chapters?|clauses?|paragraphs?|paras?|headings?|appendix|annex)`;
+const WORDED = new RegExp(String.raw`\b(section|part|chapter|clause|paragraph)(s?)\s+(${NUMBER}(?:${JOIN}${NUMBER})*)${END}`, "gi");
+const PLACE = String.raw`\b(?:lists?|tables?|sections?|chapters?|clauses?|paragraphs?|paras?|headings?|appendix|annex)`;
 // "The list of hulls in 1.1", and not "the list of boats rated at 1.2".
 const LINK = String.raw`(?:[ \t]+(?:(?:of[ \t]+(?:(?:the|our|all)[ \t]+)?[a-z]+[ \t]+)?in|at)[ \t]+|[ \t]*\([ \t]*|[ \t]+)`;
 // "We often see 1.5" is no reference, so "see" must start a clause.
@@ -52,6 +56,16 @@ const OF_ANOTHER = [
   /^[\s,(]*(?:\p{L}[\p{L}'’-]*\s+){1,6}(?:Act|Regulations|Order|Directive)\b/u,
 ];
 const AFTER_ANOTHER = new RegExp(String.raw`\b${DOCUMENT}(?:['’]s)?(?:\s+\d{4})?[\s,(]*$`, "i");
+// The words that point at a whole number. "See part 3 or part 1" points at both.
+const POINTS_AT = new RegExp(String.raw`\b(?:see(?:\s+also)?|in|as(?:\s+per)?|(?:lists?|tables?)\s+at)\s+(?:(?:section|part|chapter|clause|paragraph)s?\s+${NUMBER}${JOIN})*$`, "i");
+const NEAR = /^[ \t]+(?:below|above)\b/i;
+// A sentence that speaks of another document. A new line starts a sentence only in a list or a table.
+const SPEAKS_OF_ANOTHER = new RegExp(String.raw`\b(?:${DOCUMENT}|wordings|clauses|notices?|leases?|statutes?|law)\b|\bschedule\s+\d`, "i");
+const SENTENCE_END = /[.!?]["”’)]?\s|\n\s*(?:\n|[|*•-]|\d+[.)]\s)/g;
+const sentenceAt = (text: string, at: number): string => {
+  const ends = [...text.matchAll(SENTENCE_END)].map((found) => found.index + found[0].length);
+  return text.slice(ends.filter((end) => end <= at).at(-1) ?? 0, ends.find((end) => end > at) ?? text.length);
+};
 const TITLE_NUMBER = new RegExp(String.raw`^(${NUMBER})\.?\s`);
 const NAMED_HEADING = /^(section|part|chapter|clause)\s+(\d{1,3})\b/i;
 const HEADING_MARK = /^ {0,3}(?:#{1,6}[ \t]|\*\*|__)/;
@@ -126,9 +140,16 @@ function mentionsIn(text: string, sections: readonly SpecSection[]): Mention[] {
   const worded = [...text.matchAll(WORDED)].flatMap((found): Mention[] => {
     const [whole, word, plural, list] = found as unknown as [string, string, string, string];
     const end = found.index + whole.length;
-    if (isOther(found.index, end)) return [];
+    const isWhole = list.split(new RegExp(JOIN, "i")).some((number) => !number.includes("."));
+    if (isOther(found.index, end) || (!isWhole && word.toLowerCase() === "part")) return [];
+    const first = new RegExp(`^${NUMBER}`).exec(list)![0];
     // "As section 1, 2 boats at most" names section 1 only.
-    return [{ at: found.index, word: word.toLowerCase(), list: plural !== "" || endsWell(list, end) ? list : new RegExp(`^${NUMBER}`).exec(list)![0] }];
+    const isAll = endsWell(list, end) || (!isWhole && plural !== "");
+    if (isWhole) {
+      const isPointedAt = POINTS_AT.test(text.slice(Math.max(0, found.index - 100), found.index)) || NEAR.test(text.slice(end));
+      if (!isPointedAt || SPEAKS_OF_ANOTHER.test(sentenceAt(text, found.index)) || (!isAll && !endsWell(first, end - list.length + first.length))) return [];
+    }
+    return [{ at: found.index, word: word.toLowerCase(), list: isAll ? list : first }];
   });
   const bare = [...text.matchAll(BARE)].flatMap((found): Mention[] => {
     const end = found.index + found[0].length;
