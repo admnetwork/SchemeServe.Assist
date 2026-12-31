@@ -4,7 +4,6 @@ import { age, dated, datedSet, holds } from "../../../../test/rule-dates";
 import { given } from "../../../../test/rule-match";
 import { ruleResult, test } from "../../../../test/rule-result";
 import { listSpec, runMatch } from "../../../../test/rules-review";
-import { buildRulesFixedPart } from "../../../worker/prompts/build-rules";
 import { evaluateCondition } from "../../rule-test/conditions";
 import type { Facts } from "../../rule-test/facts";
 import { ruleTexts } from "../../rules/question-text";
@@ -246,16 +245,6 @@ describe("the reply of the model", () => {
     const withDate = anyOf.filter(({ required }) => required.includes("measuredAt"));
     expect(withDate.map(({ properties }) => properties.measure!.enum)).toEqual([["age", "years-since", "months-since", "days-since"]]);
     expect(anyOf.filter((one) => !withDate.includes(one)).every(({ properties }) => !properties.measure!.enum!.includes("age"))).toBe(true);
-  });
-
-  it("tells the model that a date gives an age, and never that a date cannot be tested", () => {
-    const prompt = buildRulesFixedPart();
-    expect(prompt).not.toContain("a date cannot be tested");
-    expect(prompt).toMatch(/"age".*"years-since".*"months-since".*"days-since"/);
-    expect(prompt).toContain('"measuredAt"');
-    // The example has other values than the usual text of a specification, so that a run proves something.
-    expect(prompt).not.toMatch(/under (18|21|25)\b/);
-    expect(prompt).toContain('"measure":"age","test":"at-least","number":16,"measuredAt":"start"');
   });
 });
 

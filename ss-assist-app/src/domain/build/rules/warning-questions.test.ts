@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import specification from "../../../../eval/e4/specification.txt?raw";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { specification } from "../../../../test/property-owners-spec";
+import { perfectBuild } from "../../../../test/property-owners-build";
 import { rule } from "../../../../test/property-owners-set";
 import { kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
 import { checklistOf, kennel, q, rows } from "../../../../test/spec-kennel";

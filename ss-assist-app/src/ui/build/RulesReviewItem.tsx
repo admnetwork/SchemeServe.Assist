@@ -6,7 +6,7 @@ import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
 import { cellsOf, coveredText, allRowsText, isJoined, isOnlyRows, narrowerTexts, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
-import { NO_DRAFT, QuestionForm, type QuestionPlace, type WriteQuestion } from "./RulesQuestionForm";
+import { QuestionDraftNote, QuestionForm, type QuestionPlace, type WriteQuestion } from "./RulesQuestionForm";
 import { RULES_TEXT } from "./rules-review-text";
 import { EndorsementWording } from "./EndorsementWording";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -27,7 +27,9 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
+  // Makes the failed call for the missing questions again. It is absent when no such call failed. row and groupId get the focus.
+  askFacts?: (row: Row | undefined, groupId?: string) => void;
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -281,7 +283,6 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const { run, insurers, titles, canRead, groupOf } = context;
   const { id, can, choice, rule, kind, reason, open } = row;
   const [isAdding, setAdding] = useState(false);
-  const [draft, setDraft] = useState(NO_DRAFT);
   const addId = useId();
   const accept = acceptText(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
@@ -394,10 +395,11 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
           <span className="mapping-row__source">{RULES_TEXT.readAgainNote}</span>
         </div>
       )}
+      {can.question && !isAdding && <QuestionDraftNote draft={context.questionDrafts.get(id)} />}
       {can.question && isAdding && (
         <div id={addId}>
           <AddQuestion row={row} label={label} context={context} />
-          <QuestionForm rows={[row]} name={label} places={context.places} canAsk={context.canAsk} draft={draft} onDraft={setDraft} onWrite={context.write} />
+          <QuestionForm rows={[row]} name={label} places={context.places} canAsk={context.canAsk} draft={context.questionDrafts.get(id)} onDraft={(next) => context.setQuestionDraft(id, next)} onWrite={context.write} />
         </div>
       )}
     </>

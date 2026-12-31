@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
+import "../../../test/dialog";
+import { FileAccessProvider } from "../parts/file-access";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
 import { MANY_BATCHES } from "../../jobs/export/words";
 import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
@@ -369,6 +372,48 @@ describe("ExportPanel rating lookups", () => {
     await screen.findByText("1 rating file read.");
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
     expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [text], picked: [] });
+  });
+
+  // Slice 19 Task 26: the edited text takes the place of the file, so Read checks it as a new file.
+  it("shows a rating file, and gives the edited text to Read", async () => {
+    const onRead = vi.fn();
+    const onUnsent = vi.fn();
+    render(
+      <FileAccessProvider accessGroup="Administrators">
+        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} onUnsent={onUnsent} />
+      </FileAccessProvider>,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["A,B\n1,2"], "synth-rating.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    const edit = async (from: string, to: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "View" }));
+      const viewer = within(await screen.findByRole("dialog", { name: "synth-rating.csv" }));
+      fireEvent.change(viewer.getByDisplayValue(from), { target: { value: to } });
+      fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await edit("2", "3");
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    // A second edit that brings the first text back leaves no edit.
+    await edit("3", "2");
+    expect(onUnsent.mock.lastCall![1]).toBe(0);
+    await edit("2", "3");
+    // The used edits are work of the person, so a click that drops them asks.
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    const files = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);
+    for (const [drop, verb] of [
+      [() => fireEvent.change(files, { target: { files: [new File(["C"], "other.csv", { type: "text/csv" })] } }), "Replace"],
+      [() => fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" })), "Remove"],
+    ] as const) {
+      drop();
+      const ask = within(screen.getByRole("alertdialog"));
+      expect(ask.getByRole("heading").textContent).toBe(`You have 1 rating file that you edited. ${verb} it?`);
+      fireEvent.click(ask.getByRole("button", { name: "Stay here" }));
+    }
+    expect((screen.getByRole("checkbox", { name: "Lookups" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead.mock.calls[0]![2].ratingFiles[0].trim().split(/\r?\n/)).toEqual(["A,B", "1,3"]);
   });
 
   it("lets the person pick lookups of the account, and reads again with the picks", () => {

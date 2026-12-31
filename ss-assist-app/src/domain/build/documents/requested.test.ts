@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadE4 } from "../../../../eval/e4/build";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { propertyOwners } from "../../../../test/property-owners-spec";
+import { perfectBuild } from "../../../../test/property-owners-build";
 import { rewordedBuild, withKey } from "../../../../test/documents-build";
 import { specSections } from "../spec-sections";
 import type { QuestionSet } from "../../question-set/types";
@@ -18,7 +18,7 @@ const set = withKey(perfectBuild());
 // The same build with other words, so that code is not certain of all matches.
 const reworded = rewordedBuild();
 const policySchedule = (own: QuestionSet, needs: ScheduleNeeds): DocumentLayout => makeSchedule(own, needs).layout;
-const { sections } = loadE4();
+const { sections } = propertyOwners();
 const { items, intros, mentions } = readRequests(sections);
 const schedule = policySchedule(set, scheduleNeeds(items));
 const statement = statementOfFact(set).layout;

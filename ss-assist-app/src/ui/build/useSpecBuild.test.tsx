@@ -193,6 +193,32 @@ it("keeps the options of the person and the other sections when a section that i
   expect(hook.result.current.corrections?.build).toBe(hook.result.current.build);
 });
 
+it("says that the call for the questions of the rules did not end, after a failure and after a stop, until one ends", async () => {
+  const rule = SPEC.split("\n").find((line) => line.split(" ").length > 3)!;
+  let next: () => Response | Promise<Response> = () => json(500, { error: "failed" });
+  const api = specAct({ suggest: (body) => ("facts" in body ? next() : sectionReply({ suggestions: [], notes: [] })) });
+  const { hook } = open(api);
+  act(() => hook.result.current.makePlan());
+  await waitFor(() => expect(hook.result.current.plan).toBeDefined());
+  act(() => hook.result.current.confirm());
+  await waitFor(() => expect(hook.result.current.suggest?.missing).toEqual([]));
+  await waitFor(() => expect(hook.result.current.work).toBeUndefined());
+  const ask = () => act(() => void hook.result.current.suggestFor([{ text: rule, sectionTitle: "1. Proposer", lead: null, start: SPEC.indexOf(rule), fact: "No question gives the port." }]));
+  expect(hook.result.current.factsFailed).toBeUndefined();
+  ask();
+  await waitFor(() => expect(hook.result.current.work).toBeUndefined());
+  expect(hook.result.current.factsFailed).toBe(true);
+  next = () => new Promise(() => undefined);
+  ask();
+  expect(hook.result.current.factsFailed).toBeUndefined();
+  act(() => hook.result.current.stop());
+  expect(hook.result.current.factsFailed).toBe(true);
+  next = () => sectionReply({ suggestions: [], notes: [] });
+  ask();
+  await waitFor(() => expect(hook.result.current.work).toBeUndefined());
+  expect(hook.result.current.factsFailed).toBeUndefined();
+});
+
 it("asks one time for the questions of the rules that need a fact, and takes a question that the person wrote", async () => {
   const rule = SPEC.split("\n").find((line) => line.split(" ").length > 3)!;
   const suggestion = { quotes: [rule], question: "In which port is the boat?", controlType: "DropDown", options: ["North", "Other"], table: null, page: null, reason: "A rule needs the port." };

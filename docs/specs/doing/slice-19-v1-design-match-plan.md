@@ -194,13 +194,40 @@ Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of 
 One function decides who can edit, from the access group and the place of the file. The default is that `Administrators` and `AdmSuperUsers` can edit (Nic, 2026-12-30). Only these two groups can open Assist. The table can limit a place to `AdmSuperUsers`, or to no one.
 
 - [ ] Each kind opens from each place where Assist makes or loads such a file.
-- [ ] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
-- [ ] `Use edits` runs the same checks as a new file.
-- [ ] A close with edits asks first.
-- [ ] A clean copy of a document stays read only, because an edit can put personal data back.
-- [ ] One table in the code lists each place, and who can edit there. A test covers each row.
-- [ ] A CSV above 5,000 rows is read only. A long text shows its first part. The download is always whole.
-- [ ] A list for Nic names each place, with a proposed answer for who can edit.
+- [x] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
+- [x] `Use edits` runs the same checks as a new file.
+- [x] A close with edits asks first.
+- [x] A clean copy of a document stays read only, because an edit can put personal data back.
+- [x] One table in the code lists each place, and who can edit there. A test covers each row.
+- [x] A CSV above 5,000 rows is read only. A long text shows its first part. The download is always whole.
+- [x] A list for Nic names each place, with a proposed answer for who can edit.
+
+**State, 2026-12-31:** built on `feat/s19-file-viewer`, with tests. The first box is open for three reasons:
+
+- The zip of the lookups above 25 MB has no `View`. Assist writes it as a stream.
+- The files of "Build a scheme" have the `View` of Task 25 only. They have no `Use edits`, and some loaded files there have no `View`. Another builder had that folder.
+- "Sanitise data" shows the text of a PDF or a Word file, and not the original. Assist does not keep the original there.
+
+`pnpm designs` gives a picture of each kind in Chromium, in light and in dark: `ViewMarkdown`, `ViewCsv`, `ViewJson`, `ViewPdf`, and the same names with `Dark`. Assist draws a PDF with pdf.js, because the security policy of the page does not let a frame show a file. When a PDF does not hold its Wingdings font, Assist draws each box that the glyph map knows, ticked or empty. Another sign of that font still shows as a letter.
+
+`Use edits` is on a submission, on a document of "Sanitise data", and on a rating file of an export. A submission with an unread page, or with more than one file, does not have it. The marks of such a submission hold places in the text.
+
+The case gets the original of an edited submission, and not the edits. The proposal says so. Used edits count as work of the person, so a click that drops them asks first. An edit of a CSV changes only the bytes of that cell. A CSV above 100 columns is read only.
+
+**Question for Nic: who can edit in each place?** The code has the default now. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
+
+| Place | Now | Proposal |
+|---|---|---|
+| Submission, document of "Sanitise data", rating file for an export | Both groups | Both groups |
+| Build specification, loaded endorsements | Both groups | Both groups |
+| Product specification, list of what the build cannot take | Both groups | Both groups. An edit has no second check for the name of another insurer |
+| Exported endorsements, made-up submission, chat report | Both groups | Both groups |
+| Rating files after an import | Both groups | Both groups |
+| Export summary, build summary, import result | Both groups | No one, because they are records of a run |
+| Usage report | Both groups | No one, because it is a record |
+| Notes file, copy of the lookup rows | Both groups | No one, because a person restores the rows from them |
+| Clean copy | No one | No one |
+| Bundle files, import map, Excel tables, original of a submission | No one | No one. The viewer cannot edit these kinds |
 
 **Dependencies:** Task 24, Task 25. **Size:** L.
 

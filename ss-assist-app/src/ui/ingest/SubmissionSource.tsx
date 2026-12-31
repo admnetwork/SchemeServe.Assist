@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { QuoteSpan } from "../../domain/ingest/review";
 import type { Submission } from "../../domain/ingest/submission";
-import { markdownDocument } from "../../domain/office/file-document";
-import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { fileDocument, textDocument, type FileDocument } from "../../domain/office/file-document";
+import { FILE_VIEWER_TEXT, ViewButton, type UseEdits } from "../parts/FileViewer";
 
 // The submission in part 1 Context, open in its own source card (N11 of slice 19). It shows from the drop on, so the person
 // can read it while the model works. The canvas note factsreview gives the marks. The quote of the selected fact or
@@ -11,6 +11,7 @@ import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 
 export const SUBMISSION_SOURCE_TEXT = {
   label: "Submission text",
+  viewText: "View the text of the submission",
   note: "The quote of the selected fact is marked.",
 } as const;
 
@@ -19,7 +20,9 @@ export type SubmissionSourceProps = {
   // Absent before the review. No fact is there to select.
   marks?: readonly QuoteSpan[];
   // The document of the person, for its View button.
-  file?: Pick<Submission, "name" | "kind">;
+  file?: Pick<Submission, "name" | "kind" | "original">;
+  // Present when the edited text can take the place of the submission.
+  edits?: UseEdits;
 };
 
 const NO_MARKS: readonly QuoteSpan[] = [];
@@ -40,7 +43,15 @@ export function markedText(text: string, marks: readonly Pick<QuoteSpan, "start"
   return out;
 }
 
-export function SubmissionSource({ text, marks, file }: SubmissionSourceProps) {
+const JSON_TYPE = "application/json";
+
+const originalDocument = async (original: NonNullable<Submission["original"]>, kind: Submission["kind"]): Promise<FileDocument> =>
+  // The original of an edited text is a text too.
+  kind !== "pdf" && kind !== "docx"
+    ? textDocument(original.name, await original.text(), "submission-original")
+    : fileDocument({ name: original.name, type: original.type, content: new Uint8Array(await original.arrayBuffer()), place: "submission-original" });
+
+export function SubmissionSource({ text, marks, file, edits }: SubmissionSourceProps) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // jsdom has no scrollIntoView.
@@ -49,8 +60,16 @@ export function SubmissionSource({ text, marks, file }: SubmissionSourceProps) {
   return (
     <section className="submission-source" aria-label={SUBMISSION_SOURCE_TEXT.label} data-clarity-mask="true">
       {marks !== undefined && <p className="submission-source__note">{SUBMISSION_SOURCE_TEXT.note}</p>}
-      {/* Only a Markdown file has a formatted view (slice 19 Task 25). "Sanitise data" has its own View. */}
-      {file?.kind === "markdown" && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${file.name}`} file={() => markdownDocument(file.name, text, "submission")} />}
+      {file && (
+        <div className="export-row">
+          {file.original && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${file.original.name}`} file={() => originalDocument(file.original!, file.kind)} />}
+          <ViewButton
+            label={file.original ? SUBMISSION_SOURCE_TEXT.viewText : `${FILE_VIEWER_TEXT.view} ${file.name}`}
+            file={() => (file.kind === "quote-request" ? fileDocument({ name: file.name, type: JSON_TYPE, content: text, place: "submission" }) : textDocument(file.name, text, "submission"))}
+            edits={edits}
+          />
+        </div>
+      )}
       <div ref={box} className="submission-source__text">
         {markedText(text, marks ?? NO_MARKS)}
       </div>

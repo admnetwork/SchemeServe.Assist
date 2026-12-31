@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadE4 } from "../../../../eval/e4/build";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { propertyOwners } from "../../../../test/property-owners-spec";
+import { perfectBuild } from "../../../../test/property-owners-build";
 import { rewordedBuild, rewordedSections, withKey } from "../../../../test/documents-build";
 import { validSet } from "../../../../test/question-set-builder";
 import { specSections } from "../spec-sections";
@@ -28,7 +28,7 @@ describe("reviewDocuments", () => {
     const own = review();
     expect(own.counts).toEqual({ total: 63, built: 51, uncertain: 4, needsDecision: 10, notBuilt: 2 });
     // With the words of the specification in the questions, only the texts and one item are open.
-    expect(review({}, documentDefaults(withKey(perfectBuild()), loadE4().sections)).counts).toEqual({ total: 63, built: 53, uncertain: 0, needsDecision: 8, notBuilt: 2 });
+    expect(review({}, documentDefaults(withKey(perfectBuild()), propertyOwners().sections)).counts).toEqual({ total: 63, built: 53, uncertain: 0, needsDecision: 8, notBuilt: 2 });
     expect(choiceCount(NO_CHOICES)).toBe(0);
     for (const kind of ["statement", "schedule"] as const) expect(checkFile(fileOf(own, kind), set)).toEqual([]);
   });

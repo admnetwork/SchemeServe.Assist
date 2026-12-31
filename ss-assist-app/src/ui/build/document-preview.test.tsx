@@ -2,8 +2,8 @@
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { fillTokens, textsOf } from "../../../test/fill-document";
-import { loadE4 } from "../../../eval/e4/build";
-import { perfectBuild } from "../../../eval/e4/perfect-build";
+import { propertyOwners } from "../../../test/property-owners-spec";
+import { perfectBuild } from "../../../test/property-owners-build";
 import { documentDefaults, NO_CHOICES, reviewDocuments, type ReviewChoices } from "../../domain/build/documents/review";
 import { sampleAnswers } from "../../domain/build/documents/sample";
 import { writeDocument } from "../../domain/build/documents/write";
@@ -45,7 +45,7 @@ it.each([
   ["the changes of a person", keyed(), CHANGED],
   ["each type of question", everyType(), NO_CHOICES],
 ] as const)("shows the text of the file: %s", (_, set, choices) => {
-  const { documents } = reviewDocuments(documentDefaults(set, loadE4().sections), choices);
+  const { documents } = reviewDocuments(documentDefaults(set, propertyOwners().sections), choices);
   for (const { layout } of Object.values(documents)) {
     const { container } = render(<DocumentPreview layout={layout} set={set} />);
     for (const [view, recordType] of [["A new policy", "Policy"], ["On an adjustment", "Adjustment"]] as const) {
@@ -60,7 +60,7 @@ it.each([
 
 it("has the mark of made-up answers, two properties, and no token", () => {
   const set = keyed();
-  const { layout } = reviewDocuments(documentDefaults(set, loadE4().sections), NO_CHOICES).documents.statement;
+  const { layout } = reviewDocuments(documentDefaults(set, propertyOwners().sections), NO_CHOICES).documents.statement;
   const { container } = render(<DocumentPreview layout={layout} set={set} />);
   expect(container.textContent).toContain("Made-up answers");
   expect(container.textContent).toMatch(/1.*2/);
@@ -69,7 +69,7 @@ it("has the mark of made-up answers, two properties, and no token", () => {
 
 it("marks each part that prints on an adjustment only", () => {
   const set = keyed();
-  const { layout } = reviewDocuments(documentDefaults(set, loadE4().sections), NO_CHOICES).documents.schedule;
+  const { layout } = reviewDocuments(documentDefaults(set, propertyOwners().sections), NO_CHOICES).documents.schedule;
   const { container } = render(<DocumentPreview layout={layout} set={set} />);
   expect(container.textContent).not.toMatch(/Date of this change|change in premium/);
   fireEvent.click(within(container).getByRole("button", { name: "On an adjustment" }));

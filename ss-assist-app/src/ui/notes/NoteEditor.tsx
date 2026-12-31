@@ -1,12 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { noteOf, noteState, shortItemName, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
 import { noteFit, sameNotes } from "../../domain/notes/table";
+import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import { numberText } from "../case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
+import { ViewButton } from "../parts/FileViewer";
 import { useGrow } from "../useGrow";
 import { MicrophoneButton, MicrophoneLine } from "../voice/Microphone";
 import type { RecordingBrowser } from "../voice/recording";
@@ -342,11 +344,18 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
               {NOTE_TEXT.load}
             </button>
           )}
-          {files.map((entry, index) => (
-            <button key={index} type="button" className="small-button" onClick={() => download(entry)}>
-              {files.length === 1 ? NOTE_TEXT.download : `${NOTE_TEXT.download}, save ${index + 1} of ${files.length}`}
-            </button>
-          ))}
+          {files.map((entry, index) => {
+            const which = files.length === 1 ? "" : `, save ${index + 1} of ${files.length}`;
+            const { name, type, bytes } = entry.file;
+            return (
+              <Fragment key={index}>
+                <button type="button" className="small-button" onClick={() => download(entry)}>
+                  {`${NOTE_TEXT.download}${which}`}
+                </button>
+                <ViewButton label={`${NOTE_TEXT.view}${which}`} file={() => fileDocument({ name, type, content: bytes, place: "notes-file" })} />
+              </Fragment>
+            );
+          })}
           {files.length > 0 && <p className="note-editor__file">{NOTE_TEXT.fileUse}</p>}
         </div>
       )}

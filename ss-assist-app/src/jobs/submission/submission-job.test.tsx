@@ -6,6 +6,7 @@ import { page, q, setOf, yesNo } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { useConfirm } from "../useConfirm";
 import { caseTarget, type Purpose } from "./adjustment-offer";
+import { EDITS_WAIT, REFUSAL } from "./drop-words";
 import { openSummary } from "./facts-review";
 import { confirmTextOf, quoteResultOf } from "./quote-words";
 import { decisionTargets, openDecisions } from "./submission-status";
@@ -109,7 +110,7 @@ function open(hold?: Promise<void>) {
     });
     return { ingest, quote, drop };
   });
-  const posts = (path: string) => core.calls.filter(({ url }) => url === `${DEV}${path}`);
+  const posts = (path: string) => core.calls.filter(({ url }) => url === `${DEV}${path}` || url === path);
   return { said, posts, now: () => view.result.current };
 }
 
@@ -203,6 +204,36 @@ describe("a submission with the hooks of the job only", () => {
     await waitFor(() => expect(now().quote.progress?.kind).toBe("finished"));
     act(() => now().ingest.clear());
     expect(now().ingest.state.kind).toBe("empty");
+  });
+
+  // Slice 19 Task 26: "Use edits" of the file viewer.
+  it("starts again on the edited text, with the checks of a new one, and with no answer of the old one", async () => {
+    const page = open();
+    const { now, posts } = page;
+    await readyToConfirm(page);
+    const before = posts("/apps/assist/api/act").length;
+    act(() => expect(now().ingest.takeEdits!("  ")).toBe(REFUSAL.empty));
+    expect([now().ingest.state.kind, now().ingest.ownAnswers > 0, posts("/apps/assist/api/act").length]).toEqual(["ready", true, before]);
+    const edited = `${TEXT}\nOne more synthetic line.`;
+    act(() => expect(now().ingest.takeEdits!(edited)).toBeUndefined());
+    await waitFor(() => expect(posts("/apps/assist/api/act").length).toBeGreaterThan(before));
+    expect(String(posts("/apps/assist/api/act")[before]!.init.body)).toContain("One more synthetic line.");
+    await waitFor(() => expect(now().ingest.state).toMatchObject({ kind: "ready", submission: { text: edited } }));
+    expect(now().ingest.ownAnswers).toBe(0);
+    expect(posts("/quote")).toHaveLength(0);
+  });
+
+  it("does not take edits while the quote runs", async () => {
+    const hold = deferred<void>();
+    const page = open(hold.promise);
+    const { now } = page;
+    await readyToConfirm(page);
+    act(() => now().quote.confirm());
+    await waitFor(() => expect(now().quote.progress?.kind).toBe("running"));
+    act(() => expect(now().ingest.takeEdits!("New text")).toBe(EDITS_WAIT));
+    expect(now().ingest.state.kind).toBe("ready");
+    act(() => hold.resolve());
+    await waitFor(() => expect(now().quote.progress?.kind).toBe("finished"));
   });
 
   it("removes the submission after a write that did not start", async () => {

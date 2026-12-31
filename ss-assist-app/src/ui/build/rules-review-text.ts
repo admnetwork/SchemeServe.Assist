@@ -213,7 +213,7 @@ export const RULES_TEXT = {
   acceptWithout: "Build it without that part",
   // For a text that can be about all the rows. Each part of it has a condition, so nothing is left out.
   acceptRows: "Build it for each row",
-  rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match.",
+  rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match. With no rows, or with an empty answer, this rule does nothing.",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",
@@ -264,6 +264,7 @@ export const RULES_TEXT = {
     "maybe-same": "These rules can be the same rule. Which one do you keep?",
   },
   keep: (rule: string) => `Keep: ${rule}`,
+  alreadyOut: (rule: string, kept: string) => `You already left out “${rule}” for “${kept}”.`,
   keepBoth: "Keep the two rules",
   // For a screen reader, because each pair has the same button.
   keepBothOf: (names: readonly string[]) => `Keep the two rules: ${names.join(", and ")}`,

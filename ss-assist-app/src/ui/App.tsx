@@ -21,6 +21,7 @@ import { CHAT_META_NAME, CHAT_META_ON } from "../domain/chat/flag";
 import { loadClarity, pageClarityProjectId, startClarity, type ClarityLoader } from "./clarity";
 import { DebugProvider, hasAssistGroup } from "./debug";
 import { LoopWorkspace, type SessionHistory } from "./LoopWorkspace";
+import { FileAccessProvider } from "./parts/file-access";
 import { ReadOnlyProvider } from "./read-only";
 import { SignIn } from "./SignIn";
 import { ThemeProvider } from "./theme";
@@ -306,17 +307,19 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               </p>
             )}
             {/* A new session gets a new loop, so no message or proposal of an earlier session stays. */}
-            <LoopWorkspace
-              key={identity.revision}
-              session={view.session}
-              fetch={send}
-              onSessionEnded={() => sessionEnded(view.session)}
-              askLeave={askLeave}
-              onHistory={setHistory}
-              onHome={setHome}
-              chat={chat}
-              userName={user.status === "ready" ? user.name : undefined}
-            />
+            <FileAccessProvider accessGroup={identity.accessGroup}>
+              <LoopWorkspace
+                key={identity.revision}
+                session={view.session}
+                fetch={send}
+                onSessionEnded={() => sessionEnded(view.session)}
+                askLeave={askLeave}
+                onHistory={setHistory}
+                onHome={setHome}
+                chat={chat}
+                userName={user.status === "ready" ? user.name : undefined}
+              />
+            </FileAccessProvider>
           </div>
         </ReadOnlyProvider>
       );

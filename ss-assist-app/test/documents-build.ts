@@ -1,5 +1,5 @@
-import { loadE4 } from "../eval/e4/build";
-import { perfectBuild } from "../eval/e4/perfect-build";
+import { propertyOwners } from "./property-owners-spec";
+import { perfectBuild } from "./property-owners-build";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import type { QuestionSet } from "../src/domain/question-set/types";
 
@@ -24,4 +24,4 @@ export function rewordedBuild(): QuestionSet {
   return set;
 }
 
-export const rewordedSections = (): SpecSection[] => loadE4().sections.map((section) => ({ ...section, text: section.text.replace("correspondence address, contact details", "correspondence address, contact information") }));
+export const rewordedSections = (): SpecSection[] => propertyOwners().sections.map((section) => ({ ...section, text: section.text.replace("correspondence address, contact details", "correspondence address, contact information") }));

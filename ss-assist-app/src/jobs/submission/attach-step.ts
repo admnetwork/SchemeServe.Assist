@@ -34,7 +34,8 @@ export const ATTACH_STEP_TEXT = {
 
 // The file that the upload sends, under the submission's own name. With the original bytes of a dropped file, such as a
 // PDF or a DOCX, it sends those bytes under the dropped name. Without them it sends the text as Assist read it, in
-// UTF-8: a dropped .txt or .md keeps its name, and pasted text has the fixed name.
+// UTF-8: a dropped .txt or .md keeps its name, and pasted text has the fixed name. For an edited submission, the first text
+// is the original.
 // The file name of the transcript of a bundle (Task 18f). A bundle has no original file, so the attach uploads its
 // transcript, with the file headers, in UTF-8.
 export const BUNDLE_FILE_NAME = "submission-bundle.txt";
@@ -43,7 +44,8 @@ export const BUNDLE_FILE_NAME = "submission-bundle.txt";
 export const PASTED_REQUEST_FILE_NAME = "pasted-quote-request.json";
 
 export function submissionFile(submission: Submission, original?: OriginalFile): UploadFile {
-  if (original !== undefined) return { name: uploadFileName(original.name), content: original };
+  // An edited paste has its first text as the original. It keeps the fixed name.
+  if (original !== undefined) return { name: submission.kind === "pasted" ? PASTED_FILE_NAME : uploadFileName(original.name), content: original };
   if (submission.kind === "bundle") return { name: BUNDLE_FILE_NAME, content: new Blob([submission.text], { type: "text/plain" }) };
   // A quote request keeps its .json name. A pasted one gets a fixed name.
   if (submission.kind === "quote-request") {

@@ -24,10 +24,10 @@ export function suggestionFor(text: string, [first = "", ...others]: readonly st
 export const VET: Suggestion = { ...suggestionFor("", [""]), at: 0 };
 
 export type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
-export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; gives?: readonly string[]; onFacts?: (facts: readonly MissingFact[]) => void; pictures?: { page: number; start: number; end: number }[] };
+export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; gives?: readonly string[]; failsFacts?: number; onFacts?: (facts: readonly MissingFact[]) => void; pictures?: { page: number; start: number; end: number }[] };
 
 // The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
-export async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions: known = [], gives, onFacts, isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
+export async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions: known = [], gives, onFacts, failsFacts = 0, isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
     const body = JSON.parse(String(init.body)) as RulesInput;
@@ -42,10 +42,13 @@ export async function open(text: string, replies: Replies = {}, { answer = () =>
   function Page({ given, isReady }: { given: QuestionSet; isReady: boolean }) {
     const [accepted, setAccepted] = useState<string[]>([]);
     const [suggestions, setSuggestions] = useState(known);
+    // The first calls for the missing questions fail.
+    const [asked, setAsked] = useState(0);
     const suggested = useMemo(
-      () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]),
+      () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, factsFailed: asked > 0 && asked <= failsFacts, accept: (id: string) => setAccepted((old) => [...old, id]),
         suggestFor: (facts: readonly MissingFact[]) => {
           onFacts?.(facts);
+          setAsked((old) => old + 1);
           if (gives !== undefined) setSuggestions([suggestionFor(text, gives)]);
           return true;
         },
@@ -56,7 +59,7 @@ export async function open(text: string, replies: Replies = {}, { answer = () =>
           setAccepted((old) => [...old, result.id]);
           return { id: result.id };
         } }),
-      [accepted, given, suggestions],
+      [accepted, given, suggestions, asked],
     );
     const now = fits && accepted.length > 0 ? FULL : given;
     const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set: now, pictures, suggested });

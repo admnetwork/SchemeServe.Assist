@@ -56,6 +56,13 @@ async function checkedBatch(files: BundleFiles, { file, sha256 }: Manifest["batc
   return bytes;
 }
 
+// One file of the bundle by its name, for the viewer: the manifest, or a batch with the same check as in a download.
+export async function bundleFile(files: BundleFiles, manifest: Manifest, name: string): Promise<Uint8Array | undefined> {
+  if (name === MANIFEST_FILE) return files.get(name);
+  const batch = manifest.batches.find(({ file }) => file === name);
+  return batch && checkedBatch(files, batch);
+}
+
 // The downloads of the bundle in the chosen shape: the manifest, each batch in the order of the manifest, then
 // summary.md. A batch file that fails its hash stops the downloads with BundleChangedError.
 // buildManifest gives files that make the bytes of a batch only when asked, so the bytes of one batch at a time are in

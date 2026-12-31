@@ -93,6 +93,24 @@ it("names a wording that the person typed and did not use, before a new file dro
   expect(screen.getByLabelText<HTMLTextAreaElement>(RULES_TEXT.typed.fields.text).value).toBe("The roof must be sound.");
 });
 
+it("names a question that the person typed and did not add, before a new file, another reference scheme, or a reload drops it", async () => {
+  const quote = "Refer a property over 100 years old";
+  const lacking = given(quote, { anyOf: [], untested: "No question gives the age", untestedKinds: ["missing-fact"] });
+  const { onActivity, drop } = await build({ answers: { rules: (body) => json(200, { reply: replyFor((body as unknown as RulesInput).units, { "Ask each property": [lacking] }), model: "synth-model", durationMs: 1, issues: [] }) } });
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Add a question/ }));
+  fireEvent.change(screen.getByLabelText(/^Question$/), { target: { value: "How old is the property?" } });
+  await waitFor(() => expect(onActivity.mock.lastCall![0].rules).toMatchObject({ questions: 1 }));
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  drop();
+  expect(screen.getByRole("alertdialog").textContent).toContain("1 question that you did not add. Replace");
+  answer(/^Stay here/);
+  await chooseReference();
+  expect(screen.getByRole("alertdialog").textContent).toContain("1 question that you did not add. Change the reference scheme?");
+  answer(/^Stay here/);
+  expect(screen.getByLabelText<HTMLInputElement>(/^Question$/).value).toBe("How old is the property?");
+});
+
 it("still asks about the review after a download with no rules", async () => {
   const { onActivity, drop } = await build();
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));

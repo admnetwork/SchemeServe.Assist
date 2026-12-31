@@ -32,7 +32,7 @@ import { offeredLookups } from "../../domain/change/lookups";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
-import { BundleChangedError, bundleDownloads, recommendShape, type BatchCount, type BundleShape } from "../../domain/bundle/shape";
+import { BundleChangedError, bundleDownloads, bundleFile, recommendShape, type BatchCount, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch, type ManifestUnit, type SourceId } from "../../domain/bundle/types";
 import type { Source, SourceRecord } from "../../domain/proposal";
@@ -226,6 +226,8 @@ export type SchemeExport = {
   onRead: (version: QuestionSetVersion, kinds: readonly BundleKind[], extras: ExportExtras) => void;
   onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
+  // The bytes of one file of the plan, for the viewer. Undefined when there is no such file, or when it changed.
+  onViewFile?: (name: string) => Promise<Uint8Array | undefined>;
 };
 
 type ExportOptions = {
@@ -806,6 +808,20 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
     [state, jobs, download],
   );
 
+  // One file of the plan, for the viewer. It is no download, so the bundle still waits for one.
+  const viewFile = useCallback(async (id: number, name: string): Promise<Uint8Array | undefined> => {
+    const last = lastRead.current;
+    if (!last || last.id !== id) return undefined;
+    try {
+      return await bundleFile(last.built.files, last.built.manifest, name);
+    } catch (error) {
+      if (!mounted.current || lastRead.current !== last) return undefined;
+      setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
+      lastRead.current = undefined;
+      return undefined;
+    }
+  }, []);
+
   // A new scheme shows the panel idle. The state of another scheme does not show.
   const stateFor = useCallback((id: number): ExportState => (id === schemeId ? state : { status: "idle" }), [schemeId, state]);
 
@@ -814,6 +830,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
     onRead: (version, kinds, extras) => void read(id, version, kinds, extras),
     onChoose: (cut) => void choose(id, cut),
     onDownload: (shape, summary) => void downloadPlan(id, shape, summary),
+    onViewFile: (name) => viewFile(id, name),
   });
 
   // The read queue of the session. Other read panels of the open scheme use it too, so one queue paces every read.

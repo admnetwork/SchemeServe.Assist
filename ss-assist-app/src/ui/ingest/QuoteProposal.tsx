@@ -30,6 +30,7 @@ import {
   dateNotes,
   messageLines,
   periodLine,
+  ATTACH_EDITED_TEXT,
   POSTMAN_NOTE_TEXT,
   postmanLines,
   purposeText,
@@ -291,6 +292,7 @@ function AttachStepRow({ step, result, write }: StepRowProps) {
     <StepCard step={step} label={QUOTE_PROPOSAL_VIEW_TEXT.attachLabel} included={write.attachIncluded} locked={locked} result={result} onChange={write.setAttachIncluded}>
       <p className="proposal-part__text">{purposeText(write).attachSummary}</p>
       {write.isFromCleanCopy && <p className="proposal-part__text">{CLEAN_TEXT.attach}</p>}
+      {write.isFromEdits && <p className="proposal-part__text">{ATTACH_EDITED_TEXT}</p>}
       <LandsOn step={step}>{QUOTE_PROPOSAL_VIEW_TEXT.newRecord}</LandsOn>
       <BeforeAfter boxes={stepBoxes(step, write)} />
       {step.dependsOn && step.dependsOn.length > 0 && (

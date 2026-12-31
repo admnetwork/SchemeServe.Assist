@@ -4,8 +4,8 @@ import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, type BundleShape } from "../../domain/bundle/shape";
-import { markdownDocument } from "../../domain/office/file-document";
-import type { BundleKind } from "../../domain/bundle/types";
+import { fileDocument, markdownDocument } from "../../domain/office/file-document";
+import { MANIFEST_FILE, type BundleKind } from "../../domain/bundle/types";
 import { EXPORT_KINDS, type ExportDone, type ExportState } from "../../jobs/export/useExport";
 import { SMALLEST_MEGABYTES, useExportChoices, type ExportChoicesOptions } from "../../jobs/export/useExportChoices";
 import {
@@ -31,7 +31,10 @@ import { useDebug } from "../debug";
 import { Chevron, JobIcon, LockIcon, StageIcon, WarningIcon } from "../icons";
 import { plural } from "../text";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
-import { ViewButton } from "../parts/FileViewer";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { ViewButton, ViewFiles } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -121,6 +124,7 @@ export const EXPORT_PANEL_TEXT = {
   summary: `Add ${SUMMARY_FILE}`,
   files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
   download: "Download",
+  filesInUse: "A run uses the files now. Wait for its end, then press Use edits again.",
   viewSummary: "View summary",
   // Slice 10 Task 17.
   ratingFile: "Rating CSV files (optional)",
@@ -295,7 +299,10 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
   const { state, plan, done, making, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
-  useUnsent(choices.hasUnsent, onUnsent);
+  // Only the edits of a rating file need a question before a leave. The other choices are quick to do again.
+  const edited = choices.editedFileCount;
+  useUnsent(choices.hasUnsent, onUnsent, edited);
+  const leaving = useLeave();
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -353,6 +360,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
         </h1>
         <LoopStrip stages={stagesOf(state)} />
       </PanelHeader>
+      <LeaveBox leaving={leaving} />
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
       <div className="export-flags">
         <span className="export-flags__item">
@@ -394,7 +402,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           <div className="export-choices">
             {EXPORT_KINDS.map((kind) => (
               <label key={kind} className="export-grid__item">
-                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => choices.holdKind(kind, event.target.checked)} />
+                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={({ target }) => {
+                    const on = target.checked;
+                    // A clear of Lookups drops the rating files.
+                    leaving.ask(kind === "lookups" && !on ? dropQuestion("remove", { ratingFileEdits: edited }) : undefined, () => choices.holdKind(kind, on));
+                  }} />
                 <span>{KIND_LABELS[kind]}</span>
               </label>
             ))}
@@ -412,9 +424,21 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               accept=".csv,text/csv"
               multiple
               disabled={busy}
-              onChange={(event) => choices.takeRatingFiles(event.target.files ?? [])}
+              onChange={({ target }) => {
+                const files = [...(target.files ?? [])];
+                // After "Stay here", the control must not name the files that Assist did not take.
+                leaving.ask(dropQuestion("replace", { ratingFileEdits: edited }), () => choices.takeRatingFiles(files), () => (target.value = ""));
+              }}
             />
             {choices.ratingFileCount > 0 && <p className="compare__note">{`${plural(choices.ratingFileCount, "rating file", "rating files")} read.`}</p>}
+            <ViewFiles
+              names={choices.ratingFiles.map(({ name }) => name)}
+              open={(name) => {
+                const file = choices.ratingFiles.find((one) => one.name === name);
+                return file && fileDocument({ name, type: "text/csv", content: file.text, place: "rating-upload" });
+              }}
+              editsOf={(name) => ({ use: ({ content }) => (choices.editRatingFile(choices.ratingFiles.findIndex((one) => one.name === name), content as string) ? undefined : EXPORT_PANEL_TEXT.filesInUse) })}
+            />
             <p className="compare__note">{EXPORT_PANEL_TEXT.ratingFileNote}</p>
           </div>
         )}
@@ -740,6 +764,15 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 </button>
                 {done?.summaryText !== undefined && <ViewButton label={EXPORT_PANEL_TEXT.viewSummary} file={() => markdownDocument(SUMMARY_FILE, done.summaryText!, "export-summary")} />}
               </div>
+              {options.onViewFile && !building && (
+                <ViewFiles
+                  names={[MANIFEST_FILE, ...plan.batchList.map(({ file }) => file)]}
+                  open={async (name) => {
+                    const content = await options.onViewFile?.(name);
+                    return content && fileDocument({ name, type: "application/json", content, place: "export-bundle" });
+                  }}
+                />
+              )}
               {making && <WorkingLine text={makingText(making)} className="compare__note" />}
               {done && (
                 <div role="status" className="banner banner--all-done">

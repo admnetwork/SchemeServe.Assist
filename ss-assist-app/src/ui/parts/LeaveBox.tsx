@@ -12,14 +12,16 @@ type Props = {
   opener?: RefObject<HTMLElement | null>;
   // Runs when that control is gone, so that the focus does not go to the page.
   onNoOpener?: () => void;
+  // The open modal dialog that asks. The browser makes the rest of the page inert, so the question must be inside the dialog.
+  within?: RefObject<HTMLElement | null>;
 };
 
-export function LeaveBox({ leaving, ...rest }: Props) {
+export function LeaveBox({ leaving, within, ...rest }: Props) {
   const { question, stay, leave } = leaving;
-  return question === undefined ? null : createPortal(<Box question={question} onStay={stay} onLeave={leave} {...rest} />, document.body);
+  return question === undefined ? null : createPortal(<Box question={question} onStay={stay} onLeave={leave} {...rest} />, within?.current ?? document.body);
 }
 
-function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "leaving"> & { question: LeaveQuestion; onStay: () => void; onLeave: () => void }) {
+function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "leaving" | "within"> & { question: LeaveQuestion; onStay: () => void; onLeave: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const last = useRef<HTMLButtonElement>(null);
@@ -36,7 +38,7 @@ function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "lea
 
   useLayoutEffect(() => {
     const pressed = opener?.current ?? document.activeElement;
-    const behind = [...document.body.children].filter((element) => element !== layer.current && !element.hasAttribute("inert"));
+    const behind = [...(layer.current?.parentElement ?? document.body).children].filter((element) => element !== layer.current && !element.hasAttribute("inert"));
     for (const element of behind) element.setAttribute("inert", "");
     first.current?.focus();
     release.current = () => {

@@ -84,7 +84,8 @@ describe("the hashes", () => {
     expect(await e4InputHash(loadE4())).toBe("0bb04bf400e704e66612a0c51528eefc32ef3cb122bacbfbf7af1d9964b90092");
     // Real calls measure this prompt.
     // Changed on 2026-12-31 from b192bea9. A suggestion has the words of each rule that needs it, and a related answer is not sufficient.
-    expect(await e4SuggestPromptHash()).toBe("afd9efcde31efea499ca95939efa03c776a6d3e6ed3db2aac6b6e55ff232b1e8");
+    // Changed on 2026-12-31 from afd9efcd. The call after the reading of the rules gives the facts that no question gives.
+    expect(await e4SuggestPromptHash()).toBe("bf8f6284502bacedd8d8c4cfea32119cb04fa47eb6c9cf97d449afb0e05a9b33");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     // The lines of a specification with later sentences have a hash of their own, so the other saved lines stay comparable.
     const input = { sections: [], pages: [] };

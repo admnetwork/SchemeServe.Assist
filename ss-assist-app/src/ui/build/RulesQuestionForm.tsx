@@ -12,14 +12,21 @@ export type QuestionPlace = { value: string; text: string; page: string | null; 
 // Asks the question for the rules. It gives why the build cannot have it, or null.
 export type WriteQuestion = (rows: readonly Row[], question: WrittenQuestion) => NotWritten | null;
 
-// The words that the person typed. They stay outside the form, so a closed form does not lose them.
+// The words that the person typed. The review holds them (useRulesReview.ts), so a closed form, a search, or a filter does not lose them.
 export type QuestionDraft = { text: string; type: string; answers: string; place: string; selected: readonly string[] };
-export const NO_DRAFT: QuestionDraft = { text: "", type: "DropDown", answers: "", place: "", selected: [] };
+const NO_DRAFT: QuestionDraft = { text: "", type: "DropDown", answers: "", place: "", selected: [] };
+// A place or a rule that the person selected has no typed words.
+export const hasWords = ({ text, answers }: QuestionDraft): boolean => `${text}${answers}`.trim() !== "";
+
+// Says at a closed form that it has words.
+export function QuestionDraftNote({ draft }: { draft: QuestionDraft | undefined }) {
+  return draft !== undefined && hasWords(draft) ? <p className="compare__note">{QUESTION_TEXT.notAdded}</p> : null;
+}
 
 // rows: the rules that can need the question. With one rule there is nothing to select.
-type Props = { rows: readonly Row[]; labels?: ReadonlyMap<string, string>; name: string; places: readonly QuestionPlace[]; canAsk: boolean; draft: QuestionDraft; onDraft: (next: QuestionDraft) => void; onWrite: WriteQuestion };
+type Props = { rows: readonly Row[]; labels?: ReadonlyMap<string, string>; name: string; places: readonly QuestionPlace[]; canAsk: boolean; draft: QuestionDraft | undefined; onDraft: (next: QuestionDraft | undefined) => void; onWrite: WriteQuestion };
 
-export function QuestionForm({ rows, labels, name, places, canAsk, draft, onDraft, onWrite }: Props) {
+export function QuestionForm({ rows, labels, name, places, canAsk, draft = NO_DRAFT, onDraft, onWrite }: Props) {
   const id = useId();
   const [problem, setProblem] = useState<string>();
   const { text, type, answers, place, selected } = draft;
@@ -40,7 +47,7 @@ export function QuestionForm({ rows, labels, name, places, canAsk, draft, onDraf
         event.preventDefault();
         if (!isReady) return;
         const failed = onWrite(own, { question: text, controlType: type, options: type === "DropDown" ? answers.split("\n") : [], table: where.table, page: where.page });
-        if (failed === null) onDraft(NO_DRAFT);
+        if (failed === null) onDraft(undefined);
         else setProblem(QUESTION_TEXT.problem(failed, text.trim()));
       }}
     >

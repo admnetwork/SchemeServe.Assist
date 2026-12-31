@@ -27,20 +27,21 @@ Merged in this branch:
 - `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
 - `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
-- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Later merges have `a48ff675`, `a8c18cac`, `5e5b4d0d`, and `0831768a`: the person sees each word of a price that the rating does not use.
-- `feat/slice-18-age-and-wording` at `c8a95499`: the rules on an age or a period, and the wording of an endorsement that the person types. The person can also write a question for the rules that need a fact.
+- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Later merges have `a48ff675`, `a8c18cac`, `5e5b4d0d`, `0831768a`, and `c124b7a2`: the person sees each word of a price that the rating does not use.
+- `feat/slice-18-age-and-wording` at `03cd536d`: the rules on an age or a period, and the wording of an endorsement that the person types. The person can also write a question for the rules that need a fact.
+- `feat/slice-19` at `2ec257f4`: the file viewer.
 - `main` at `5a14a18c`, which has slice 19 with the rules view in `src/jobs/rules/`. An earlier merge, `962da35a`, has `4d2a11f3`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
-- Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merges of `c8a95499` and `0831768a`.
+- Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests by name passed after the last merge. These tests include the guards that only the full suite runs.
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
 - A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - The final review of `87b1495b` found nothing Critical or Required. Its three Optional points are done. One Nit stays: a cell of a rating that refers can also have a rule that declines the same cases. Assist then still makes the referral, and the case has the two rules.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge the last small change of the rules builder, and the changes from its review. Then run the full gate one time.
+Next step: run the full gate one time. No merge is open.
 
 ## Phase 1: Facts and an honest page
 
@@ -350,7 +351,7 @@ Result of the view of Task 8c:
 
 Changes after the first complete run of the property specification (2026-12-31):
 
-- **A rule with no question.** The group `missing-fact` first offers "Add one question for these rules", and then "Leave all out". The person selects the rules, and writes the question, its answers, and its place. `writeQuestion` in `spec-suggest.ts` checks it, and puts it in the build as an accepted suggestion. Assist then reads the texts again. The typed words stay when the form closes.
+- **A rule with no question.** The group `missing-fact` first offers "Add one question for these rules", and then "Leave all out". The person selects the rules, and writes the question, its answers, and its place. `writeQuestion` in `spec-suggest.ts` checks it, and puts it in the build as an accepted suggestion. Assist then reads the texts again. The typed words stay when the form closes, or when a search or a filter hides it. `RulesActivity.questions` counts each form with typed words that the person did not add. Then a new file, another reference scheme, a reload, or a click that leaves the page asks first, and names the question. A download or an import does not end this work, because no bundle has the question. A question needs a letter or a number, and the question and its answers get the check for unsafe HTML that a wording gets. When the call for the missing questions fails, or the person stops it, the page says so. It then has a button to ask again, and does not say that there is no suggested question.
 - **One more call.** After the reading, one `build-suggest` call gets only the rules that still need a fact, each with its missing fact. The declines come first. Each text is in one such call only. A failed call adds nothing, and the person can still write the question.
 - The prompt of `build-suggest` now says that a rule cannot test an address, a postcode, a name, or a free text. In the run, the model left out the question for the country because the address can give it. No live run proves the new prompt yet.
 - **All the rows.** When `all-rows` is the only open kind, the conditions test each part of the text. The first answer is then "Build it for each row", and the page says what it does.

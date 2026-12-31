@@ -5,7 +5,7 @@ import { pacedReads, type ReadPace, type ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { DOCX_MIME } from "../../domain/office/docx";
-import { markdownDocument, type FileDocument } from "../../domain/office/file-document";
+import { fileDocument, type FileDocument } from "../../domain/office/file-document";
 import { buildDocx, buildFileName, buildMarkdown, type BuildVersion } from "../../domain/scheme-doc/build-layout";
 import { specification, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
 import { docxTexts, markdownTexts, notShown, type OtherInsurerSearch } from "../../domain/scheme-doc/other-insurer-check";
@@ -220,17 +220,17 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
       ),
     [make],
   );
-  // Gives the Markdown file for the viewer, or undefined when a check stops it. The document still waits for its download.
+  // Gives the file for the viewer, or undefined when a check stops it. The document still waits for its download.
   const view = useCallback(
-    async (summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
+    async (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
       let made: FileDocument | undefined;
       // The line about an earlier download stays.
       const before = file.kind === "done" ? file : NO_FILE;
-      const use = (name: string, _bytes: Uint8Array, markdown: string | undefined): FileState => {
-        if (markdown !== undefined) made = markdownDocument(name, markdown, "specification");
+      const use = (name: string, bytes: Uint8Array, markdown: string | undefined): FileState => {
+        made = fileDocument({ name, type: markdown === undefined ? DOCX_MIME : "text/markdown", content: markdown ?? bytes, place: "specification" });
         return before;
       };
-      await make(use, "md", summary, insurer, build);
+      await make(use, extension, summary, insurer, build);
       return made;
     },
     [make, file],

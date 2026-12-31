@@ -29,12 +29,17 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
   ["rules", { rules: { decisions: 2, drafts: 1 } }, "view", "a review of the rules with 2 decisions and 1 wording that you did not use"],
   ["rules", { rules: { decisions: 0, drafts: 2 } }, "view", "a review of the rules with 2 wordings that you did not use"],
+  ["rules", { rules: { decisions: 0, questions: 1 } }, "view", "a review of the rules with 1 question that you did not add"],
+  ["rules", { rules: { decisions: 2, drafts: 1, questions: 2 } }, "view", "a review of the rules with 2 decisions, 1 wording that you did not use and 2 questions that you did not add"],
+  ["rules", { rules: { decisions: 0, questions: 1, running: true } }, "view", "a review of the rules with 1 question that you did not add"],
   ["rules", { rules: { decisions: 0, running: true } }, "view", "rules that Assist reads now"],
   ["rules", { rules: { decisions: 2, running: true } }, "view", "a review of the rules with 2 decisions"],
   ["documents", { documents: 2 }, "view", "2 changes to the documents"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
+  ["submission", { submission: { form: false, answers: 0, isEdited: true } }, "scheme", "a submission with your edits"],
+  ["ratingFileEdits", { ratingFileEdits: 1 }, "panel", "1 rating file that you edited"],
   ["note", { note: "text" }, "page", "a note that you did not save"],
   ["notesFile", { notesFile: true }, "page", "a file of notes that you did not download"],
   ["message", { message: true }, "page", "a message that you did not send"],
@@ -110,6 +115,12 @@ describe("the words", () => {
     expect(dropQuestion("replace", { rules: { decisions: 1 } })!.title).toBe("You have a review of the rules with 1 decision. Replace it?");
   });
 
+  it("say that a typed question goes, and how to keep it", () => {
+    const [line] = leaveQuestion("view", { rules: { decisions: 0, questions: 1 } })!.lines;
+    expect(line).toMatch(/To keep a question that you typed, add it first\. No bundle has a question that you did not add\.$/);
+    expect(line).not.toMatch(/wording/);
+  });
+
   it("do not say that the build stops when only the reading of the rules stops", () => {
     const { lines } = leaveQuestion("view", { rules: { decisions: 0, running: true } })!;
     expect(lines[0]).toMatch(/^The reading stops/);
@@ -132,6 +143,9 @@ describe("the words", () => {
     expect(files.title).toBe("You have the result of an import and 2 rating files that you did not download. Close this import?");
     expect(files.lines).toHaveLength(2);
     expect(removeSubmissionQuestion({ form: false, answers: 0 })).toBeUndefined();
+    // Slice 19 Task 26: the edits of the file viewer are work of the person too.
+    expect(removeSubmissionQuestion({ form: false, answers: 0, isEdited: true })).toMatchObject({ title: "You have a submission with your edits. Remove it?", lines: ["The submission and your edits go. Assist keeps no copy."] });
+    expect(removeSubmissionQuestion({ form: false, answers: 2, isEdited: true })).toMatchObject({ title: "You have a submission with your edits and 2 answers. Remove it?", lines: ["The submission, your edits, and your answers go. Assist keeps no copy."] });
     expect(removeSubmissionQuestion({ form: true, answers: 1 })).toMatchObject({ title: "You have a quote form with 1 answer. Remove it?", leave: "Yes, remove the form" });
   });
 });
