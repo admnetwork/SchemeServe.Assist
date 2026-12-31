@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { readOf } from "../../../../test/rating-fixed";
 import { caseOf, COVERS, netsOf, rate, school, set } from "../../../../test/rating-school";
-import { changeResult, changeSumOf, leaveOut, type RatingEdit } from "./edits";
+import { changeResult, changeSumOf, leaveOut, placeOf, referCover, undoEdit, type RatingEdit } from "./edits";
 import { ratingReferrals } from "./hand-over-ratings";
 import type { GivenMatch } from "./reply";
 import { reviewRating, withTax } from "./review";
@@ -213,5 +213,101 @@ describe("The bands of a rate on the full sum of each property", () => {
   it("give no note for a sum of the policy", () => {
     const got = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${rows(" of the full sales")}${FOOT}`, set, (id) => ({ covers: [COVERS[2]!], items: [slices(id, "Tickets", "TicketSales", FULL), ...others(id)] }));
     expect([got.spec.items[0]?.bands?.used, noteOf(review(got)), asked(review(got))]).toEqual(["full", [], []]);
+  });
+});
+
+// The item of a renewal or an adjustment comes in place of the item of a new policy. So its referral is for that type of quote only.
+describe.each([["renewal", "Renewal"], ["adjustment", "Adjustment"]] as const)("Slices for one type of quote only: %s", (type, recordType) => {
+  const text = `${LEAD}\n\n- First £20,000 of each stable: £3.00 for each £1,000\n- Above that for each stable: £1.00 for each £1,000\n- ${recordType} first £20,000: £2.00 for each £1,000\n- ${recordType} above that: £0.50 for each £1,000`;
+  const typed = (id: UnitId) => {
+    const item = slices(id, "Stables", "Yard_StableSI", [`- ${recordType} first`, `- ${recordType} above`]);
+    return { ...item, appliesTo: type, cells: item.cells.map((cell, index) => ({ ...cell, value: ["2.00", "0.50"][index]! })) };
+  };
+  const got = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${text}${FOOT}`, set, (id) => ({ covers: COVERS.slice(0, 1), items: [slices(id), typed(id), ...others(id)] }));
+  const own = got.spec.items.find(({ appliesTo }) => appliesTo === type)!;
+
+  it("ask with a block", () => {
+    expect([got.aside, got.wrong, asked(review(got)).map(({ sums, blocks }) => [sums, blocks])]).toEqual([[], [], [[[own.id], true]]]);
+  });
+
+  it.each([["the refer button", referCover(got.spec, [], own.id)], ["the total", changeSumOf(got.spec, [], [own.id], "total")]] as const)("refer each of these quotes, and no other one, for %s", (_, edits) => {
+    const found = review(got, [...edits]);
+    expect([asked(found), found.faults, found.notEqual, found.noPrice, netsOf(found)]).toEqual([[], [], [], [], ["120.00"]]);
+    const rules = ratingReferrals(found);
+    expect(rules.map((rule) => rule.recordType)).toEqual([recordType, recordType]);
+    expect(rules.flatMap(({ result }) => result.rules.map(([first]) => [first!.column, first!.operator, first!.testValue]))).toEqual([["StableSI", "Less_Than_Or_Equal_To", "20000"], ["StableSI", "Greater_Than_Or_EqualTo", "20000.01"]]);
+  });
+
+  it("refer nothing for each property", () => {
+    const found = review(got, changeSumOf(got.spec, [], [own.id], "each"));
+    expect([asked(found), ratingReferrals(found)]).toEqual([[], []]);
+  });
+});
+
+it("asks about the slices of a renewal apart from the slices of a new policy", () => {
+  const { spec } = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${LEAD}\n\n${LINES}\n- Renewal first £20,000: £3.00 for each £1,000\n- Renewal above that: £1.00 for each £1,000${FOOT}`, set, (id) => ({
+    covers: COVERS.slice(0, 1),
+    items: [slices(id), { ...slices(id, "Stables", "Yard_StableSI", ["- Renewal first", "- Renewal above"]), appliesTo: "renewal" as const }, ...others(id)],
+  }));
+  const [first, second] = spec.items;
+  const about = (edits: RatingEdit[]) => asked(review({ spec } as ReturnType<typeof read>, edits)).map(({ sums }) => sums);
+  expect(about([])).toEqual([[first!.id], [second!.id]]);
+  // With no price for a new policy, each type of quote refers.
+  expect(about(referCover(spec, [], first!.id))).toEqual([]);
+});
+
+// The button says that each case with the cover refers. So no other price of the cover can stay, because the case then has a price that is too low.
+describe("A cover with a second price", () => {
+  const { spec: one } = read(`${LEAD}\n\n${LINES}\n\n- Each stable policy also has £45`);
+  const bands = one.items[0]!;
+  const plain = { target: bands.target, factors: [], source: bands.source };
+  const seconds = {
+    "a fixed charge": { ...plain, id: "charge", label: "Stable charge", basis: "fixed" as const, cells: [{ label: "Stable charge", when: [], state: "built" as const, value: "45" }] },
+    "a rate for a second sum": { ...plain, id: "second", label: "Stable contents", basis: "per-1000" as const, factors: [{ question: "TicketSales", kind: "range" as const }], cells: [{ label: "Contents", when: [{ kind: "range" as const, to: "50000" }], state: "built" as const, value: "2" }] },
+  };
+  const withSecond = (name: keyof typeof seconds) => ({ spec: { ...one, items: [...one.items, seconds[name]] } }) as ReturnType<typeof read>;
+  const names = ["a fixed charge", "a rate for a second sum"] as const;
+
+  it.each(names.flatMap((name) => [[name, "the refer button"], [name, "the total"]] as const))("refers each case with the cover, with %s, for %s", (name, button) => {
+    const got = withSecond(name);
+    const edits = button === "the total" ? changeSumOf(got.spec, [], [bands.id], "total") : referCover(got.spec, [], bands.id);
+    const found = review(got, edits);
+    expect(found.noPrice).toMatchObject([{ cover: "Stables", state: "refers" }]);
+    expect(ratingReferrals(found)).toHaveLength(1);
+    expect(found.spec.items.filter(({ target }) => target.kind === "cover")).toEqual([]);
+    expect(found.notBuilt.map(({ label }) => label)).toEqual(expect.arrayContaining([bands.label, seconds[name].label]));
+    expect(found.examples[0]!.now).toMatchObject({ kind: "none", text: "Refers, no price.", reasons: ["Stables has no price."] });
+    // "Put Stables back" takes the one change away.
+    expect(edits).toHaveLength(1);
+    expect(review(got, undoEdit(edits, placeOf(edits[0]!))).noPrice).toEqual([]);
+  });
+
+  it.each(names)("keeps the other price when the person leaves out one item only, with %s", (name) => {
+    const got = withSecond(name);
+    const found = review(got, leaveOut(got.spec, [], bands.id));
+    expect([found.noPrice, found.spec.items.some(({ id }) => id === seconds[name].id)]).toEqual([[], true]);
+  });
+
+  it("refers each renewal, also with a second price for a renewal", () => {
+    const got = { spec: { ...one, items: [...one.items, ...[bands, seconds["a rate for a second sum"]].map((item) => structuredClone({ ...item, id: `renewal-${item.id}`, appliesTo: "renewal" as const }))] } };
+    const edits = referCover(got.spec, [], `renewal-${bands.id}`);
+    const { spec } = review(got as ReturnType<typeof read>, edits);
+    expect(spec.items.filter(({ target }) => target.kind === "cover").map(({ appliesTo, cells }) => [appliesTo, cells.every(({ state }) => state === "refer")])).toEqual([[undefined, false], ["renewal", true], ["renewal", true]]);
+  });
+});
+
+describe("The example price of a case with a cover that refers", () => {
+  const { spec } = school();
+  const saddles = spec.items.find(({ label }) => label === "Saddles")!.id;
+  const priceOf = (answer: string, settings = RATING_SETTINGS) => {
+    const found = reviewRating({ read: withTax(spec), set, edits: referCover(spec, [], saddles), settings, cases: [{ id: "a", label: "", priced: caseOf({ SaddlesYN: answer, TicketsYN: "No" }) }], rules: { levels: [7] } });
+    const { kind, text } = found.examples[0]!.now;
+    return [kind, text];
+  };
+
+  it("says that the case refers, only when the case has the cover and a rule refers it", () => {
+    expect(priceOf("Yes")).toEqual(["part", "Refers. The price leaves out a part of the case."]);
+    expect(priceOf("No")).toEqual(["price", null]);
+    expect(priceOf("Yes", { ...RATING_SETTINGS, pricedWithout: ["Saddles"] })).toEqual(["price", null]);
   });
 });

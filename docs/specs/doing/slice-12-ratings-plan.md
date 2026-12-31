@@ -831,7 +831,7 @@ A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the
 - In each other text, the limits of slices on a sum of each property give a question that blocks (`slice-sums.ts`). Are the limits for each property, or for the total of all properties? The question has an example price with two properties.
 - "Each property" builds the slices. "The total" takes the item out of the rating, and its cover refers. One answer is for all such items of one section.
 - The text of each price can say "each property", or name the thing. There is then no question, unless a text of the section speaks of a total. A plain rate gives the same price for the two answers.
-- A person who does not know can choose "Refer each case with this cover". The bands question has this answer too. It leaves out the item, and the cover refers.
+- A person who does not know can choose "Refer each case with this cover". The bands question has this answer too. It leaves out the item, and the cover refers. Each other price of the cover goes out too, so that no case with the cover has a price that is too low. The example price then says that the case refers. For the rates of a renewal only, the button is "Refer each renewal with this cover". The cells of these rates refer, and the rules are for renewals only. An adjustment is the same. "The total of all properties" does the same as this button.
 - The two questions close when each band refers, because no band has a rate then.
 - A rate can also be on the full sum of each property. It asks the same question only when a text or the title of the section speaks of a total. This is also so after the answer "Use the full sum".
 - With no such text, each property uses its own band, because that is the normal reading. A note at the item says it, and the note does not block.
@@ -875,6 +875,10 @@ Known limits of these forms, from the review of 2026-12-31:
 - "Rates are based on the postcode" is a sign of an absent price. It can refer each case in a scheme that has all its prices. The switch takes the rule out.
 - "Sets are £45 each" has no word for a charge. The section does not go to the model when it has no other price word.
 - "The policy covers legal costs up to £50,000" gives a blocking line, because "costs" is a word for a charge.
+- A text about a total in a different section gives no question about the limits.
+- "Stables, rates for all stables:" gives only the note, and no question about the total.
+- "N/A" or "£0.00" in a price column gives no referral.
+- "Refer each renewal with this cover" also refers a renewal that has 0 as the sum of a property. The rules test the bands, and 0 is in the first band.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

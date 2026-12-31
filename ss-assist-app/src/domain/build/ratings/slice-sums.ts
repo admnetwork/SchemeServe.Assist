@@ -55,7 +55,7 @@ export const OWN_BAND = "Assist uses the band of each property on its own.";
 export const SUM_QUESTION = "Are these limits for each property, or for the total of all properties?";
 const quoteOf = (text: string) => text.split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "").replace(/^\||\|$/g, "").replace(/\.$/, "").trim()).join("; ");
 
-// One question for all the items of one section.
+// One question for all the items of one section and one type of quote. The referral of each type is a rule of its own.
 export function sumsToAsk({ items, covers }: RatingSpec): OpenDecision[] {
   const sections = new Map<string, RatingItem[]>();
   const hasRate = ({ cells }: RatingItem) => cells.some(({ state }) => state === "built");
@@ -66,7 +66,7 @@ export function sumsToAsk({ items, covers }: RatingSpec): OpenDecision[] {
     // Rates by band of the sum of a property are usual, so the full sum asks only when the section speaks of a total.
     if (used === "full" && !sum.isTotal) notes.push({ item: item.id, label: item.label, reason: OWN_BAND, does: "Use the band of each property" });
     else {
-      const key = `${sum.section} ${used}`;
+      const key = `${sum.section} ${used} ${item.appliesTo ?? "new-business"}`;
       sections.set(key, [...(sections.get(key) ?? []), item]);
     }
   }
