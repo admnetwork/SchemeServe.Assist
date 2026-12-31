@@ -143,8 +143,9 @@ describe("compare: Contains and Not_Contains", () => {
     expectNotEvaluated(compare(op("Not_Contains"), text("Synth bakery Ltd"), text("Bakery")), /question 23/);
   });
 
-  it("reads a number as its decimal text", () => {
-    expect(compare(op("Contains"), num(2500), text("25"))).toEqual(TRUE);
+  it("reads two numbers as texts with two decimals", () => {
+    expect(compare(op("Contains"), num(2500), text("25"))).toEqual(FALSE);
+    expect(compare(op("Contains"), num(2500), text("2500"))).toEqual(TRUE);
   });
 
   it("does not evaluate Contains on true or false", () => {

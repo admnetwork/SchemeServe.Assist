@@ -97,6 +97,62 @@ describe("compare: quotes and dashes of a test value", () => {
   });
 });
 
+// Source: RuleCondition.EvaluateDecimal, docs/rule-engine.md, "Values and comparisons".
+describe("compare: contents and patterns of two numbers", () => {
+  it.each([
+    ["1000", "100", false],
+    ["25", "2", false],
+    ["1000", "1000", true],
+    ["2100", "100", true],
+    ["1,000", "0", true],
+    ["1.005", "1.01", true],
+    ["-1.005", "1.01", true],
+    ["0.0000001", "0", true],
+  ])("compares %s and %s with two decimals", (value, test, found) => {
+    expect(kindOf("Contains", value, test)).toBe(String(found));
+    expect(kindOf("Not_Contains", value, test)).toBe(String(!found));
+    expect(kindOf("Regular_Expression", value, test)).toBe(String(found));
+  });
+
+  it("does not evaluate a form that the source does not decide", () => {
+    // The decimal sign of the server is a dot, which matches each character of a pattern, or a comma.
+    expect(run("Regular_Expression", "1200", "1")).toEqual({ kind: "not evaluated", reason: expect.stringContaining("settings of the server") });
+    expect(kindOf("Contains", "1200", "1")).toBe("false");
+    expect(kindOf("Contains", "1234567890123456", "1")).toBe("not evaluated");
+    // Versions of .NET write a small number below 0 as 0.00 or -0.00.
+    expect(kindOf("Contains", "5", "-0.001")).toBe("not evaluated");
+  });
+
+  it("still compares a number and a text as texts", () => {
+    expect(kindOf("Contains", "Unit 1000", "100")).toBe("true");
+    expect(kindOf("Regular_Expression", "1000", "^10")).toBe("true");
+  });
+});
+
+describe("compare: the order of texts", () => {
+  it.each([
+    ["Yes", "£5"],
+    ["Élan", "Zebra"],
+    ["[a]", "b"],
+    ["A-B", "AC"],
+    ["Bakery", "Bakery-"],
+  ])("does not order %s and %s", (left, right) => {
+    for (const name of ["Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] as const) {
+      expect(run(name, left, right)).toEqual({ kind: "not evaluated", reason: expect.stringContaining("order") });
+    }
+    expect(kindOf("Equal_To", left, right)).toBe("false");
+  });
+
+  it("orders texts when a letter, a digit, or a space decides", () => {
+    expect(kindOf("Greater_Than", "Zebra", "Bakery")).toBe("true");
+    expect(kindOf("Less_Than", "A 1", "A1")).toBe("true");
+    expect(kindOf("Less_Than", "£5 a", "£5 b")).toBe("true");
+    expect(kindOf("Less_Than", "Bakery", "Bakery 2")).toBe("true");
+    expect(kindOf("Less_Than_Or_Equal_To", "£a", "£a")).toBe("true");
+    expect(kindOf("Greater_Than", "£5", "")).toBe("true");
+  });
+});
+
 describe("quoteStopsMatch", () => {
   const condition = (name: RuleOperator, testValue: string) => ({ operator: { known: true as const, name }, testValue });
   it("is true only when the quote is the reason that the answer does not match", () => {

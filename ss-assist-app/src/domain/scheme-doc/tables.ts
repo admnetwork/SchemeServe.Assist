@@ -181,7 +181,7 @@ function wordsOf(part: RulePart, isInsurer: boolean, given: RulePart = part): st
   if (type !== "Generate Document") return words;
   // The name of the document can have the words of Assist in it.
   const document = `Generates document ${given.parameters?.find(({ name }) => name === "DocumentName")?.value}`;
-  return words.startsWith(document) ? document : words.replace(/, (?:with email template|send email|visible) .*$/s, "");
+  return words.startsWith(document) ? document : words.replace(/, (?:with email template|send email|also sends an email|sends no email|visible) .*$/s, "");
 }
 const reasonOf = ({ parameters = [] }: RulePart): string => lines(parameters.flatMap(({ name, value }) => (name === "Reason" && value ? [value] : [])));
 

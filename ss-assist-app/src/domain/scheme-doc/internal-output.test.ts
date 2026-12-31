@@ -10,7 +10,8 @@ import { withSummary } from "./summary-section";
 import type { FactReads } from "./types";
 
 // The files of the internal reader must stay as they were before the insurer version (slice 13 Task 34). The hashes come from the code of
-// main at 84f4152d. The usual scheme has the code of slice 19 Task 18: a limit in a rule sentence has separators, such as 250,000. If a change of the internal document is on purpose, read the new files, then change the hash.
+// main at 84f4152d. The usual scheme has the code of slice 19 Task 18: a limit in a rule sentence has separators, such as 250,000. The two with
+// three insurers also have it: a document with no SendEmail value also sends an email. If a change of the internal document is on purpose, read the new files, then change the hash.
 // The texts of SchemeServe in the fixtures are made up.
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -28,8 +29,8 @@ function filesOf(reads: FactReads, hasSummary: boolean): Record<string, string> 
 }
 
 it.each([
-  ["a scheme with three insurers", threeReads(), false, "8c40b3bf89e95ee7", "303a156f2dd06c08"],
-  ["a scheme with three insurers and a summary", threeReads(), true, "2bfd715f0e0f9d71", "56e34efc033e1e87"],
+  ["a scheme with three insurers", threeReads(), false, "415ba0b6a098a526", "a4e54be0c9ecb950"],
+  ["a scheme with three insurers and a summary", threeReads(), true, "46572234d46f0011", "ece2ca571a4ea075"],
   ["the usual scheme with a note", readsWith({ notes: notesLookup(noteFor("rule", "5001")) }), false, "c8a3fe467b3bd32b", "b6a66da987c2afd9"],
   ["a scheme with gaps", readsWith({ rules: http(403), insurers: http(500) }), true, "cb6ead94dd4b4af5", "3997d366bb33d726"],
 ])("does not change for %s", (_name, reads, hasSummary, markdown, docx) => {

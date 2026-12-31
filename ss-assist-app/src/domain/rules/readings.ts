@@ -335,7 +335,7 @@ export const FORMULA_TEXT_ORDER: Reading = {
   id: "formula-text-order",
   topic: "Order of text",
   reading:
-    "The operators <, >, <=, and >= order two texts by their character codes, from the first character. The case-ignored reading orders the lower-case texts in the same way.",
+    "The operators <, >, <=, and >= order two texts by their character codes, from the first character. The case-ignored reading orders the lower-case texts in the same way. In a condition, the order is not evaluated when one of the first characters that differ is not a letter from a to z, a digit, or a space. .NET can put such a character at another place, or read over it.",
   basis: "assumption",
   source: "No source says how the platform orders text. A .NET culture order can differ from a character code order.",
 };
@@ -496,10 +496,10 @@ export const CONDITION_NUMBERS: Reading = {
   id: "condition-numbers",
   topic: "A number in a condition",
   reading:
-    "For =, <>, <, <=, >, and >=, a condition reads more forms of a number than a formula does. A comma after the first digit has no effect, so 1,000 is 1000 and 10,20 is 1020. An exponent, a sign after the number, and brackets for a number below 0 are also permitted. A currency sign and a percent sign give a text. Two numbers compare as numbers, before Assist looks for dates. When both values are numbers, and one has more than 15 digits or is very large, the condition is not evaluated: the rule engine can round the test value.",
+    "For =, <>, <, <=, >, and >=, a condition reads more forms of a number than a formula does. A comma after the first digit has no effect, so 1,000 is 1000 and 10,20 is 1020. An exponent, a sign after the number, and brackets for a number below 0 are also permitted. A currency sign and a percent sign give a text. Two numbers compare as numbers, before Assist looks for dates. For Contains, Not_Contains, and Regular_Expression, two numbers become texts with two decimals, so 1000 does not contain 100. For Regular_Expression, the condition is not evaluated when the decimal sign of the server changes the result. When both values are numbers, and one has more than 15 digits or is very large, the condition is not evaluated: the rule engine can round the test value.",
   basis: "source",
   source:
-    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateRawValue uses decimal.TryParse with NumberStyles.Any and the invariant culture, and AdmScript.GetResultFromFormula reads the test value as a double first. The forms: a run of decimal.TryParse on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateDecimal makes the two decimals. RuleCondition.EvaluateRawValue uses decimal.TryParse with NumberStyles.Any and the invariant culture, and AdmScript.GetResultFromFormula reads the test value as a double first. The forms: a run of decimal.TryParse on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Source: the package of the rule engine. See rule-test/dates.ts.

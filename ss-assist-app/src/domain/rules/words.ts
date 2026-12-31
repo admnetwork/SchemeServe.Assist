@@ -7,7 +7,8 @@
 // A non-empty parameter that a template does not know gives null, because the words would leave out its meaning.
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "./date-limit";
-import { documentFlag } from "./document-actions";
+import { documentFlag, SEND_EMAIL } from "./document-actions";
+import { documentEmail } from "./document-email";
 import { formulaWords, isSingle, isTest } from "./formula-words";
 import { meaningParameters } from "./hidden-test-value";
 import { withSeparators } from "./number-words";
@@ -332,7 +333,7 @@ function yesNo(raw: string | undefined): string | null | undefined {
 // The action types that query D lists, with their parameters. Set Rate, Set Excess, and Send Email are not
 // in this list: scheme 71616 does not use them, so their parameter names are not known.
 // The Reason of Refer and Decline shows in the raw form only.
-const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: ReadonlyMap<string, string>, names: QuestionTexts) => ActionPhrases | null }>> = {
+const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: ReadonlyMap<string, string>, names: QuestionTexts, action: RuleAction) => ActionPhrases | null }>> = {
   Refer: {
     known: ["Reason", "AuthLevel"],
     phrases: (p) => ({ full: [text("refers the case to an underwriter"), ...authority(p)], short: [text("refers")] }),
@@ -392,18 +393,21 @@ const ACTIONS: Readonly<Record<string, { known: readonly string[]; phrases: (p: 
   },
   "Generate Document": {
     known: ["DocumentName", "EmailTemplateSystemName", "SendEmail", "Visible"],
-    phrases: (p) => {
+    phrases: (p, _names, action) => {
       const name = p.get("DocumentName");
       const send = yesNo(p.get("SendEmail"));
       const visible = yesNo(p.get("Visible"));
       if (!name || send === undefined || visible === undefined) return null;
       const document = [text("generates document "), value(name)];
-      const short = send === "yes" ? [...document, text(", sends email")] : document;
-      const template = p.get("EmailTemplateSystemName");
+      // The map has no empty value. With an empty SendEmail the engine sends no email, and with no value it sends one.
+      const isEmpty = send === null && action.parameters.some((item) => item.name === SEND_EMAIL && item.value !== null);
+      const email = documentEmail([...(isEmpty ? [{ name: SEND_EMAIL, value: "" }] : []), ...[...p].map(([key, stored]) => ({ name: key, value: stored }))]);
+      const short = email.sends ? [...document, text(", sends email")] : document;
+      const template = send === null ? undefined : p.get("EmailTemplateSystemName");
       const full = [
         ...document,
         ...(template ? [text(", with email template "), value(template)] : []),
-        ...(send ? [text(`, send email ${send}`)] : []),
+        ...(send === null ? [text(", "), ...email.words] : [text(`, send email ${send}`)]),
         ...(visible ? [text(`, visible ${visible}`)] : []),
       ];
       return { full, short };
@@ -418,7 +422,7 @@ function actionPhrases(action: RuleAction, names: QuestionTexts): ActionPhrases 
   const p = filled(action.parameters);
   if (p === null) return null;
   for (const name of p.keys()) if (!template.known.includes(name)) return null;
-  return template.phrases(p, names);
+  return template.phrases(p, names, action);
 }
 
 export function actionWords(action: RuleAction, names: QuestionTexts): Words | null {
