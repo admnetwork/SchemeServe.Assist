@@ -319,6 +319,29 @@ describe("ProposalView Confirm and part 4", () => {
     expect(stages[2].textContent).toBe("3 Applyrunning");
   });
 
+  it.each([
+    [["done", "done"], "3 Applydone", "done"],
+    [["done", "not run"], "3 Applydone", "done"],
+    [["failed", "not run"], "3 Applyfailed at step 1", "stopped"],
+    [["done", "failed"], "3 Applyfailed at step 2", "stopped"],
+    [["outcome unknown", "not run"], "3 Applyoutcome unknown at step 1", "stopped"],
+    [["held", "not run"], "3 Applyheld at step 1", "stopped"],
+  ] as const)("shows in the strip how Apply ended: %j", (states, text, mark) => {
+    const progress: ConfirmProgress = {
+      kind: "finished",
+      run: { loadAgain: false, result: { steps: states.map((state, index) => ({ n: index + 1, state, message: "Synthetic." })), readBack: [], sideEffects: [] } },
+    };
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={progress} />);
+    const stage = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2];
+    expect(stage.textContent).toBe(text);
+    expect(stage.querySelector(".loop-strip__icon")?.getAttribute("data-state")).toBe(mark);
+  });
+
+  it("counts the sources that Context shows, when Context is not that of the proposal", () => {
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} sourceCount={4} />);
+    expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[0].textContent).toBe("1 Load4 sources read");
+  });
+
   it("shows each step state, each message line, the read-back rows, and Load again in part 4", () => {
     const onLoadAgain = vi.fn();
     const progress: ConfirmProgress = {

@@ -35,7 +35,7 @@ import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
-import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { CaseColumn, CaseContext, caseSourceCount } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
@@ -1861,6 +1861,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
