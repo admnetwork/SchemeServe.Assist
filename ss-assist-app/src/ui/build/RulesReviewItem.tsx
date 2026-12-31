@@ -30,7 +30,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setAmount" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "buildOnly" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setAmount" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
   // The rules that went to an import, by the ids of their sources.
   imported?: readonly ImportedRules[];
   // Makes the failed call for the missing questions again. It is absent when no such call failed. row and groupId get the focus.
@@ -111,7 +111,7 @@ export const RulesReviewItem = memo(
             <p className={open.includes("opposite") ? "rule-question" : "compare__note"}>
               {RULES_TEXT.opposite[why](text, RULES_TEXT.source(RULES_TEXT.place(sectionTitle, null), null))}
             </p>
-            {open.includes("opposite") && rules.map((other) => <Note key={other.id}>{RULES_TEXT.oppositeRule(other.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" / "), other.isOpen)}</Note>)}
+            {open.includes("opposite") && rules.map((other) => <Note key={other.id}>{RULES_TEXT.oppositeRule(other.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" / "), other.isOpen, other.isWider)}</Note>)}
           </Fragment>
         ))}
         {open.includes("opposite") && importTexts(row, context.imported).map((text) => <p key={text} className="rule-question">{text}</p>)}
@@ -294,6 +294,8 @@ function importTexts({ sources }: Row, imported: readonly ImportedRules[] = []):
 }
 
 const otherRules = ({ open, opposite }: Row) => (open.includes("opposite") ? [...new Set(opposite.flatMap(({ rules }) => rules.map(({ id }) => id)))] : []);
+// A wider rule has other texts too, so the answer about this text does not leave it out.
+const hasWider = ({ opposite }: Row) => opposite.some(({ rules }) => rules.some(({ isWider }) => isWider));
 
 // The words of the accept, or null when an accept changes nothing that the person sees.
 function acceptText(row: Row): string | null {
@@ -461,11 +463,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             .filter((one) => one !== choice.action || open.includes("changed"))
             .map((one) => <Fragment key={one}>{button((open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one], done.action[one](label), () => context.setAction([id], one))}</Fragment>)}
         {!isFirst && addQuestion}
-        {accept === RULES_TEXT.acceptOpposites &&
-          button(RULES_TEXT.onlyThis, done.onlyThis(label), () => {
-            context.accept([id]);
-            context.leaveOut(others);
-          })}
+        {accept === RULES_TEXT.acceptOpposites && !hasWider(row) && button(RULES_TEXT.onlyThis, done.onlyThis(label), () => context.buildOnly(id, others))}
         {can.leaveOut && button(others.length > 0 ? RULES_TEXT.onlyOther : RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
         {can.setBack && button(RULES_TEXT.setBack, done.setBack(label), () => context.setBack(id))}
         {can.divide && row.sources.filter(({ isCovered }) => !isCovered).length > 1 && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}

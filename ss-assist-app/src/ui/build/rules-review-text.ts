@@ -166,7 +166,7 @@ export const RULES_TEXT = {
     opposite: (words: string, place: string) => `Another text of the specification gives another outcome for the same case: “${words}”. ${place}`,
     "other-amount": (words: string, place: string) => `Another text of the specification gives another amount for the same limit: “${words}”. ${place}`,
   } satisfies Record<OppositeKind, unknown>,
-  oppositeRule: (rule: string, isOpen: boolean) => `The other text also gives a rule: “${rule}”. ${isOpen ? "That rule has a decision of its own" : "That rule stays"}, also when you leave out this one.`,
+  oppositeRule: (rule: string, isOpen: boolean, isWider: boolean) => `${isWider ? "A wider rule covers the rule of the other text" : "The other text also gives a rule"}: “${rule}”. ${isOpen ? "That rule has a decision of its own" : "That rule stays"}, also when you leave out this one.`,
   // The import ran before Assist found the other text. An answer on the page does not change the scheme.
   inScheme: (scheme: string) => `The scheme “${scheme}” already has this rule, because you imported it before Assist found the other text. Your answer here does not change that scheme. Compare the rule with the other text by hand in SchemeServe.`,
   sentToImport: "You sent this rule to the import before Assist found the other text. If the import ran, the scheme already has the rule, and your answer here does not change it. Then compare the rule with the other text by hand in SchemeServe.",
@@ -359,6 +359,9 @@ export const RULES_TEXT = {
     action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
     onlyThis: (name: string) => `Only this rule stays: ${name}.`,
+    // Rules that an answer or its undo brings back.
+    back: (names: readonly string[]) => (names.length === 0 ? "" : `${names.length === 1 ? "Assist builds this rule again" : "Assist builds these rules again"}: ${names.join("; ")}.`),
+    backOpen: (names: readonly string[]) => (names.length === 0 ? "" : `${names.length === 1 ? "This rule has an open decision again" : "These rules have an open decision again"}: ${names.join("; ")}.`),
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,
     amount: (question: string, name: string) => `The amount comes from “${question}”: ${name}.`,

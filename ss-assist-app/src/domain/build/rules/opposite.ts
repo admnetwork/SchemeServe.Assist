@@ -121,22 +121,26 @@ export function checkOpposites(rules: readonly ComparedRule[], sections: readonl
 export const isOtherSide = (a: Opposite, b: Opposite) => a.own.some((place) => overlaps(place, b.place)) && b.own.some((place) => overlaps(place, a.place));
 
 type Item = Pick<Draft, "id" | "kind" | "rule" | "sources">;
+// isWider is true for a rule that covers the one of the other text.
+export type OtherRule = { id: string; isWider: boolean };
+type AskedOpposite = Opposite & { ruleIds: OtherRule[] };
 // The texts to ask about, by the id of the item. ruleIds has the items of the rules that the other text gave, without those that the person left
 // out. A text asks at one item only. It does not ask in these cases:
 // - The person left out the rule, or each rule of the other text.
 // - The other text is in the same rule, or a pair already asks about the two rules.
-export function oppositesByItem<T extends Item>(items: readonly T[], found: readonly Opposite[], pairs: readonly { itemIds: readonly string[] }[], isOut: (item: T) => boolean): Map<string, (Opposite & { ruleIds: string[] })[]> {
-  const byItem = new Map<string, (Opposite & { ruleIds: string[] })[]>();
+export function oppositesByItem<T extends Item>(items: readonly T[], found: readonly Opposite[], pairs: readonly { itemIds: readonly string[] }[], isOut: (item: T) => boolean): Map<string, AskedOpposite[]> {
+  const byItem = new Map<string, AskedOpposite[]>();
   if (found.length === 0) return byItem;
   const sides = items.flatMap((item) => ownSources(item).map((source) => ({ item, action: actionOf(item, source), place: placeOf(source) })));
   const asked: Opposite[] = [];
   for (const one of [...found].sort((a, b) => a.own[0]!.start - b.own[0]!.start || a.place.start - b.place.start)) {
     const own = sides.find(({ item, action, place }) => action === one.action && one.own.some(({ start, end }) => start === place.start && end === place.end) && !isOut(item))?.item;
     const others = unique(sides.filter(({ place }) => overlaps(place, one.place)).map(({ item }) => item));
-    if (own === undefined || others.includes(own) || (others.length > 0 && others.every(isOut)) || asked.some((other) => isOtherSide(one, other))) continue;
+    const wider = items.filter((item) => item !== own && !others.includes(item) && !isOut(item) && item.kind === "rule" && item.sources.some((source) => source.isCovered && overlaps(placeOf(source), one.place)));
+    if (own === undefined || others.includes(own) || (others.length > 0 && others.every(isOut) && wider.length === 0) || asked.some((other) => isOtherSide(one, other))) continue;
     if (pairs.some(({ itemIds }) => itemIds.includes(own.id) && others.some((other) => itemIds.includes(other.id)))) continue;
     asked.push(one);
-    byItem.set(own.id, [...(byItem.get(own.id) ?? []), { ...one, ruleIds: others.filter((item) => !isOut(item)).map(({ id }) => id) }]);
+    byItem.set(own.id, [...(byItem.get(own.id) ?? []), { ...one, ruleIds: [...others.filter((item) => !isOut(item)).map(({ id }) => ({ id, isWider: false })), ...wider.map(({ id }) => ({ id, isWider: true }))] }]);
   }
   return byItem;
 }

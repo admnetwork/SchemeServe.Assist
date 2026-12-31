@@ -29,7 +29,9 @@ export type RiskAction = "refer" | "decline";
 // at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
 // seen has the untested texts of the rules that the item covered at that time, and the ids of the texts that disagree with it (opposite.ts). A
 // later text asks again. Only an accept or a leave-out answers a text that disagrees.
-type Entry = { unitId: string; beside: readonly string[]; at: number; seen: readonly string[]; choice: Choice };
+// outBy is on a rule that "only" left out. keys has the sources of the rule that stays, and old is the entry before that action. It goes away
+// with the next decision about the rule that is out.
+type Entry = { unitId: string; beside: readonly string[]; at: number; seen: readonly string[]; choice: Choice; outBy?: { keys: readonly string[]; old: Entry | undefined } };
 // keep is the side that stays. lost has the keys of the sources of the other side, and kept has those of each side that stays. A later
 // decision to build a source takes it out of lost. The choice then no longer applies to the pair, so the person decides again.
 type PairEntry = { keep: 0 | 1 | "both"; kept: readonly string[]; lost: readonly string[] };
@@ -40,6 +42,8 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map(), w
 
 // - accept: build the item as it is, also with no exception for an "untested" text. For a unit that code could not read, it says that the
 //   person read the unit. For an item that Assist cannot build, it closes only the question "changed", and the item stays not built.
+// - only: accepts the item, and leaves out the rules of others that are not out. It is one answer. So a set-back or a leave-out of the item
+//   gives each of these rules its earlier choice again. A rule that the person left out before, or decided about later, stays as it is.
 // - set-back: the item has no choice, and each pair with it is open. A divided item stays divided. It does not settle "changed": the
 //   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item. An action of a text
 //   goes away in each case.
@@ -51,6 +55,7 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map(), w
 // - join: puts the parts of a divided item together. A covered rule that the person took out can go under the wider rule again.
 export type ReviewAction =
   | { do: "accept" | "leave-out"; ids: readonly string[] }
+  | { do: "only"; id: string; others: readonly string[] }
   | { do: "action"; ids: readonly string[]; action: RiskAction }
   | { do: "measured-at"; ids: readonly string[]; at: MeasuredAt }
   | { do: "amount"; ids: readonly string[]; among: string; question: string }
@@ -86,7 +91,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       const old = items.get(key);
       const choice = change(old?.choice ?? {});
       if (Object.keys(choice).length === 0) items.delete(key);
-      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), at: at ?? old?.at ?? 0, seen: seen ?? old?.seen ?? [], choice });
+      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), at: at ?? old?.at ?? 0, seen: seen ?? old?.seen ?? [], choice, ...(at === undefined && choice.isLeftOut && old?.outBy ? { outBy: old.outBy } : {}) });
     }
   };
   const deciding = (item: ReviewItem) => item.sources.filter(({ decides }) => decides);
@@ -103,13 +108,36 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       else pairs.set(id, { ...entry, lost });
     }
   };
+  // ids has the items of the action itself, which do not come back.
+  const undoOnly = (item: ReviewItem, ids: readonly string[] = []) => {
+    const [own, stays] = [decidingKeys(item), ids.flatMap((id) => decidingKeys(byId(id) ?? { sources: [] }))];
+    for (const [key, { outBy }] of items) {
+      if (outBy === undefined || stays.includes(key) || !outBy.keys.some((one) => own.includes(one))) continue;
+      if (outBy.old === undefined) items.delete(key);
+      else items.set(key, outBy.old);
+    }
+  };
   // A level that the item cannot use, or that only some of its sources have, goes away with a decision about the item. The answers of a
   // warning go away when they do not agree.
   const stale = (item: ReviewItem): (keyof Choice)[] => [...(item.can.level && item.choice.level !== undefined ? [] : ["level" as const, "isGroupLevel" as const]), ...(item.choice.answer === undefined ? ["answer" as const] : [])];
 
   switch (action.do) {
+    case "only": {
+      const item = byId(action.id);
+      if (!item?.can.accept) break;
+      const before = new Map(items);
+      const others = action.others.flatMap((id) => byId(id) ?? []).filter((other) => other !== item && other.can.leaveOut);
+      settle(item, (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }), true);
+      keepSources(decidingKeys(item), () => true);
+      for (const other of others) {
+        settle(other, (old) => ({ ...without(old, "isAccepted", "action", ...stale(other)), isLeftOut: true }), true);
+        for (const key of decidingKeys(other)) items.set(key, { ...items.get(key)!, outBy: { keys: decidingKeys(item), old: before.get(key) } });
+      }
+      break;
+    }
     case "accept":
     case "leave-out":
+      if (action.do === "leave-out") for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.leaveOut) undoOnly(item, action.ids);
       for (const item of action.ids.flatMap((id) => byId(id) ?? [])) {
         if (action.do === "accept" && item.can.accept) {
           settle(item, (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }), true);
@@ -177,6 +205,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       const item = byId(action.id);
       if (item === undefined) break;
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
+      undoOnly(item);
       const hasChanged = item.open.includes("changed");
       edit(item.sources.filter(({ asksDate }) => asksDate), (old) => without(old, "measuredAt"));
       edit(item.sources.filter(({ key }) => items.get(key)?.choice.amounts !== undefined), (old) => without(old, "amounts"));

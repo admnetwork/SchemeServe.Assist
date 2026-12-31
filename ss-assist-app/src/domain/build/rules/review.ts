@@ -9,7 +9,7 @@ import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
 import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
-import { oppositesByItem, type Opposite } from "./opposite";
+import { oppositesByItem, type Opposite, type OtherRule } from "./opposite";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
 import { sumInParts, type SumInParts } from "./sum-in-parts";
@@ -74,6 +74,7 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 //   for the question, because the rule of that text is then lost.
 // - opposite: the texts that disagree with the rule (opposite.ts). They stay after the answer of the person. rules has the rules that such a text
 //   gave. A choice about this item does not change them. isOpen is true for one with a decision of its own.
+// - outWith: the ids of the rules that "only" (review-choice.ts) left out for this one.
 // - remarks: the remarks of a text that names no endorsement. They make no question, so the view shows them beside the item.
 // - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
@@ -101,7 +102,8 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   formulas: string[];
   proposed: ProposedNumber[];
   doubtful: DoubtfulNumber[];
-  opposite: (Opposite & { rules: { id: string; words: (Words | null)[]; isOpen: boolean }[] })[];
+  opposite: (Opposite & { rules: (OtherRule & { words: (Words | null)[]; isOpen: boolean })[] })[];
+  outWith: string[];
   remarks: string[];
   endorsementChoices: string[];
   // No one of them has near conditions, or a word of its own in the text of the rule.
@@ -355,6 +357,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     return sumInParts(result, { text: unit.text.slice(start, end), untested: result.untested, beside: withAmounts(near.flatMap((one) => one.result.rules), amountsIn(unitId)) }, (name) => names.get(name) ?? name);
   };
 
+  const outBy = new Map<string, string[]>();
+  for (const { id, own } of chosen) for (const { source } of own) for (const key of choices.items.get(source.key)?.outBy?.keys ?? []) outBy.set(key, [...(outBy.get(key) ?? []), id]);
+
   const alone = chosen.map((one): ReviewItem => {
     const { isMissing, own, near, joined, wordingFor: ofItem, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
@@ -441,6 +446,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       proposed,
       doubtful,
       opposite: opposite.map(({ ruleIds: _ruleIds, ...other }) => ({ ...other, rules: [] })),
+      outWith: unique(own.flatMap(({ source }) => outBy.get(source.key) ?? [])),
       remarks: unique(sources.flatMap(({ isUnnamed: isNone, untested: text, untestedKinds: kinds }) => (isNone && text !== null && kinds.length > 0 && kinds.every((one) => one === "remark") ? [text] : []))),
       endorsementChoices,
       matchesNoEndorsement: endorsementChoices.length > 0 && !isNamedIn(one, near),
@@ -465,9 +471,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
 
   const conflicts = warningConflicts(set, warningsOf(alone));
   const aloneById = new Map(alone.map((item) => [item.id, item]));
-  const rulesOf = (id: string, index: number) => oppositesOf.get(id)![index]!.ruleIds.flatMap((ruleId) => {
+  const rulesOf = (id: string, index: number) => oppositesOf.get(id)![index]!.ruleIds.flatMap(({ id: ruleId, isWider }) => {
     const { state, words } = aloneById.get(ruleId)!;
-    return state === "built" || state === "decision" ? [{ id: ruleId, words, isOpen: state === "decision" }] : [];
+    return state === "built" || state === "decision" ? [{ id: ruleId, isWider, words, isOpen: state === "decision" }] : [];
   });
   const items = alone.map((one): ReviewItem => {
     const item = one.opposite.length === 0 ? one : { ...one, opposite: one.opposite.map((other, index) => ({ ...other, rules: rulesOf(one.id, index) })) };

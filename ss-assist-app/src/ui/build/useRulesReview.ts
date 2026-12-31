@@ -65,6 +65,7 @@ export type RulesReview = Omit<Review, "items"> & {
   // The ids of the referrals with no authority level, for one choice for all of them.
   noLevel: string[];
   accept: (ids: readonly string[]) => void;
+  buildOnly: (id: string, others: readonly string[]) => void;
   setAction: (ids: readonly string[], action: RiskAction) => void;
   leaveOut: (ids: readonly string[]) => void;
   setBack: (id: string) => void;
@@ -253,6 +254,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const actions = useMemo(
     () => ({
       accept: (ids: readonly string[]) => act({ do: "accept", ids }),
+      buildOnly: (id: string, others: readonly string[]) => act({ do: "only", id, others }),
       setAction: (ids: readonly string[], action: RiskAction) => act({ do: "action", ids, action }),
       leaveOut: (ids: readonly string[]) => act({ do: "leave-out", ids }),
       setBack: (id: string) => act({ do: "set-back", id }),

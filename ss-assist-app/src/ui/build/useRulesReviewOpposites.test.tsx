@@ -3,7 +3,8 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@te
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
-import { decline, listSpec, reviewSet } from "../../../test/rules-review";
+import { decline, listSpec, refer, reviewSet } from "../../../test/rules-review";
+import { test } from "../../../test/rule-result";
 import { open, pressIn, row, status } from "../../../test/rules-review-view";
 import type { OppositeInput } from "../../domain/build/rules/opposite-reply";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
@@ -74,6 +75,54 @@ it("tells the import that the check runs or failed, and never blocks it", async 
   await waitFor(() => expect(handed!.build!.added.notes).toContain(RULES_HAND_OVER_TEXT.opposites.failed));
   expect(handed!.reasons.rules).toEqual([]);
   expect(screen.getByRole("button", { name: RULES_TEXT.opposites.again })).toBeTruthy();
+});
+
+const [LINE, LAMP, SMALL] = ["Refer a boat with no fence", "Third text about a lamp", "Fourth text about a boat"];
+// Opens the review of the two rules. The reply of the check waits for release.
+async function two(more: Record<string, ReturnType<typeof refer>[]> = {}) {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const reply = async (body: OppositeInput) => {
+    await gate;
+    return json(200, { reply: { rules: body.rules.map(({ id, quotes }) => ({ id, against: quotes.includes(VET) ? [{ kind: "opposite", quote: LINE }] : [] })) } });
+  };
+  await open(listSpec(LINE, VET, LAMP, SMALL), {}, {
+    answer: (body) => ((body as unknown as { task: string }).task === "build-opposites" ? reply(body as unknown as OppositeInput) : { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }) as never,
+  });
+  return async () => {
+    release();
+    await waitFor(() => expect(screen.getByText(RULES_TEXT.opposites.done)).toBeTruthy());
+  };
+}
+const openLists = () => {
+  for (const button of screen.queryAllByRole("button", { name: /^Open the list/ })) fireEvent.click(button);
+};
+
+it("undoes Build only this rule in one step, and the question comes back with the two rules", async () => {
+  await (await two())();
+  pressIn(RULE, RULES_TEXT.onlyThis);
+  openLists();
+  expect(row(/^Refers when/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.setBack}`) })).toBeTruthy();
+  pressIn(RULE, RULES_TEXT.setBack);
+  expect(row(RULE).getByText(RULES_TEXT.why.opposite)).toBeTruthy();
+  expect(status()).toContain(RULES_TEXT.decisions(1));
+  expect(status()).toMatch(/Assist builds this rule again: Refers when/);
+  openLists();
+  expect(row(/^Refers when/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) })).toBeTruthy();
+});
+
+it("names the narrower rule that comes back after Build only this rule", async () => {
+  await (await two({ "- Fourth": [refer(SMALL, "FenceYN", { authorityLevel: 1, anyOf: [[test("FenceYN", "is", "Yes"), test("Dogs", "more-than", "5")]] })] }))();
+  pressIn(RULE, RULES_TEXT.onlyThis);
+  expect(status()).toMatch(/Only this rule stays.*Assist builds this rule again: Refers when .*5/);
+});
+
+it("opens the list of the decisions for a late reply, also when the person closed it", async () => {
+  const release = await two({ "- Third": [refer(LAMP, "AlarmYN", { authorityLevel: null })] });
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.openGroup(RULES_TEXT.groups.decisions, true) }));
+  expect(screen.queryByRole("group", { name: RULE })).toBeNull();
+  await release();
+  expect(row(RULE).getByText(RULES_TEXT.why.opposite)).toBeTruthy();
 });
 
 it("says that the scheme already has the rule when the reply comes after the import", async () => {

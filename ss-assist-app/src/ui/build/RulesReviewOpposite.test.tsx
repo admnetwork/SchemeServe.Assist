@@ -35,10 +35,10 @@ const itemAfter = (kind: OppositeKind, before: ReviewAction["do"][] = [], after:
   return reviewWith(found).items[0]!;
 };
 function show(item: ReviewItem, more: Partial<ItemContext> = {}) {
-  const [accept, leaveOut] = [vi.fn(), vi.fn()];
-  const context = { accept, leaveOut, run: (_row: unknown, _words: string, action: () => void) => action(), names: new Map(), pages: new Map(), insurers: [], titles: new Map(), suggestions: [], notAdded: [], groupOf: new Map(), questionDrafts: new Map(), places: [], canAsk: true, canRead: true, ...more } as unknown as ItemContext;
+  const [accept, leaveOut, buildOnly] = [vi.fn(), vi.fn(), vi.fn()];
+  const context = { accept, leaveOut, buildOnly, run: (_row: unknown, _words: string, action: () => void) => action(), names: new Map(), pages: new Map(), insurers: [], titles: new Map(), suggestions: [], notAdded: [], groupOf: new Map(), questionDrafts: new Map(), places: [], canAsk: true, canRead: true, ...more } as unknown as ItemContext;
   render(<RulesReviewItem row={{ ...item, suggestionIds: [] }} label="The rule" isBroken={false} context={context} />);
-  return { accept, leaveOut, own: within(screen.getByRole("group", { name: "The rule" })) };
+  return { accept, leaveOut, buildOnly, own: within(screen.getByRole("group", { name: "The rule" })) };
 }
 
 it.each<[OppositeKind, string]>([
@@ -57,14 +57,22 @@ it.each<[OppositeKind, string]>([
 it("names the rule of the other text, says that it stays, and takes one answer for both rules", () => {
   const item = itemAfter("opposite", [], [], TWO);
   const [other] = item.opposite[0]!.rules;
-  const { own, accept, leaveOut } = show(item);
+  const { own, buildOnly, leaveOut } = show(item);
   expect(own.getByText(/^The other text also gives a rule: “Refers when .*”\. That rule stays, also when you leave out this one\.$/)).toBeTruthy();
   expect(own.getByRole("button", { name: `${RULES_TEXT.acceptOpposites}: The rule` })).toBeTruthy();
   expect(own.queryByRole("button", { name: `${RULES_TEXT.leaveOut}: The rule` })).toBeNull();
   fireEvent.click(own.getByRole("button", { name: `${RULES_TEXT.onlyThis}: The rule` }));
-  expect([accept.mock.calls, leaveOut.mock.calls]).toEqual([[[[item.id]]], [[[other!.id]]]]);
+  expect(buildOnly.mock.calls).toEqual([[item.id, [other!.id]]]);
   fireEvent.click(own.getByRole("button", { name: `${RULES_TEXT.onlyOther}: The rule` }));
   expect(leaveOut.mock.lastCall).toEqual([[item.id]]);
+});
+
+it("names a wider rule that has the rule of the other text, and does not offer to leave it out", () => {
+  const item = itemAfter("opposite", [], [], TWO);
+  const { own } = show({ ...item, opposite: item.opposite.map((one) => ({ ...one, rules: one.rules.map((rule) => ({ ...rule, isWider: true })) })) });
+  expect(own.getByText(/^A wider rule covers the rule of the other text: “Refers when .*”\. That rule stays, also when you leave out this one\.$/)).toBeTruthy();
+  expect(own.queryByRole("button", { name: `${RULES_TEXT.onlyThis}: The rule` })).toBeNull();
+  expect(own.getByRole("button", { name: `${RULES_TEXT.acceptOpposites}: The rule` })).toBeTruthy();
 });
 
 it("says that the scheme already has the rule when the import came before the other text", () => {
