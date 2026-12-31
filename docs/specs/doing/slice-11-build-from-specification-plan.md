@@ -1269,6 +1269,9 @@ From Tasks 34, 36, and 38:
   - Some questions that are not covers can move into a table, such as "Is the boat on finance?" with the column "Boat value". The view says that the move is not clear.
   - Code refuses two good replies about a condition when the list of answers changes (`condition-lost`).
   - Code refuses some good rewordings of a missing question, such as "Phone number" for "Telephone number". Task 35 can compare the meaning with a model.
+- **Small limits of the place of a cover in a table (`spec-cover-places.ts`).** The review on 2026-12-31 found them:
+  - A table can give a cover to the policy, and the model can put that cover in the table of the items. The call gets the row of the table, but the check after the build gives no doubt for this case.
+  - The first call of a section does not see the table of the items when the plan gives no need for it. The reply must name the need, and the second call then sees the table.
 
 ## Risks and mitigations
 

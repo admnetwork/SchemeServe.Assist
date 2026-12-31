@@ -23,12 +23,31 @@ describe("coverPlaces", () => {
   });
 
   it.each([
+    ["an excess", "| Cover | Excess applies |\n| --- | --- |\n| Hull | per boat |\n| Crew liability | per policy |"],
+    ["a charge", "| Item | Charged |\n| --- | --- |\n| Hull | per boat |\n| Trailer | per policy |"],
+    ["a document", "| Document | Applies to |\n| --- | --- |\n| Hull | each boat |\n| Trailer | the policy |"],
+    ["a document that is sent", "| Paper | Sent |\n| --- | --- |\n| Hull | for each boat |\n| Trailer | the policy |"],
+    ["an excess, by the words before the table", "The excess applies like this:\n\n| Cover | Applies |\n| --- | --- |\n| Hull | per boat |\n| Trailer | per policy |"],
     ["a column with other values", "| Cover | Price |\n| --- | --- |\n| Hull | each boat |\n| Trailer | 20 per cent |"],
     ["only the policy", "| Cover | Arranged for |\n| --- | --- |\n| Hull | the policy |\n| Trailer | the policy |"],
     ["a time or a claim", "| Cover | Limit for |\n| --- | --- |\n| Hull | each claim |\n| Trailer | each year |"],
     ["no line under the header", "| Hull | each boat |"],
   ])("reads nothing in a table with %s", (_name, places) => {
     expect(coverPlaces(spec(places))).toEqual([]);
+  });
+
+  it("reads nothing in a section with the title of another subject", () => {
+    const text = `## 1. Boats\n\nThe boats.\n\n## 2. Excesses\n\n${PLACES}\n\n## 3. Hull\n\nThe amount.\n`;
+    expect(coverPlaces(specChecklist(specSections(text)))).toEqual([]);
+  });
+
+  it("leaves out only the row with a cell that it cannot read", () => {
+    expect(coverPlaces(spec(`${PLACES}\n| Towing | each boat, if chosen | Yes |`)).map(({ cover }) => cover)).toEqual(["Hull", "Trailer", "Crew liability"]);
+  });
+
+  it("gives no place to a cover with different places in two tables", () => {
+    const other = "| Cover | Asked for |\n| --- | --- |\n| Hull cover | the policy |\n| Trailer | each boat |";
+    expect(coverPlaces(spec(`${PLACES}\n\nAlso:\n\n${other}`)).map(({ cover }) => cover)).toEqual(["Trailer", "Crew liability"]);
   });
 });
 
@@ -44,6 +63,12 @@ describe("coverRowOf", () => {
     expect(rowOf("4. Crew liability")).toEqual({ general: [`${HEADER}\n| Crew liability | the policy | No |`] });
   });
 
+  it.each(["Hull cover", "Hull insurance", "Hull (optional)"])("reads the title %s as the cover Hull", (title) => {
+    const sections = specSections(`## 1. Places\n\n${PLACES}\n\n## 2. ${title}\n\nThe amount.\n\n## 3. Hull survey\n\nThe date.\n`);
+    expect(coverRowOf(sections, sections[1]!).general).toEqual([`${HEADER}\n| Hull | each of the boats | Yes |`]);
+    expect(coverRowOf(sections, sections[2]!)).toEqual({});
+  });
+
   it("gives no key for another section, or with no such table", () => {
     expect(rowOf("1. Boats")).toEqual({});
     expect(rowOf("5. Racing")).toEqual({});
@@ -57,11 +82,11 @@ describe("coverRowOf", () => {
 
 describe("a question of a cover that the table gives to each item", () => {
   const boats = (name = "Boats") => addTable("PageKennel", "Boats", [], { text: name, columns: [item("BoatName", { text: "Boat name", controlType: "Text" })] });
-  const build = (table: object = boats()) =>
+  const build = (table: object = boats(), hull: object[] = []) =>
     kennel(
       { operations: [table] },
       { operations: [], notBuilt: "It asks nothing." },
-      { operations: [addPage("PageCovers", "Covers"), { ...q("HullAmount", "Amount to rebuild the hull", "Money"), page: "PageCovers" }, { ...q("HullTotal", "Total of all hulls", "Money"), page: "PageCovers" }] },
+      { operations: [addPage("PageCovers", "Covers"), { ...q("HullAmount", "Amount to rebuild the hull", "Money"), page: "PageCovers" }, { ...q("HullTotal", "Total of all hulls", "Money"), page: "PageCovers" }, ...hull.map((one) => ({ ...one, page: "PageCovers" }))] },
       { operations: [{ ...q("CrewCount", "Number of crew", "Number"), page: "PageCovers" }] },
       { operations: [{ ...q("RacedYN", "Does the client race?", "YesNo"), page: "PageCovers" }] },
     );
@@ -70,8 +95,15 @@ describe("a question of a cover that the table gives to each item", () => {
     const { build: after, moves, doubts, stayed } = moveCovers(build(), spec());
     expect(moves).toEqual([]);
     expect(fieldOf(after, "HullAmount")).toBeDefined();
-    expect(doubts).toEqual([{ sectionId: "section-3", text: "Amount to rebuild the hull", because: null, tableText: "Boats", name: "HullAmount", given: { cover: "Hull", words: "each of the boats" }, why: "not-clear" }]);
+    expect(doubts).toEqual([{ sectionId: "section-3", text: "Amount to rebuild the hull", because: null, tableText: "Boats", name: "HullAmount", given: { cover: "Hull", heading: "Arranged for", words: "each of the boats", names: ["HullAmount"] }, why: "not-clear" }]);
     expect(stayed).toEqual([]);
+  });
+
+  it("gives one doubt for the cover, with only its choice and its amounts", () => {
+    const hull = [q("HullYN", "Is hull cover required?", "YesNo"), q("HullLimit", "Limit for the hull (with the fees of the yard)", "Money"), q("HullYard", "Name of the yard that repairs the boats"), q("HullClaims", "Any hull claims in 5 years?", "YesNo"), q("HullExcess", "Voluntary excess", "Money"), q("HullLaidUp", "Is the hull laid up?", "YesNo")];
+    const { doubts } = moveCovers(build(boats(), hull), spec());
+    expect(doubts).toHaveLength(1);
+    expect(doubts[0]).toMatchObject({ name: "HullAmount", dependents: ["Is hull cover required?", "Limit for the hull (with the fees of the yard)"], given: { names: ["HullAmount", "HullYN", "HullLimit"] } });
   });
 
   it("says that the table of the items is not clear when no table has them", () => {

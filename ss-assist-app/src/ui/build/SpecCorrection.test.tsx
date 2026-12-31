@@ -235,8 +235,8 @@ it("shows the covers with a sum insured first, and the other covers of a general
 it("says that a table of the specification gives the cover of a question to each item", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
-  showState({ ...state, notMoved: [{ sectionId: "section-1", name: "Hull", text: "Hull amount", because: null, tableText: "Boats", given: { cover: "Hull", words: "each of the boats" }, why: "not-clear" }] }, body);
-  expect(items(CORRECTION_TEXT.notMoved)[0]).toContain('"Hull amount" is asked one time for the policy, but a table of the specification gives the cover "Hull" to "each of the boats". Assist did not move it, because it is not clear that each item needs its own answer.');
+  showState({ ...state, notMoved: [{ sectionId: "section-1", name: "Hull", text: "Hull amount", because: null, tableText: "Boats", dependents: ["Hull cover wanted?"], given: { cover: "Hull", heading: "Arranged for", words: "each of the boats", names: ["Hull", "HullYN"] }, why: "not-clear" }] }, body);
+  expect(items(CORRECTION_TEXT.notMoved)[0]).toContain('A table of the specification has "Arranged for: each of the boats" for "Hull". These questions are asked one time for the policy: "Hull amount", "Hull cover wanted?". Assist did not move them, because it is not clear that each item needs its own answer.');
 });
 
 it("says what is wrong with a cover that stays, and which question stops the move", () => {
