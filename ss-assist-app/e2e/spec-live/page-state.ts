@@ -14,6 +14,7 @@ export type PageSuggestion = { text: string; isAsked: boolean; button: PageButto
 // - group: the group that has the actions of an item. hasDecline: a rule of a group declines.
 // - rules: the rules of a group with their text, or the rule of an item. form: the open form for a question that the person writes for them.
 // - sides: the two rules of a pair, each with its button and its quotes.
+// - quotes: the quoted words of each text of an item.
 // - matchesNone: the page says that no endorsement of the list matches the text.
 // - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
 export type PageWording = { identifier: { at: number; value: string }; title: { at: number; value: string }; textAt: number };
@@ -21,7 +22,7 @@ export type PageWording = { identifier: { at: number; value: string }; title: { 
 export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; check?: { at: number; isOn: boolean } };
 // problem: why the build cannot have the question, or "".
 export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -115,6 +116,10 @@ export function readPage(): PageState {
       };
     }));
   };
+  const quotesIn = (box: Element) => {
+    const own = [...box.querySelectorAll(".rule-sources__words")].map((one) => clean(one.textContent).replace(/\.$/, ""));
+    return own.length > 0 ? own.join(" ") : `“${ruleIn(box).quote}”`;
+  };
   // An item with no condition does not say what its text does, so the words of the text say it.
   const ruleIn = (box: Element): PageRule => {
     const name = clean(box.querySelector("[data-rule-name]")?.textContent);
@@ -132,7 +137,7 @@ export function readPage(): PageState {
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, matchesNone: [...box.querySelectorAll(".compare__note")].some((one) => clean(one.textContent).startsWith("No endorsement in the list matches the words of this text")), wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, matchesNone: [...box.querySelectorAll(".compare__note")].some((one) => clean(one.textContent).startsWith("No endorsement in the list matches the words of this text")), quotes: quotesIn(box), wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
   const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
   const ratingDecisions = shown(".rating-decisions > ul > li").map((box) => {
     const own = buttonsIn(box);

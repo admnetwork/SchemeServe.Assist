@@ -242,8 +242,8 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
-export type Choice = { kind: string; decision: string; choice: string; entries?: string[] };
-const leavesOut = ({ choice }: Choice) => /^Leave |without/i.test(choice.split(":")[0]!);
+export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[] };
+const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || /^Leave |without/i.test(choice.split(":")[0]!);
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
@@ -268,7 +268,7 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     const times = (seen.get(id) ?? 0) + 1;
     seen.set(id, times);
     if (move.opens === true) opened.push(id);
-    else moves.push({ kind, decision: text, choice: move.words, ...(entries === undefined ? {} : { entries }) });
+    else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
     // A reading can close the forms again, and a new question is no repeat.

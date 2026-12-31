@@ -34,6 +34,9 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 //   tests each answer of a total alone. A referral is built, because an underwriter then sees each case. Each
 //   other rule is left out, because it can decline or change too many cases with no look of a person.
 //   The page still offers a question that is in the build, so the run asks each rule one time, and not for a question of the first point.
+// - The page can ask if one limit is for each of two answers, or for their total. With a word for a sum in the quoted text, it adds a question for
+//   the total. With no such word, it takes each answer alone. overview.txt lists each rule that is built so under "Rules that lose a part".
+//   The page can ask this beside another question, and one answer then settles the two.
 // first takes the first answer each time, and adds no question. The first live run had this policy.
 
 export type PolicyName = "careful" | "first";
@@ -41,7 +44,8 @@ export type PolicyName = "careful" | "first";
 export type WrittenByRun = { from: string; question: string; textAt: number; typeAt: number; placeAt: number; place: string; toggles: number[] };
 export type TestWording = { identifier: string; fields: { at: number; value: string }[]; textAt: number };
 // opens: the press only opens a part of the page, so it is no choice. adds: the press starts a reading.
-export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
+// losesPart: the rule is built, and it tests one limit on each answer alone.
+export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; losesPart?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
 
 export const TEST_WORDING = "TEST WORDING of the start-to-end run. Not an insurance wording.";
 const NO_WORDING_GROUP = "no-wording";
@@ -51,9 +55,16 @@ const FACT_GROUP = "missing-fact";
 const CAN_WRITE = /^(missing-|partly-tested)/;
 
 const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Put )/;
-const BUILD = /^(Accept|Build|I read this text|Continue|Keep)/;
+const BUILD = /^(Accept|Build|Each one alone|I read this text|Continue|Keep)/;
 const ADD = /^Add (the question|it) and read /;
-const IN_PART = /build it (without that part|for each answer alone)|^(Refer|Decline) each case with these answers/i;
+const IN_PART = /build it (without that part|for each answer alone)|^Accept the number, for each answer alone|^(Refer|Decline) each case with these answers/i;
+
+// The question about one limit for two answers, and the same when the text is clear about the total.
+const ONE_LIMIT = "The text gives one limit for these answers";
+const LOST_TOTAL = "SchemeServe cannot add these answers in a rule";
+const EACH_ALONE = /^(Each one alone|Accept the number, for each answer alone)/;
+// "Together with" joins two facts, and "sum insured" is no sum of two answers.
+const SUM = /\b(total(s|led|ling)?|together(?!\s+with\b)|altogether|combined|aggregated?|cumulative|added|adds?\s+up|sum\s+of)\b/i;
 
 const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, isToggle }) => !isToggle && !NO_ANSWER.test(name));
 const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };
@@ -74,10 +85,10 @@ export function questionFrom(text: string): string {
   return `Is this true for the case: ${rest === "" || /^(unless|except|but|for|by)\b/i.test(rest) ? whole : rest}?`;
 }
 
-// Fills in the form for a new question, for the first decline that gave none. The group shows its rules also with a closed form.
-function writeMove(decision: PageDecision, { written }: Memory, open: () => Move | undefined): Move | undefined {
+// Fills in the form for a new question, for the first decline that gave none, or with isEach for the first rule of each kind. The group shows its rules also with a closed form.
+function writeMove(decision: PageDecision, { written }: Memory, open: () => Move | undefined, isEach = false): Move | undefined {
   const rules = (decision.rules ?? []).filter(({ isDecided }) => !isDecided);
-  const first = rules.find(({ does, quote }) => does === "declines" && !written.some(({ from }) => from === quote));
+  const first = rules.find(({ does, quote }) => (isEach || does === "declines") && !written.some(({ from }) => from === quote));
   if (first === undefined) return undefined;
   const { form } = decision;
   if (form === undefined) return open();
@@ -125,11 +136,15 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   }
   if (kind === "group" && decision.key === NO_WORDING_GROUP) return opening(/^Decide each rule/) ?? "wait";
   if (kind !== "item") return undefined;
-  const addForm = opening(/^Add a question/);
+  const isOneLimit = text.includes(ONE_LIMIT);
+  const isTotal = isOneLimit && SUM.test(decision.quotes ?? "");
+  const eachAlone = isOneLimit ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && EACH_ALONE.test(name))) : undefined;
+  if (eachAlone !== undefined && !isTotal) return eachAlone;
+  const addForm = opening(/^(Add a question|Their total: add a question)/);
   if (addForm !== undefined) return addForm;
-  const write = decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined) : undefined;
+  const write = decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined, isTotal) : undefined;
   if (write !== undefined) return write;
-  const isInPart = buttons.some(({ name }) => IN_PART.test(name));
+  const isInPart = eachAlone !== undefined || buttons.some(({ name }) => IN_PART.test(name));
   if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
   // An endorsement of the specification comes first, for a text that names none, but not when the page says that no one matches.
   if (decision.matchesNone !== true && (decision.list?.values.length ?? 0) > 0) return undefined;
@@ -147,12 +162,20 @@ function declinesToAsk(decisions: readonly PageDecision[], memory: Memory): Page
   return decisions.filter((one) => {
     if (one.kind !== "item" || one.group === undefined || !(one.text.startsWith("Declines ") || one.rules?.some(({ does }) => does === "declines"))) return false;
     const move = carefulMove(one, memory);
-    return move !== undefined && move !== "wait" && (move.adds === true || move.write !== undefined || (move.opens === true && move.words.startsWith("Add a question")));
+    return move !== undefined && move !== "wait" && (move.adds === true || move.write !== undefined || (move.opens === true && /^(Add a question|Their total)/.test(move.words)));
   });
 }
 const leavesGroupOut = ({ kind, buttons }: PageDecision) => kind === "group" && (answersOf(buttons).find(({ isOff }) => !isOff)?.name.startsWith("Leave ") ?? false);
 
+// One answer builds the rule, and settles the question about the limit too. So the rule is then in the list of the rules that lose a part.
 function moveFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
+  const move = answerFor(decision, policy, memory);
+  const isBuilt = decision.kind === "item" && move?.press !== undefined && move.opens !== true && move.adds !== true && move.wording === undefined && !move.words.startsWith("Leave ");
+  if (move === undefined || !isBuilt || !(decision.text.includes(ONE_LIMIT) || decision.text.includes(LOST_TOTAL))) return move;
+  return { ...move, losesPart: true, entries: [`${decision.rules?.[0]?.name ?? decision.text} <- ${decision.quotes ?? ""}`] };
+}
+
+function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
   const { kind, list } = decision;
   const careful = policy === "careful" ? carefulMove(decision, memory) : undefined;
   if (careful === "wait") return undefined;

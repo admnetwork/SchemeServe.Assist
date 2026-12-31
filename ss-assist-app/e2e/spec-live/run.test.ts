@@ -317,6 +317,70 @@ it("builds an endorsement for every case, and never a decline for each answer al
   expect(nextMove([item(refers, sum)])?.words).toBe("Build it for each answer alone: A");
 });
 
+// The page asks what one limit for two answers means (feat/slice-18-age-and-wording). Main does not have this question yet.
+const WHICH = "The text gives one limit for these answers. Does it mean each one alone, or their total? This rule tests each one alone.";
+const sumRule = (name: string, quote: string, buttons: string, more = "") => `<div data-rule="${name}"><span data-rule-name>${name}</span><span class="mapping-pill">Needs a decision</span>${more}
+  <p class="rule-question">${WHICH}</p><ul class="rule-sources"><li><span class="rule-sources__words">“${quote}”. </span>From the section "Rules".</li></ul>${buttons}<button>Leave out: A</button></div>`;
+const EACH = "<button>Each one alone: A</button>";
+const total = (isOpen: boolean) => `<button aria-expanded="${isOpen}">Their total: add a question: A</button>`;
+const FORM = '<form class="rule-group__form" aria-label="New question: A"><input class="input"><select><option selected>YesNo</option></select><select><option value="" disabled selected>Choose a place</option><option value="page:P1">Page</option></select><button type="submit" disabled>Add the question: A</button></form>';
+
+it("adds a question when one limit is for a total, and else takes each answer alone", () => {
+  const next = (html: string, memory = newMemory()) => {
+    document.body.innerHTML = html;
+    return nextMove(readPage().decisions, "careful", memory);
+  };
+  const [refers, declines] = ["Refers when A is over 40", "Declines when A is over 40"];
+  const [plain, sum] = ["Tools and stock over 40", "Tools and stock, in total over 40"];
+  for (const name of [refers, declines]) {
+    expect(next(sumRule(name, plain, EACH + total(false)))).toMatchObject({ words: "Each one alone: A", losesPart: true });
+    expect(next(sumRule(name, sum, EACH + total(false)))).toMatchObject({ words: "Their total: add a question: A", opens: true });
+    // A referral gets the question too.
+    expect(next(sumRule(name, sum, EACH + total(true) + FORM))).toMatchObject({ words: `Write a question: Is this true for the case: ${sum}?`, write: { place: "page:P1" } });
+  }
+  // These words are no sum of two answers.
+  for (const quote of ["Sum insured of tools and stock over 40", "Tools together with stock over 40"]) expect(next(sumRule(refers, quote, EACH + total(false)))?.words).toBe("Each one alone: A");
+  // The question did not help.
+  const after = { ...newMemory(), written: [{ from: sum, question: "Q" }] };
+  expect(next(sumRule(refers, sum, EACH + total(true) + FORM), after)).toMatchObject({ words: "Each one alone: A", losesPart: true });
+  expect(next(sumRule(declines, sum, EACH + total(true) + FORM), after)?.words).toBe("Leave out: A");
+  // The number and the limit have one button.
+  expect(next(sumRule(declines, plain, `<button>Accept the number, for each answer alone: A</button>${total(false)}`))).toMatchObject({ words: "Accept the number, for each answer alone: A", losesPart: true });
+  document.body.innerHTML = "";
+});
+
+it("answers the limit and the other open question of a rule, and lists the rule under the ones that lose a part", async () => {
+  const [first, second, third] = ["Refers when A is over 40", "Refers when B is over 50", "Refers when C is over 60"];
+  const level = '<p class="rule-question">Which authority level?</p><select aria-label="Authority level: A"><option value="" disabled selected>Choose</option><option value="1">1</option></select>';
+  const done = new Set<string>();
+  const draw = () => {
+    const isOpen = (one: string) => !done.has(one);
+    // The first rule still needs its level after the answer about the limit.
+    const one = isOpen("Each one alone") ? sumRule(first, "Tools and stock over 40", EACH + total(false), level) : isOpen("level") ? `<div data-rule="${first}"><span data-rule-name>${first}</span><span class="mapping-pill">Needs a decision</span>${level}<button>Leave out: A</button></div>` : "";
+    const beside = '<p class="rule-question">Do you build the rule without the part that no question tests?</p>';
+    const two = isOpen("Build it without that part") ? sumRule(second, "Vans and trailers over 50, unless agreed", "<button>Build it without that part: A</button>", beside) : "";
+    const three = isOpen("Refer it") ? sumRule(third, "Boats and rafts over 60", "<button>Refer it: A</button>", '<p class="rule-question">Do you refer or decline?</p>') : "";
+    document.body.innerHTML = one + two + three;
+  };
+  draw();
+  const screen = {
+    read: async () => readPage(),
+    press: async ({ name }: { name: string }) => { done.add(name.split(":")[0]!); draw(); },
+    choose: async () => { done.add("level"); draw(); },
+  } as unknown as Screen;
+  const { own, saved } = deps(specCore(), screen);
+  const report = await runSteps(STEPS.filter(({ name }) => name === "make the choices"), own);
+  expect(report.steps[0]).toMatchObject({ ok: true });
+  expect((notesOf(report).choices as { choice: string }[]).map(({ choice }) => choice)).toEqual(["Each one alone: A", "Authority level: 1", "Build it without that part: A", "Refer it: A"]);
+  expect(report.leftOut.filter(({ place }) => place === "Rules that lose a part").map(({ text }) => text)).toEqual([
+    `${first} <- “Tools and stock over 40” (Each one alone)`,
+    `${second} <- “Vans and trailers over 50, unless agreed” (Build it without that part)`,
+    `${third} <- “Boats and rafts over 60” (Refer it)`,
+  ]);
+  expect(saved.get("overview.txt")).toContain(`Rules that lose a part: ${first} <- “Tools and stock over 40” (Each one alone)`);
+  document.body.innerHTML = "";
+});
+
 it("asks the suggested question of a rule that declines before its group goes out", () => {
   const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });
   const group = (isOpen: boolean, hasDecline = true): PageDecision => ({ kind: "group", key: "underwriter-decision", text: "Do you leave out 2 rules?", list: null, question: null, hasDecline, buttons: [button("Leave all out: rules", 0), button(isOpen ? "Close the single rules: rules" : "Decide each rule: rules", 1, true, isOpen)] });
