@@ -103,7 +103,9 @@ describe("a run", () => {
     expect(first).toHaveLength(groups.length);
     expect(first.flatMap(({ units: own }) => own.map(({ id }) => id)).sort()).toEqual([...units.keys()].sort());
     const again = calls.filter((call) => !first.includes(call)).flatMap(({ units: own }) => own.map(({ text }) => text.split("|")[1]!.trim()));
-    expect(again.sort()).toEqual(["DCL1", "R8"]);
+    // DCL1 has the same fault in its second reply, so a last call asks it alone.
+    expect(again.sort()).toEqual(["DCL1", "DCL1", "R8"]);
+    expect(lines().filter(({ pass }) => pass === "last").map(({ caseId }) => caseId)).toEqual([`${groupWith("| DCL1 |")}~last`]);
     expect(new Set(calls.map(({ effort }) => effort))).toEqual(new Set(["high"]));
     expect(lines()).toHaveLength(calls.length);
     expect(lines().find(({ groupId, pass }) => groupId === groupWith("| R8 |") && pass === "again")).toMatchObject({ caseId: `${groupWith("| R8 |")}~again`, status: 200, effort: "high", promptTokens: 1000, completionTokens: 50, promptHash: await e4RulesPromptHash() });

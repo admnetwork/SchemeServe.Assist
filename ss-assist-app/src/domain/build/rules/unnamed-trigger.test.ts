@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { given } from "../../../../test/rule-match";
+import { adds, listSpec, refer, reviewSet, runMatch, type Replies } from "../../../../test/rules-review";
+import { test } from "../../../../test/rule-result";
+import { specSections } from "../spec-sections";
+import { decisionGroups } from "./decision-groups";
+import { specEndorsements } from "./endorsement-record";
+import { matchedUnits } from "./match";
+import { buildReview } from "./review";
+import { NO_CHOICES, decide, type ReviewAction } from "./review-choice";
+
+// A trigger whose text names no endorsement, and the notes of a section (slice 18). Synthetic values only.
+
+const set = reviewSet();
+const ROWS = "\n## 2. Endorsements\n\nThe texts are examples only.\n\n| Endorsement ID | Title | Wording |\n| --- | --- | --- |\n| E1 | Alarm | An alarm is set each night. |\n| E2 | Dogs | A vet sees each dog. |\n| E3 | Fence | The fence is two metres. |\n";
+const none = { kind: "endorsement-trigger" as const, endorsement: null, reason: null, authorityLevel: null };
+const dogs = (quote: string, ...conditions: [Parameters<typeof test>[1], string][]) => given(quote, { ...none, anyOf: [conditions.map(([name, value]) => test("Dogs", name, value))] });
+
+function open(texts: string[], replies: Replies) {
+  const sections = specSections(listSpec(...texts) + ROWS);
+  const units = matchedUnits(runMatch(sections, replies, set), set);
+  let choices = NO_CHOICES;
+  const now = () => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (text) => text }, choices);
+  const item = (words: string) => now().items.find(({ sources }) => sources[0]!.unit.text.includes(words))!;
+  return { now, item, units, act: (action: ReviewAction) => (choices = decide(choices, now(), action)) };
+}
+const E1 = { "- Alarm answered No": [adds("Alarm answered No", "E1")] };
+const E2 = { "- More than 30 dogs": [{ ...dogs("More than 30 dogs", ["more-than", "30"]), endorsement: "E2" }] };
+
+describe("a trigger with no endorsement", () => {
+  it("is good, and asks which endorsement the text means", () => {
+    const { item, now, units } = open(["No fence needs an endorsement"], { "- No fence": [given("No fence needs an endorsement", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })] });
+    expect(units[0]).toMatchObject({ state: "done", wrong: [] });
+    expect(item("No fence")).toMatchObject({ kind: "rule", state: "decision", open: ["endorsement"], endorsementChoices: ["E1", "E2", "E3"], can: { endorsement: true } });
+    expect(decisionGroups(now(), () => []).singles).toEqual([{ itemId: item("No fence").id, why: ["endorsement"] }]);
+  });
+
+  it("is built with the endorsement that the person chose, and set back opens it again", () => {
+    const { item, now, act } = open(["No fence needs an endorsement"], { "- No fence": [given("No fence needs an endorsement", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })] });
+    act({ do: "accept", ids: [item("No fence").id] });
+    expect(item("No fence").open).toEqual(["endorsement"]);
+    act({ do: "endorsement", id: item("No fence").id, identifier: "E9" });
+    expect(item("No fence").state).toBe("decision");
+    act({ do: "endorsement", id: item("No fence").id, identifier: "E3" });
+    expect(item("No fence")).toMatchObject({ state: "built", rule: { result: { endorsement: "E3" } } });
+    expect(now().accepted.rules).toMatchObject([{ result: { endorsement: "E3" } }]);
+    act({ do: "set-back", id: item("No fence").id });
+    expect(item("No fence").open).toEqual(["endorsement"]);
+  });
+
+  it("is a source of the one trigger with the same conditions, and the source says so", () => {
+    const { item, now } = open(["Alarm answered No", "No alarm means referral and endorsement"], { ...E1, "- No alarm": [refer("No alarm means referral", "AlarmYN", { anyOf: [[test("AlarmYN", "is", "No")]] }), given("No alarm means referral and endorsement", { ...none, anyOf: [[test("AlarmYN", "is", "No")]], untested: "No identifier.", untestedKinds: ["remark"] })] });
+    expect(item("Alarm answered")).toMatchObject({ state: "built", open: [], sources: [{ isUnnamed: false }, { isCovered: true, isUnnamed: true, decides: false }] });
+    expect(now().items.filter(({ rule }) => rule?.result.kind === "endorsement-trigger")).toHaveLength(1);
+  });
+
+  it("is inside a trigger with a wider limit, and it comes back when the person divides it", () => {
+    const { item, act } = open(["More than 30 dogs", "31 to 90 dogs"], { ...E2, "- 31 to": [dogs("31 to 90 dogs", ["at-least", "31"], ["at-most", "90"])] });
+    expect(item("More than 30").sources).toMatchObject([{}, { isCovered: true, isUnnamed: true }]);
+    act({ do: "divide", id: item("More than 30").id });
+    expect(item("31 to")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["E2", "E1", "E3"] });
+  });
+
+  it("asks when it is wider than the trigger, or when two endorsements fit, with the near ones first", () => {
+    const wider = open(["More than 30 dogs", "More than 10 dogs"], { ...E2, "- More than 10": [dogs("More than 10 dogs", ["more-than", "10"])] });
+    expect(wider.item("More than 10")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["E2", "E1", "E3"] });
+    expect(wider.now().pairs).toEqual([]);
+    const two = open(["Alarm answered No", "Alarm is off", "No alarm"], { ...E1, "- Alarm is off": [adds("Alarm is off", "E3")], "- No alarm": [given("No alarm", { ...none, anyOf: [[test("AlarmYN", "is", "No")]] })] });
+    expect(two.item("No alarm")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["E1", "E3", "E2"] });
+  });
+
+  it("asks also about another untested text", () => {
+    const { item } = open(["No fence"], { "- No fence": [given("No fence", { ...none, anyOf: [[test("FenceYN", "is", "No")]], untested: "Unless agreed.", untestedKinds: ["exception"] })] });
+    expect(item("No fence").open).toEqual(["untested", "endorsement"]);
+  });
+});
+
+describe("the notes of a section", () => {
+  it("has each paragraph with no result of a section with rules, one time", () => {
+    const text = `## 1. Rules\n\nThese apply unless the owner says that they refer.\n\n- No vet\n- No fence\n\n## 3. Purpose\n\nThis is a scheme.\n${ROWS}`;
+    const sections = specSections(text);
+    const units = matchedUnits(runMatch(sections, { "- No vet": [refer("No vet", "VetYN")] }, set), set);
+    const { notes } = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (words) => words }, NO_CHOICES);
+    expect(notes.map(({ sectionTitle, text: words }) => [sectionTitle, words])).toEqual([["1. Rules", "These apply unless the owner says that they refer."], ["2. Endorsements", "The texts are examples only."]]);
+  });
+});

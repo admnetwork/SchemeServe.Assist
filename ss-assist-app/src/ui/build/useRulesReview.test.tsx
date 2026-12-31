@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import { EAST, KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
+import { test } from "../../../test/rule-result";
 import { reviewSet, type Replies } from "../../../test/rules-review";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { specSections } from "../../domain/build/spec-sections";
@@ -21,10 +22,10 @@ const NO_REGION = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ 
 
 const missing = (quote: string) => ({ ...COUNTRY, quote, untestedKinds: ["missing-fact" as const] });
 
-type Options = { suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
+type Options = { spec?: string; suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
 
 // A build that has no question Region before the person accepts the suggestion.
-function open({ replies = () => ({}), fits = true, canAccept = true, suggestions = [SUGGESTION] }: Options = {}) {
+function open({ spec = KENNEL_SPEC, replies = () => ({}), fits = true, canAccept = true, suggestions = [SUGGESTION] }: Options = {}) {
   let calls = 0;
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
@@ -53,7 +54,7 @@ function open({ replies = () => ({}), fits = true, canAccept = true, suggestions
       );
       return useRulesReview({ send: api.fetch, onSessionEnded: vi.fn(), sections, set: isIn ? FULL : NO_REGION, pictures: [], suggested });
     },
-    { initialProps: { sections: specSections(KENNEL_SPEC) } },
+    { initialProps: { sections: specSections(spec) } },
   );
   const now = () => hook.result.current;
   const item = (words: string) => now().items.find(({ sources: [one] }) => one!.unit.text.includes(words))!;
@@ -85,6 +86,16 @@ it("changes the review with each function, and the order stays", async () => {
   expect(now().accepted.rules).toHaveLength(4);
   act(() => now().setBack(item("A kennel").id));
   expect(now().open).toMatchObject([{ itemId: item("A kennel").id, why: ["untested"] }]);
+});
+
+it("takes the endorsement for a trigger whose text names none", async () => {
+  const spec = "## 1. Rules\n\n- No vet needs an endorsement\n\n## 2. Endorsements\n\n| Endorsement ID | Title | Wording |\n| --- | --- | --- |\n| E1 | Alarm | An alarm is set each night. |\n| E2 | Vet | A vet sees each dog. |\n";
+  const trigger = given("No vet needs an endorsement", { kind: "endorsement-trigger", anyOf: [[test("VetYN", "is", "No")]], reason: null, authorityLevel: null, endorsement: null });
+  const { now, item, start } = open({ spec, replies: () => ({ "- No vet": [trigger] }) });
+  await start();
+  expect(item("No vet")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["E1", "E2"] });
+  act(() => now().setEndorsement(item("No vet").id, "E2"));
+  expect(item("No vet")).toMatchObject({ state: "built", rule: { result: { endorsement: "E2" } } });
 });
 
 it("accepts the suggested question, and then calls only the unit that needs it", async () => {
