@@ -752,6 +752,7 @@ A question can have an option that no row of the rate table names, such as "Othe
 Words that wait. A word list never becomes complete, so the text beside each price is the last protection.
 - A price of a cover in another section can be a limit, so some words there stop the question. These are "limit", "excess", "indemnity", "sum insured", and "maximum".
 - The words "up to", "more than", "less than", and "exceed" stop it too.
+- A section title such as "Limits and prices" stops the question for each price of a cover in that section.
 - A fee "before IPT" gives an entry, although the default agrees with it.
 - "Or more" gives an entry only directly after a price of the item. "Or above" and "or higher" have no check of their own.
 - In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
@@ -763,7 +764,10 @@ An item can have a number for the normal case, and another case with no number (
 - For the commission, a question that does not block names the other case, because the commission changes no price of the client. A person must set the other rate by hand.
 - For the other items, the list of the unused words names the other case, so the import waits.
 - With two or more numbers, the item is "not built", and its line gives each number with the text.
-- An item with no number gives way to an item of another part that has the number.
+- An item with no number gives way to an item of the same kind that has the number. This is also so when it refers.
+- The item with the number takes the text of the other one, such as "The fee for a taxi firm is to be agreed".
+- A text that says only that no number is given goes away.
+- The question names the number that the rating uses, and the case that has it.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

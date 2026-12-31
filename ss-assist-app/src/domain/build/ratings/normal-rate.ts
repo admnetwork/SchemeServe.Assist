@@ -1,3 +1,5 @@
+import type { OtherCases, RatingItem } from "./items";
+import { contentWords, stemsOf } from "./price-words";
 import type { GivenCell, GivenItem } from "./reply";
 
 // An item with one number for the normal case, and another case with no number, such as "25% unless an agreement applies" (slice 12 Part B
@@ -14,7 +16,7 @@ const quoted = (cells: readonly GivenCell[]) => new Intl.ListFormat("en-GB").for
 
 // The item with its normal number and no condition, and the text about the other cases. Undefined: the item has no normal number. A case with
 // "no change" has nothing to pay, so it has a number. A fixed price that refers for an answer keeps that referral.
-export function normalRate(given: GivenItem, texts: readonly string[]): { given: GivenItem; others: string } | undefined {
+export function normalRate(given: GivenItem, sources: readonly string[]): { given: GivenItem; others: OtherCases } | undefined {
   const isUnasked = given.factors.some(({ question }) => question === null);
   const isUplift = given.basis === "loading" && given.appliesTo === "renewal";
   if (!hasOneNumber(given) && !(isUnasked && (isUplift || given.basis === "flat-premium"))) return undefined;
@@ -25,17 +27,36 @@ export function normalRate(given: GivenItem, texts: readonly string[]): { given:
   if (first === undefined || others.length === 0 || priced.length + others.length < given.cells.length) return undefined;
   if (new Set(priced.map(({ value, isDiscount }) => `${Number(value)} ${isDiscount}`)).size > 1) return undefined;
   const isNo = given.factors.length === 1 && priced.every(({ when }) => when.every(({ answers }) => answers?.length === 1 && /^no$/i.test(answers[0]!)));
-  if (!isNo && !texts.some((text) => NORMAL.test(text))) return undefined;
+  if (!isNo && !sources.some((text) => NORMAL.test(text))) return undefined;
   const refers = others.filter(({ result }) => result === "refer");
   const open = others.filter(({ result }) => result !== "refer");
-  const words = [
-    ...(open.length === 0 ? [] : [`The specification gives no number for ${quoted(open)}. The rating uses its normal number, and a person must set the other one by hand.`]),
-    ...(refers.length === 0 ? [] : [`The specification refers ${quoted(refers)}. The rating uses its normal number for that case too, and it adds no rule.`]),
-  ];
+  const texts = [...(open.length === 0 ? [] : [`The specification gives no number for ${quoted(open)}.`]), ...(refers.length === 0 ? [] : [`The specification refers ${quoted(refers)}, and Assist adds no rule for it.`])];
   return {
     given: { ...given, factors: [], cells: [{ ...first, label: given.label, when: [] }], alsoFrom: [...new Set([...given.alsoFrom, ...given.cells.map(({ unitId }) => unitId)])].filter((id) => id !== first.unitId) },
-    others: words.join(" "),
+    others: { ...(priced.length === 1 ? { label: first.label } : {}), texts },
   };
+}
+
+const plainOf = (text: string) => text.trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "");
+const PERCENTS: readonly string[] = ["commission", "tax", "loading", "percent"];
+
+// What the person reads about the other cases. The number is the one of the rating now, also after a change of the person.
+export function otherCasesText({ basis, cells, otherCases }: Pick<RatingItem, "basis" | "cells" | "otherCases">): string | undefined {
+  if (otherCases === undefined) return undefined;
+  const values = cells.flatMap((cell) => (cell.state === "built" ? [PERCENTS.includes(basis) ? `${cell.value}%` : `£${cell.value}`] : []));
+  const { label, texts } = otherCases;
+  return `${texts.join(" ")} The rating uses ${values.length === 1 ? values[0] : "its numbers"}${label === undefined ? "" : ` (given for "${label}")`} for each case. A person must set another number by hand.`;
+}
+
+// The words of a text that only says that no number is given yet, such as "The fee is to be agreed" and "Flat fee".
+const NOTHING_MORE = new Set(stemsOf("specification number percentage not no yet agree agreed confirm confirmed decide decided tbc tba minimum smallest administration policy commission ipt tax uplift renewal loading new business"));
+
+// The text of an item with no number, for the item that has the number. Undefined: it says nothing more. name: the cover.
+export function otherText({ cells }: GivenItem, text: string, name: string | null): string | undefined {
+  const refers = cells.some(({ result }) => result === "refer");
+  if (!refers && contentWords(text, new Set([...NOTHING_MORE, ...stemsOf(name ?? "")])).length === 0) return undefined;
+  const quote = text.split("\n").map((line) => `"${plainOf(line)}"`).join(" and ");
+  return `The specification also says: ${quote}.${refers ? " It refers that case, and Assist adds no rule for it." : ""}`;
 }
 
 // Each number of an item that Assist cannot build, with its text. textOf gives the text of a unit.
@@ -43,6 +64,6 @@ export function givenRates({ basis, cells }: GivenItem, textOf: (unitId: string)
   if (!cells.some(({ result }) => result === "number")) return "";
   const valueOf = ({ result, value }: GivenCell) => (result === "number" ? (basis === "commission" || basis === "tax" ? `${value}%` : `£${value}`) : result === "refer" ? "a referral" : result === "no-change" ? "no change" : "no number");
   const texts = [...new Set(cells.map(({ unitId }) => unitId))];
-  const parts = texts.map((unitId) => `${new Intl.ListFormat("en-GB").format(cells.filter((cell) => cell.unitId === unitId).map((cell) => `${valueOf(cell)} for "${cell.label}"`))}: "${textOf(unitId).trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "")}"`);
+  const parts = texts.map((unitId) => `${new Intl.ListFormat("en-GB").format(cells.filter((cell) => cell.unitId === unitId).map((cell) => `${valueOf(cell)} for "${cell.label}"`))}: "${plainOf(textOf(unitId))}"`);
   return ` The specification gives ${parts.join("; ")}.`;
 }

@@ -26,6 +26,8 @@ export type PriceTexts = {
   aside: readonly Omit<HeldItem, "item">[];
   // The units of the items that have a line of their own: a second item with the same numbers, and an item with a fault.
   named: ReadonlySet<string>;
+  // The units of the items with no number whose text is with the item that has the number (normal-rate.ts).
+  told: ReadonlySet<string>;
   // The names of all covers of the specification, also the ones with no price.
   covers: readonly string[];
   // The sentences that gave a default (choice.ts).
@@ -221,7 +223,7 @@ function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: 
 }
 
 // The open words of each item, by the id of the item. A sentence comes one time only, also when two items have it.
-export function openWords({ units, built, aside, named, covers, defaults, set }: PriceTexts): Map<string, PriceWords> {
+export function openWords({ units, built, aside, named, told, covers, defaults, set }: PriceTexts): Map<string, PriceWords> {
   const byId = new Map(units.map((unit) => [unit.id, unit]));
   const uses = new Map(built.map((one) => [one, usesOf(one, set, byId, one)]));
   const holders = (id: string) => built.filter(({ unitIds }) => unitIds.includes(id));
@@ -241,7 +243,7 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
     const isOfOther = (text: string) => covers.some((name) => !same(name, cover) && namesIt(text, name)) && !isNamed(text);
     // An item that the rating does not have, for another cover or for another type of quote, has its own line in the hand over.
     const isElsewhere = (id: string) => aside.some((one) => one.unitIds.includes(id) && (one.given.appliesTo !== given.appliesTo || !same(one.given.cover, given.cover) || (given.cover === null && one.given.basis !== given.basis)));
-    const isTaken = (unit: TextUnit) => holders(unit.id).length > 0 || isElsewhere(unit.id) || (unit.isRule && canRefer(unit.text));
+    const isTaken = (unit: TextUnit) => told.has(unit.id) || holders(unit.id).length > 0 || isElsewhere(unit.id) || (unit.isRule && canRefer(unit.text));
     // "Then add the optional covers" after a minimum.
     const isAdded = ({ text }: TextUnit) => item.basis === "minimum" && ADDS.test(text) && [...covers, "cover"].some((name) => namesIt(text, name));
     const last = units.findIndex(({ id }) => id === own.at(-1)?.id);
@@ -279,10 +281,10 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       const isOpen = item.cells.some(({ source, state }) => state === "decision" && source === unit.text);
       const cells = columnsOf(unit.text).filter((cell, at) => !isEmpty(cell) && !notes.includes(at) && !(isOpen && at > 0 && !/\d/.test(cell)));
       // The name of the row of a choice is the name that the person sees.
-      // An answer chooses this row, so "Required" and "Not required" in its first cell say only what the answer says.
+      // An answer chooses this row, so "Required" and "Not required" in its first cell say only what the answer says. "Required by the insurer" says more.
       const isChosen = own.includes(unit) && given.cells.some(({ unitId, when }) => unitId === unit.id && when.some((match) => match.answers !== null && match.answers.length > 0));
       const rowName = isChosen ? columnsOf(unit.text)[0] : undefined;
-      const rowText = cells.filter((cell, at) => !(at === 0 && item.choice !== undefined && own.includes(unit)) && !isSkipped(cell)).map((cell, at) => (at === 0 && cell === rowName ? cell.replace(/\b(?:not\s+)?required\b/gi, " ") : cell)).join(" | ");
+      const rowText = cells.filter((cell, at) => !(at === 0 && item.choice !== undefined && own.includes(unit)) && !isSkipped(cell)).map((cell, at) => (at === 0 && cell === rowName ? cell.replace(/\b(?:not\s+)?required\b(?!\s+by\b)/gi, " ") : cell)).join(" | ");
       const parts = isRow ? [{ text: rowCells(unit.text).join(" | "), words: rowText }] : sentencesOf(unit.text).map((text) => ({ text, words: text }));
       for (const { text, words: raw } of parts) {
         const key = `${unit.id}\n${text}`;
@@ -308,8 +310,8 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       const texts = new Set(own.flatMap(({ text }) => [...(rowCells(text).length > 0 ? [rowCells(text).join(" | ")] : []), ...sentencesOf(text)].map(cleanOf)));
       const mineAt = words.leftTexts.findIndex((one) => one.notes === undefined && texts.has(one.text));
       if (item.basis === "commission") words.leftTexts = words.leftTexts.filter((one) => one.notes !== undefined || !texts.has(one.text));
-      else if (mineAt !== -1) words.leftTexts[mineAt] = { ...words.leftTexts[mineAt]!, note: [item.otherCases, words.leftTexts[mineAt]!.note].filter((one) => one !== undefined).join(" ") };
-      else words.leftTexts.push({ section: own[0]?.sectionTitle ?? "", text: [...texts][0] ?? item.label, words: [], cells: builtCells(item), note: item.otherCases });
+      else if (mineAt !== -1) words.leftTexts[mineAt] = { ...words.leftTexts[mineAt]!, isOther: true };
+      else words.leftTexts.push({ section: own[0]?.sectionTitle ?? "", text: [...texts][0] ?? item.label, words: [], cells: builtCells(item), isOther: true });
     }
     words.openWords.push(...thingOf(item, own, set));
     if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);

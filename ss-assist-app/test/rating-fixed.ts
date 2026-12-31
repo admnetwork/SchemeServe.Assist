@@ -98,8 +98,8 @@ export function garageReply(id: UnitId, limit: string | null = null): Reply {
 }
 // lines: other words for a line of the text, by the start of the line. A text with more lines adds units that the reply does not have.
 const withLines = (text: string, lines: Record<string, string>) => text.split("\n").map((line) => Object.entries(lines).find(([start]) => line.startsWith(start))?.[1] ?? line).join("\n");
-export const garage = (set = garageSet(), limit: string | null = null, lines: Record<string, string> = {}, change = (reply: Reply): Reply => reply) =>
-  readOf(withLines(GARAGE_TEXT, lines), set, (id) => change(garageReply(id, limit)));
+export const garage = (set = garageSet(), limit: string | null = null, lines: Record<string, string> = {}, change = (reply: Reply, _id: UnitId): Reply => reply) =>
+  readOf(withLines(GARAGE_TEXT, lines), set, (id) => change(garageReply(id, limit), id));
 
 // The guest house: the limit has no default in the text, and a row of the staff table can be lost.
 export const GUEST_TEXT = [

@@ -3,6 +3,7 @@ import type { RuleSource } from "../rules/record";
 import type { OpenDecision } from "./check-items";
 import type { LeftText, RatingItem, RatingSpec } from "./items";
 import { limitOf, numberWords } from "./left-over";
+import { otherCasesText } from "./normal-rate";
 import { contentWords, stemsOf } from "./price-words";
 import { questionWords } from "./questions";
 
@@ -15,7 +16,8 @@ type Line = NonNullable<OpenDecision["texts"]>[number];
 export const leftLine = ({ label, section, text, note }: Line): string => `${label}: "${text}"${section === "" ? "" : ` (${section})`}${note === undefined ? "" : `. ${note.replace(/\.$/, "")}`}`;
 
 export function leftTexts({ items }: RatingSpec): OpenDecision[] {
-  const texts = items.flatMap(({ id, label, cells, leftTexts: own = [] }) => (cells.some(({ state }) => state === "built") ? own.map((one): Line => ({ item: id, label, ...one })) : [])).sort((a, b) => Number(b.isLimit === true) - Number(a.isLimit === true));
+  const withNote = (item: RatingItem, one: LeftText): LeftText => (one.isOther ? { ...one, note: [otherCasesText(item), one.note].filter((text) => text !== undefined).join(" ") } : one);
+  const texts = items.flatMap((item) => (item.cells.some(({ state }) => state === "built") ? (item.leftTexts ?? []).map((one): Line => ({ item: item.id, label: item.label, ...withNote(item, one) })) : [])).sort((a, b) => Number(b.isLimit === true) - Number(a.isLimit === true));
   if (texts.length === 0) return [];
   return [{ item: LEFT_TEXTS, label: LEFT_TEXTS, reason: `The rating does not use a part of these texts. ${texts.map(leftLine).join("; ")}.`, does: "Use the prices without these words", blocks: true, texts }];
 }
