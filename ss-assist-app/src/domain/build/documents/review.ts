@@ -84,7 +84,7 @@ export function documentDefaults(set: QuestionSet, sections: readonly SpecSectio
 // isAutoOff is the state with no switch of the person: the default of Assist, or an item that the person left out. A sentence is a fixed
 // text of Assist, and it has no label.
 type PartState = { key: string; shown: string; isOff: boolean; isOffByDefault: boolean; isAutoOff: boolean };
-export type DocumentRow = PartState & { kind: "row" | "table" | "endorsements" | "sentence"; label: string; onAdjustment: boolean; isPrompt: boolean };
+export type DocumentRow = PartState & { kind: "row" | "table" | "endorsements" | "sentence"; label: string; onAdjustment: boolean; isPrompt: boolean; prompts: readonly string[] };
 export type DocumentPart = PartState & { heading: string; rows: DocumentRow[] };
 export type ReviewedDocument = { layout: DocumentLayout; isOut: boolean; times: DocumentTimes; parts: DocumentPart[]; empty: string[] };
 // A text that a person must write. asks has the items of the specification that ask for it. text is null while there is none.
@@ -188,11 +188,11 @@ function shapeOf(kind: DocumentKind, defaults: DocumentDefaults, { documents, it
 function rowsOf(key: string, { blocks }: Section): (Omit<DocumentRow, keyof PartState> & { key: string; isOff: boolean })[] {
   return blocks.flatMap((block): ReturnType<typeof rowsOf> => {
     if (block.kind === "rows" || (block.kind === "each" && !block.withEndorsements)) {
-      return block.rows.map((row) => ({ key: rowKey(key, row), kind: "row", label: row.label, isOff: row.isOff ?? false, onAdjustment: row.onAdjustment ?? false, isPrompt: row.isPrompt ?? false }));
+      return block.rows.map((row) => ({ key: rowKey(key, row), kind: "row", label: row.label, isOff: row.isOff ?? false, onAdjustment: row.onAdjustment ?? false, isPrompt: row.isPrompt ?? false, prompts: [] }));
     }
-    const common = { key: blockKey(key, block), isOff: block.isOff ?? false, onAdjustment: false, isPrompt: false };
+    const common = { key: blockKey(key, block), isOff: block.isOff ?? false, onAdjustment: false, isPrompt: false, prompts: [] };
     if (block.kind === "each") return [{ ...common, kind: "endorsements", label: `Endorsements of each row: ${block.heading}` }];
-    if (block.kind === "table") return [{ ...common, kind: "table", label: block.heading }];
+    if (block.kind === "table") return [{ ...common, kind: "table", label: block.heading, prompts: block.prompts ?? [] }];
     if (block.kind === "case") return block.item === "policy-endorsements" ? [{ ...common, kind: "endorsements", label: "Endorsements of the policy" }] : [];
     return block.subject === undefined ? [{ ...common, kind: "sentence", label: block.text, onAdjustment: block.onAdjustment ?? false }] : [];
   });

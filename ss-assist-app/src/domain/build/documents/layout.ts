@@ -14,6 +14,7 @@ export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustmen
 // - each: such a table for each row of a multi-page. The heading gets the number of the row. withEndorsements adds the endorsements
 //   of the row, and needs a key column.
 // - table: a table question. SchemeServe prints its columns with their headings, but not the text of the question. So heading has it.
+//   prompts has the texts of its columns that ask the broker to check something. The table prints as a whole, so they print too.
 // - case: a part that SchemeServe writes, such as the endorsements.
 // - text: a notice. needsWording is true when text is only the subject, and a person must write the wording. subject stays when the
 //   person writes the wording, so that Assist can still find the notice. pointsTo has the keys of the questions that the text is about.
@@ -22,7 +23,7 @@ export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustmen
 export type Block =
   | { kind: "rows"; rows: Row[] }
   | { kind: "each"; table: string; heading: string; rows: Row[]; withEndorsements?: boolean; isOff?: boolean }
-  | { kind: "table"; name: string; heading: string; isOff?: boolean }
+  | { kind: "table"; name: string; heading: string; isOff?: boolean; prompts?: readonly string[] }
   | { kind: "case"; item: CaseItem; isOff?: boolean }
   | { kind: "text"; text: string; needsWording: boolean; subject?: string; isOff?: boolean; onAdjustment?: boolean; pointsTo?: readonly string[] };
 

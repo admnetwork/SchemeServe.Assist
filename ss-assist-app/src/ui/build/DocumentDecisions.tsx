@@ -55,7 +55,7 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
     <ReviewRow
       name={subject}
       state={isOff ? "out" : text === null ? "wording" : "done"}
-      notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`), ...(proposal === null ? [] : [`Assist proposes: "${proposal.text}". Check it before you use it. The document does not have it until then.`, ...proposal.units.map((unit) => `The specification says: "${textOf(unit)}"`)])]}
+      notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`), ...(proposal === null ? [] : [...(text === null ? [`Assist proposes: "${proposal.text}". Check it before you use it. The document does not have it until then.`] : []), ...proposal.units.map((unit) => `The specification says: "${textOf(unit)}"`)])]}
     >
       <div className="export-row">
         {!isOff && proposal !== null && (text === null || text === proposal.text) && (

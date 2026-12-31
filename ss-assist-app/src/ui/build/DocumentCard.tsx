@@ -147,6 +147,7 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
   const switches = parts.flatMap((part) => [{ part: part as Part, label: part.heading, note: "", isShown: part.isOffByDefault }, ...part.rows.map((row) => ({ part: row as Part, label: row.kind === "sentence" ? `"${row.label}"` : row.label, note: noteOf(row), isShown: (row.isOffByDefault && !row.isPrompt) || row.kind === "sentence" }))]).filter(({ isShown }) => isShown);
   const prompts = parts.flatMap(({ rows }) => rows.filter(({ isPrompt }) => isPrompt));
   const hasPrompts = prompts.length > 0 && prompts.every(({ isOff }) => !isOff);
+  const promptTables = parts.filter(({ isOff }) => !isOff).flatMap(({ rows }) => rows.filter(({ isOff, prompts: own }) => !isOff && own.length > 0));
   const rowIntro = kind === "statement" ? review.intros.find(({ text }) => /\brow (?:per|for each)\b/i.test(text)) : undefined;
   const covers = parts.filter(({ heading, isOff }) => kind === "schedule" && COVER_SECTIONS.includes(heading) && !isOff).flatMap(({ rows }) => rows.filter(({ isOff, kind: rowKind }) => !isOff && rowKind !== "sentence").map(({ shown }) => shown));
   const leftOut = kind === "statement" ? review.leftOut : [];
@@ -188,10 +189,13 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
                   <input type="checkbox" checked={hasPrompts} onChange={() => changeDocument(kind, (before) => prompts.reduce((sofar, row) => withSwitch(sofar, row, hasPrompts), before))} />
                   <span>{`Show the ${plural(prompts.length, "question", "questions")} that ${prompts.length === 1 ? "asks" : "ask"} the broker to check something`}</span>
                 </label>
-                <p className="compare__note">These questions come from the warnings of the specification. The client does not see them by default. In a table question, such a question is in no document of the scheme, and it has no switch here.</p>
+                <p className="compare__note">These questions come from the warnings of the specification. The client does not see them by default. When Assist adds such a question to a table question, it is in no document of the scheme, and it has no switch here.</p>
               </span>
             )}
           </div>
+          {promptTables.map(({ key, shown, prompts: own }) => (
+            <p key={key} className="compare__note">{`The table "${shown}" has ${own.length === 1 ? "a question that asks" : "questions that ask"} the broker to check something: ${own.map((text) => `"${text}"`).join(", ")} SchemeServe prints the whole table, so the client sees ${own.length === 1 ? "it" : "them"}. To prevent this, switch the table off in the parts, or exclude the column from documents in SchemeServe.`}</p>
+          ))}
           {rowIntro !== undefined && <p className="compare__note">{`The specification says: "${rowIntro.text}" Assist makes one table for each property, because the fields are too many for one row.`}</p>}
           {covers.length > 0 && <p className="compare__note">{`Assist chose these for the properties and the covers: ${sentence(covers.join(", "))} To add or remove one, open the parts.`}</p>}
           {empty.length > 0 && <p className="compare__note">{`Assist found no question for ${listOf(empty)}, so the document does not have ${empty.length === 1 ? "this section" : "these sections"}. To add a question, open the parts.`}</p>}

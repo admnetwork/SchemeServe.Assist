@@ -306,7 +306,7 @@ it("has one switch for the questions that ask the broker to check something, and
   const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, report })} />;
   render(<Prompts />);
   const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 questions that ask the broker to check something" });
-  expect(card("Statement of Fact").getByText(/In a table question, such a question is in no document of the scheme, and it has no switch here/)).toBeTruthy();
+  expect(card("Statement of Fact").getByText(/When Assist adds such a question to a table question, it is in no document of the scheme, and it has no switch here/)).toBeTruthy();
   expect(box.checked).toBe(false);
   expect(card("Statement of Fact").queryByRole("checkbox", { name: /^Show Please/ })).toBeNull();
   click("Open the preview of Statement of Fact");

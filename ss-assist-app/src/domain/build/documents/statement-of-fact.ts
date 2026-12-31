@@ -99,7 +99,9 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
         if (reason !== null) leave(name, column.formName ?? "", reason);
         return reason === null;
       });
-      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name) });
+      // A column of an older build or of a reference scheme can have no setting that keeps it out.
+      const prompts = question.columns.filter((column, index) => isIn[index] && isWarningQuestion({ formName: column.formName ?? "", text: column.text ?? "" })).map((column) => labelOf(column.text, column.formName ?? ""));
+      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name), ...(prompts.length > 0 ? { prompts } : {}) });
     }
   }
   return { section: { heading: title, blocks }, leftOut };
