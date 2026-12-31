@@ -8,17 +8,20 @@ import {
   isEndorsementLoadOff,
   isFindOff,
   isImportOff,
+  isMapOff,
   isResumeOff,
   isRulesOff,
   isScoreTestOff,
   isShowCaseOff,
   isStartOff,
   isSubmissionOff,
+  isSubmissionRemoveOff,
   isUsageOff,
   specificationOff,
   statusOffReason,
   endorsementConfirmOffReason,
   OFF_TEXT,
+  quoteConfirmOffReason,
   versionOffReason,
   type OffFacts,
 } from "./off";
@@ -144,4 +147,38 @@ describe("the rules with a reason", () => {
 it("turns the Confirm of an endorsement load off while a form has text that is not used", () => {
   expect(endorsementConfirmOffReason({ typed: true })).toBe(OFF_TEXT.endorsementTyped);
   expect(endorsementConfirmOffReason({ typed: false })).toBeUndefined();
+});
+
+describe("the Confirm of a quote", () => {
+  const READY = { issues: [], steps: 1, outdated: false, confirming: false, finished: false };
+  const stops = { title: "A decision is open", blocking: true };
+  const note = { title: "A note", blocking: false };
+
+  it("is on only with no issue, a step, a current check, and no other run", () => {
+    expect(quoteConfirmOffReason(READY)).toBeUndefined();
+    expect(quoteConfirmOffReason({ ...READY, issues: [note, stops] })).toBe("A decision is open");
+    expect(quoteConfirmOffReason({ ...READY, issues: [note] })).toBe("Assist has no way to apply this proposal");
+    expect(quoteConfirmOffReason({ ...READY, steps: 0 })).toBe("Assist has no way to apply this proposal");
+    expect(quoteConfirmOffReason({ ...READY, outdated: true })).toBe("The scheme changed after the check");
+    expect(quoteConfirmOffReason({ ...READY, confirming: true })).toBe("Assist is applying another change. Wait for it to finish.");
+  });
+
+  it("is off after the run of the proposal", () => {
+    expect(quoteConfirmOffReason({ ...READY, issues: [stops], finished: true })).toBe("You confirmed this already.");
+  });
+
+  it("gives the issue first, then the old check, then the other run", () => {
+    expect(quoteConfirmOffReason({ issues: [stops], steps: 0, outdated: true, confirming: true, finished: false })).toBe("A decision is open");
+    expect(quoteConfirmOffReason({ ...READY, outdated: true, confirming: true })).toBe("The scheme changed after the check");
+  });
+});
+
+it("keeps a submission while its quote runs or a value of a list saves", () => {
+  expect(isSubmissionRemoveOff({ quoteRuns: false, addingValue: false })).toBe(false);
+  expect([isSubmissionRemoveOff({ quoteRuns: true, addingValue: false }), isSubmissionRemoveOff({ quoteRuns: false, addingValue: true })]).toEqual([true, true]);
+});
+
+it("turns the mapping off for the reason of its offer, or while a Confirm runs", () => {
+  expect(isMapOff({ offer: {}, confirming: false })).toBe(false);
+  expect([isMapOff({ offer: { off: "The person gave answers." }, confirming: false }), isMapOff({ offer: {}, confirming: true })]).toEqual([true, true]);
 });

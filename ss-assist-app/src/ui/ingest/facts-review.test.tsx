@@ -8,13 +8,13 @@ import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
-import type { ConventionRead } from "./convention-sources";
-import { REVIEW_DATA_MARKER, type ReviewData } from "./review-data";
+import type { ConventionRead } from "../../jobs/submission/convention-sources";
+import { REVIEW_DATA_MARKER, type ReviewData } from "../../jobs/submission/review-data";
 
 // Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
 const conventionMock = vi.hoisted(() => ({ read: null as ConventionRead | null }));
-vi.mock("./convention-sources", async (original) => ({
-  ...(await original<typeof import("./convention-sources")>()),
+vi.mock("../../jobs/submission/convention-sources", async (original) => ({
+  ...(await original<typeof import("../../jobs/submission/convention-sources")>()),
   conventionSourceFor: () => ({ rows: () => Promise.resolve(conventionMock.read) }),
 }));
 

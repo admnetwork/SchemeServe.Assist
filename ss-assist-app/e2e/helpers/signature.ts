@@ -6,11 +6,11 @@ import {
   type ReviewDataIssueSection,
   type ReviewDataPick,
   type ReviewDataValueSource,
-} from "../../src/ui/ingest/review-data";
+} from "../../src/jobs/submission/review-data";
 
 // The decision signature of the e2e tests (slice 5 Tasks 27 and 35, spec "The decision signature"). Code reads it from
-// the data block of the copy of the facts review (reviewData in src/ui/ingest/review-text.ts), never from the text for
-// people (spec decision 10). The block and this file share the types of src/ui/ingest/review-data.ts.
+// the data block of the copy of the facts review (reviewData in src/jobs/submission/review-text.ts), never from the text for
+// people (spec decision 10). The block and this file share the types of src/jobs/submission/review-data.ts.
 // The signature holds each item that code or the platform writes (spec decisions 8 and 9). It leaves out the decision
 // numbers, the durations, the Clef score, the summary counts (they repeat the items), and each "model" field of the
 // block: the label of a fact, a conversion, a question or a reason of the model. Values stay. Each list has a stable sort.

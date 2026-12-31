@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DecisionRow, type DecisionView, type PickRow } from "./DecisionRow";
+import { DecisionRow } from "./DecisionRow";
+import type { DecisionView, PickRow } from "../../jobs/submission/decision-words";
 
 // Task 9aa: the row of an Answers decision. Each answer of the fact has its own row with Accept and "Not this", or the
 // question's own control. Synthetic rows only.

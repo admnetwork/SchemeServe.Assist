@@ -13,7 +13,7 @@ import type { Disposition, Fact } from "../../domain/ingest/facts";
 import type { MappingCall } from "./mapping-run";
 import { REVIEW_DATA_MARKER, REVIEW_DATA_VERSION, type ReviewData } from "./review-data";
 import { reviewText } from "./review-text";
-import { decisionView } from "./useIngest";
+import { decisionView } from "./decision-view";
 
 // Task 9q, sub-task 3 (2026-11-30): a plain-text copy of the facts review, so that a person can compare a run with a
 // case offline. Code builds it from the review in memory. Only the person's click puts it on the clipboard. Synthetic

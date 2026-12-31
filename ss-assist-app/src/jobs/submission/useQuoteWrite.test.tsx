@@ -3,13 +3,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
 import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
-import { setOf } from "../../../test/property-owners-set";
+import { page, q, setOf } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
 import type { StepState } from "../../domain/proposal";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
-import type { ConfirmProgress, StepFn, useConfirm } from "../../jobs/useConfirm";
-import type { CheckState, QuoteInput } from "./useIngest";
+import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
+import type { CheckState, QuoteInput } from "./submission-state";
 import { isQuoteWritten, previousRunText, useQuoteWrite } from "./useQuoteWrite";
 
 // Review O1 of slice 5 Task 14: the proposal is fixed only when the run starts. Synthetic data only.
@@ -33,15 +33,16 @@ const QUOTE: QuoteInput = {
   submission: { name: "synthetic.md", kind: "markdown", text: "Synthetic", characters: 9 },
   schemeId: 55,
   initialise: [{ questionName: "PolicyholderType", value: "- Select -" }],
-  body: [{ questionName: "PolicyholderType", value: "Company" }],
-  sourcedBody: [{ questionName: "PolicyholderType", value: "Company", source: "person" }],
+  // The name of the new client. Without it, the proposal has a blocking issue.
+  body: [{ questionName: "PolicyholderType", value: "Company" }, { questionName: "InsuredName", value: "Synthetic Holdings Ltd" }],
+  sourcedBody: [{ questionName: "PolicyholderType", value: "Company", source: "person" }, { questionName: "InsuredName", value: "Synthetic Holdings Ltd", source: "default" }],
   draft: new Map<string, DraftAnswer>([["PolicyholderType", { value: "Company", source: "person" }]]),
   cover: {},
   key: "k1",
   openDecisions: 0,
   openFacts: 0,
   openRequestIssues: 0,
-  set: { ...setOf([]), schemeId: 55 },
+  set: { ...setOf([page("Page1", [q("InsuredName", "Client.CompanyName")])]), schemeId: 55 },
 };
 
 const VALID: CheckState = { kind: "valid", at: "2026-11-27T10:00:00.000Z", answerCount: 1 };
@@ -79,6 +80,81 @@ describe("useQuoteWrite", () => {
     await waitFor(() => expect(result.current.confirmed).toBe(true));
     act(() => result.current.confirm());
     expect(confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Slice 19 Task 11, review.
+describe("confirm of useQuoteWrite", () => {
+  type Ended = (made: boolean | undefined) => void;
+
+  function hookWith(state: StepState | undefined) {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const runs = new Map<string, ConfirmProgress>();
+    const confirm = vi.fn(async (proposal: { id: string }) => {
+      if (state === undefined) return undefined;
+      const run = { result: { ok: false, steps: [{ n: 1, state }], readBack: [] }, loadAgain: false };
+      runs.set(proposal.id, { kind: "finished", run } as unknown as ConfirmProgress);
+      return run;
+    });
+    const confirmer = { runs, running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const ended = vi.fn<Ended>();
+    const beginWrite = vi.fn(() => ended);
+    const hook = renderHook(
+      ({ quote, check }: { quote: QuoteInput; check: CheckState }) => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest: { quote, check, beginWrite, runAgain: () => true } }),
+      { initialProps: { quote: QUOTE, check: VALID } },
+    );
+    return { ...hook, confirm, beginWrite, ended };
+  }
+
+  it("does not start a write when an issue blocks the proposal", () => {
+    const { result, rerender, confirm, beginWrite } = hookWith("done");
+    rerender({ quote: { ...QUOTE, openFacts: 1 }, check: VALID });
+    expect(result.current.confirmOff).toBeDefined();
+    act(() => result.current.confirm());
+    expect([beginWrite.mock.calls.length, confirm.mock.calls.length]).toEqual([0, 0]);
+    expect(result.current.confirmed).toBe(false);
+  });
+
+  it("starts one write for two calls in one tick", async () => {
+    const { result, confirm, beginWrite } = hookWith("done");
+    await act(async () => {
+      result.current.confirm();
+      result.current.confirm();
+    });
+    expect([beginWrite.mock.calls.length, confirm.mock.calls.length]).toEqual([1, 1]);
+    expect(result.current.confirmed).toBe(true);
+  });
+
+  it("permits a new Confirm after a refusal, and says that no write started", async () => {
+    const { result, confirm, ended } = hookWith(undefined);
+    await act(async () => result.current.confirm());
+    expect(ended.mock.calls).toEqual([[undefined]]);
+    await act(async () => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<StepState>(["failed", "outcome unknown"])("permits a new Confirm after the result %s only through Run again", async (state) => {
+    const request: QuoteInput = { ...QUOTE, submission: { name: "quote-request.json", kind: "quote-request", text: "{}", characters: 2 } };
+    const { result, rerender, confirm } = hookWith(state);
+    rerender({ quote: request, check: VALID });
+    await act(async () => result.current.confirm());
+    await act(async () => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    act(() => result.current.runAgain!());
+    rerender({ quote: request, check: { kind: "checking", answerCount: 1 } });
+    rerender({ quote: { ...request, key: "k2" }, check: VALID });
+    await act(async () => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("permits a new Confirm for a new submission", async () => {
+    const { result, rerender, confirm } = hookWith("done");
+    await act(async () => result.current.confirm());
+    rerender({ quote: { ...QUOTE, submission: { ...QUOTE.submission! } }, check: VALID });
+    await act(async () => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(2);
   });
 });
 

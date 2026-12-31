@@ -28,7 +28,7 @@ export type LiveReport = { passed: boolean; failedRuns: string[]; text: string }
 
 export type DifferingCall = { id: string; sequence: number; how: "reply" | "only-first" | "only-second" };
 
-// The order of the steps of an ingestion: the page reads of the vision pass first (src/ui/ingest/page-vision-run.ts),
+// The order of the steps of an ingestion: the page reads of the vision pass first (src/jobs/submission/page-vision-run.ts),
 // then the extract call, the map units, and Clef.
 const KIND_ORDER = ["read-page", "extract-facts", "map-submission", "choose-option", "other"];
 

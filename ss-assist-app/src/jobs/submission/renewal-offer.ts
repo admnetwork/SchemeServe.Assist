@@ -1,7 +1,6 @@
 import { recordText } from "../../domain/rule-test/case";
-import type { OpenCase } from "../case/useOpenCase";
-import type { AdjustmentOffer } from "./adjustment-offer";
-import type { AdjustTarget } from "./useIngest";
+import type { AdjustmentOffer, OfferCase } from "./adjustment-offer";
+import type { AdjustTarget } from "./submission-state";
 
 // Whether the drop offers the purpose "Renewal" (slice 5 Task 17, artboard S11). CreateRenewal refuses a scheme that is
 // not Renewable (QA/BLL/CaseRecordCreationService.cs:249-252, SchemesApi/Models/Schemes/Scheme.cs:75). It refuses a
@@ -24,7 +23,7 @@ export const RENEWAL_OFFER_TEXT = {
 } as const;
 
 // renewable is the Renewable flag of the open scheme's record, or null when Assist did not read it.
-export function renewalOffer(openCase: OpenCase | undefined, schemeId: number | undefined, renewable: boolean | null): AdjustmentOffer {
+export function renewalOffer(openCase: OfferCase | undefined, schemeId: number | undefined, renewable: boolean | null): AdjustmentOffer {
   if (renewable === false) return { offered: false, reason: RENEWAL_OFFER_TEXT.notRenewable };
   if (renewable === null) return { offered: false, reason: RENEWAL_OFFER_TEXT.unknown };
   if (openCase === undefined) return { offered: false, reason: RENEWAL_OFFER_TEXT.noCase };

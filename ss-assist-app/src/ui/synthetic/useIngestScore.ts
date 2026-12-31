@@ -6,7 +6,7 @@ import { quoteScope } from "../../domain/ingest/set-behaviour";
 import { readSubmission, type Submission } from "../../domain/ingest/submission";
 import { compareAnswers, type AnswerComparison } from "../../domain/synthetic/compare-answers";
 import { documentFileName, submissionText, type Presentation } from "../../domain/synthetic/document";
-import type { Ingest } from "../ingest/useIngest";
+import type { Ingest } from "../../jobs/submission/useIngest";
 import type { GeneratorState } from "./useGenerator";
 
 // The test of the ingestion with a made-up document (slice 13 Task 39). The text goes in as a submission of a person does, so

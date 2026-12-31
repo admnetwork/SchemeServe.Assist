@@ -21,7 +21,7 @@ import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../
 import type { Source } from "../../domain/proposal";
 import { isReferred, type CaseAnswer, type CaseRecord } from "../../domain/rule-test/case";
 import { failureReason, plural } from "../text";
-import { clientName } from "./useClientSearch";
+import { clientName } from "../../jobs/case/useClientSearch";
 
 // The one open case of the workspace. The Load reads, with GET only:
 // 1. the case records of the case id, to find the latest record (getLatestCaseRecord),

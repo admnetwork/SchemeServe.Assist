@@ -7,7 +7,7 @@ import type { ClientRow } from "../../domain/case/clients";
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import type { Source } from "../../domain/proposal";
 import { failureReason, plural } from "../text";
-import { CASE_LIST_TEXT, caseListFailure } from "./useCaseList";
+import { CASE_LIST_TEXT, caseListFailure } from "./case-list-words";
 
 // The Client name tab of the find panel (slice 4 Task 5, artboard C02): one page of clients that match a part of a name,
 // and the first page of the case records of the picked client.

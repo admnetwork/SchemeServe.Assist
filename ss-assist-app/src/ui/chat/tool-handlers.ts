@@ -9,7 +9,7 @@ import { insurerLabel } from "../../domain/rules/insurer-label";
 import { checkViewRequest, type ViewRequest } from "../../domain/rules/view-request";
 import type { FindTab } from "../case/FindCase";
 import { listFilters, type useCaseList } from "../case/useCaseList";
-import type { useClientSearch } from "../case/useClientSearch";
+import type { useClientSearch } from "../../jobs/case/useClientSearch";
 import type { OpenCase } from "../case/useOpenCase";
 import type { ChatPick } from "../case/useStatusChange";
 import type { RulesComparison } from "../rules/request-text";

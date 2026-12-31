@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/
 import { question, setWithPages } from "../../../test/question-set-builder";
 import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
-import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
 

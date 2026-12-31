@@ -14,7 +14,7 @@ import { LoopWorkspace } from "../LoopWorkspace";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
 // The tests run the legacy build of pdf.js in Node. The page loads the browser build and its worker from its own origin.
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 
 // Slice 5 Task 3: the manual form. With a scheme open, "Add a submission" opens the drop. A .txt or .md file, or pasted
 // text, becomes a source. Assist reads :initialise, runs the check with the defaults, and shows a "Required" row for
