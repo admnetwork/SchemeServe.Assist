@@ -10,7 +10,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import { validateProposal } from "../../domain/validate-proposal";
 import type { ImportWork } from "../leave";
 import { countEdits, withUnitsBack } from "./edits";
-import { STEP_TEXT, type MissingItem } from "./import-steps";
+import type { MissingItem } from "./import-steps";
 import type { ImportState } from "./useImport";
 import { useImportReview, type ImportTarget } from "./useImportReview";
 import type { ImportRunner, ImportRunState, ResultFile } from "./useImportRun";
@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "resultFile" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "resultFile" | "missingBundleId" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -86,13 +86,14 @@ export type ImportRunView = {
 export type EarlierUnits = { count: number; disabled: boolean; onPutBack: () => void };
 
 const NONE_EARLIER: readonly string[] = [];
+const NO_MISSING: readonly MissingItem[] = [];
 
 // True when a run wrote all of its plan, so another Confirm has nothing left to write. A step that is left out does not count.
-// A run that created one missing item again did not run the other steps.
+// A run that created one missing item again did not write the rest of the plan.
 function isRunComplete({ state, missing }: Pick<ImportRunner, "state" | "missing">): boolean {
-  if (state.status !== "finished" || !state.plan || missing.length > 0) return false;
+  if (state.status !== "finished" || !state.plan || state.isOneItem || missing.length > 0) return false;
   const results = new Map(state.run.result.steps.map((step) => [step.n, step]));
-  return state.plan.steps.every(({ n, included }) => !included || (results.get(n)?.state === "done" && results.get(n)?.message !== STEP_TEXT.onlyOther));
+  return state.plan.steps.every(({ n, included }) => !included || results.get(n)?.state === "done");
 }
 
 export function useImportChoices({
@@ -256,7 +257,7 @@ export function useImportChoices({
           isComplete,
           map: runner.map,
           saved: runner.saved,
-          missing: runner.missing,
+          missing: runner.missingBundleId === undefined || runner.missingBundleId === manifest.bundleId ? runner.missing : NO_MISSING,
           onConfirm: confirm,
           onDownload: runner.download,
           onRecreate: (key) => void runner.recreate(key),

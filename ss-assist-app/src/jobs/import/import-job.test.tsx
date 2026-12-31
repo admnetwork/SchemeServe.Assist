@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { createHash } from "node:crypto";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeCore } from "../../../test/fake-core";
 import { fakeAccessToken } from "../../../test/fake-fetch";
-import { keyOf, planFiles } from "../../../test/import-plan";
+import { keyOf, MANIFEST, planFiles } from "../../../test/import-plan";
 import { openCookieSession } from "../../client/cookie-session";
 import { importChoicesStorageKey } from "../../domain/bundle/import-choices";
 import { planUnitKey } from "../../domain/bundle/import-plan";
@@ -214,6 +215,104 @@ describe("a complete run", () => {
     const rules = now().panel.plan!.steps.find(({ kind }) => kind === "rules")!;
     act(() => now().panel.setEdits(withStep(edits, rules, false)));
     expect(now().panel.confirmOff).toBe(false);
+  }, 60000);
+
+  // Waits for the end of the run that the action starts.
+  async function runs(page: ReturnType<typeof open>, action: () => void) {
+    const before = page.now().job.runner.state;
+    act(action);
+    await waitFor(
+      () => {
+        expect(page.now().job.runner.state).not.toBe(before);
+        expect([page.now().job.runner.state.status, page.now().job.runner.running]).toEqual(["finished", false]);
+      },
+      { timeout: 15000 },
+    );
+  }
+
+  async function loadOther(page: ReturnType<typeof open>, files: LoadedFile[]) {
+    const before = page.now().panel.manifest;
+    act(() => page.now().job.onLoad(files));
+    await waitFor(() => expect(page.now().panel.manifest).toBeDefined());
+    expect(page.now().panel.manifest).not.toBe(before);
+    act(() => page.now().job.onMap());
+    await waitFor(() => expect([page.now().job.mapping.status, page.now().panel.review !== undefined]).toEqual(["ready", true]));
+  }
+
+  // The same content as the bundle, with another bundle id.
+  async function otherBundle(id: string): Promise<LoadedFile[]> {
+    const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const files = [...(await planFiles())];
+    const renamed = files.map(([name, bytes]) => ({ name, old: hash(bytes), text: new TextDecoder().decode(bytes).replaceAll(MANIFEST.bundleId, id) }));
+    const batches = renamed.filter(({ name }) => name !== "manifest.json");
+    return renamed.map(({ name, text }) => {
+      const whole = name === "manifest.json" ? batches.reduce((now, batch) => now.replaceAll(batch.old, hash(new TextEncoder().encode(batch.text))), text) : text;
+      return { name, arrayBuffer: async () => new TextEncoder().encode(whole).buffer as ArrayBuffer };
+    });
+  }
+
+  it("keeps Confirm after Create again in a plan with one step, when a rule of that step is still left to write", async () => {
+    // SchemeServe refuses the second rule of the later batch one time.
+    let left = Number.POSITIVE_INFINITY;
+    const core = fakeCore((method, path) => {
+      if (method !== "POST" || path !== "/rules/") return undefined;
+      left -= 1;
+      return left < 0 ? new Response("{}", { status: 400, headers: { "content-type": "application/json" } }) : undefined;
+    });
+    const page = open(core);
+    const { now } = page;
+    const picks = () => {
+      act(() => now().job.onChoose(keyOf("insurer", 9), { kind: "create" }));
+      act(() => now().job.onChoose(keyOf("lookup", 14), { kind: "create" }));
+      act(() => now().job.onChoose(keyOf("insurer", 12), { kind: "use", target: { id: 1007, name: "Synth Insurer" } }));
+    };
+    await loadOther(page, (await bundle()).filter(({ name }) => name !== "rules-2.json"));
+    act(() => now().panel.chooseOnlyLoaded(true));
+    picks();
+    act(() => now().panel.build());
+    await runs(page, () => now().panel.confirm());
+    const early = new Set(core.rules.keys());
+
+    await loadOther(page, await bundle());
+    picks();
+    act(() => now().panel.build());
+    await waitFor(() => expect(now().panel.confirmOff).toBe(false));
+    expect(now().panel.plan?.steps.filter(({ included }) => included).map(({ kind }) => kind)).toEqual(["rules"]);
+    left = 1;
+    await runs(page, () => now().panel.confirm());
+    for (const id of [...core.rules.keys()].filter((id) => !early.has(id))) core.rules.delete(id);
+    left = 0;
+    await runs(page, () => now().panel.confirm());
+    left = Number.POSITIVE_INFINITY;
+    const [item] = now().job.runner.missing;
+    await runs(page, () => now().panel.run?.onRecreate(item.key));
+    expect([now().panel.run?.isComplete, now().panel.confirmOff]).toEqual([false, false]);
+    // The next Confirm writes the rule that was left.
+    const sent = core.posts.length;
+    await runs(page, () => now().panel.confirm());
+    expect(core.posts.slice(sent).map(({ path }) => path)).toEqual(["/rules/"]);
+    expect([now().panel.run?.isComplete, now().panel.confirmOff]).toEqual([true, true]);
+  }, 60000);
+
+  it("keeps the other missing items after Create again, and does not show them under another bundle", async () => {
+    const page = await readyToRun();
+    const { core, now } = page;
+    await runs(page, () => now().panel.confirm());
+    // The first and the last rule are in two steps. A step stops at its first missing item.
+    const ids = [...core.rules.keys()];
+    [ids[0], ids[ids.length - 1]].forEach((id) => core.rules.delete(id));
+    act(() => now().panel.setEdits(withUnitsLeftOut(now().panel.edits, [RULE_45])));
+    await runs(page, () => now().panel.confirm());
+    const missing = now().panel.run!.missing;
+    expect(missing).toHaveLength(2);
+    await runs(page, () => now().panel.run?.onRecreate(missing[0].key));
+    expect(now().panel.run?.missing).toEqual([missing[1]]);
+
+    await loadOther(page, await otherBundle("b-plan-2"));
+    act(() => now().job.onChoose(keyOf("insurer", 9), { kind: "create" }));
+    act(() => now().panel.build());
+    expect(now().panel.plan?.bundleId).toBe("b-plan-2");
+    expect(now().panel.run?.missing).toEqual([]);
   }, 60000);
 
   it("keeps Confirm after a run with a step that is not clear", async () => {

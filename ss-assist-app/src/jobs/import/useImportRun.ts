@@ -35,7 +35,8 @@ export type ImportRunState =
   | { status: "running"; progress?: ImportProgress; steps?: RunStep[] }
   // plan: the plan of the run. The proposal can have another plan now.
   // steps: the steps of the run at its end, with where the ratings went.
-  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan; steps?: RunStep[] }
+  // isOneItem: the run created one missing item again, so it did not write the rest of the plan.
+  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan; steps?: RunStep[]; isOneItem?: boolean }
   | { status: "refused"; reason: string };
 
 export type ImportStart = {
@@ -153,6 +154,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [state, setState] = useState<ImportRunState>({ status: "idle" });
   const [map, setMap] = useState<ImportMap | undefined>(undefined);
   const [missing, setMissing] = useState<MissingItem[]>([]);
+  // The bundle of the missing items. The page can show another bundle now.
+  const [missingBundleId, setMissingBundleId] = useState<string | undefined>(undefined);
   // False after browser storage refused a save of the map. The panel then asks for the download.
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
@@ -355,8 +358,10 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           }
           failed = result.result.steps.some(({ state }) => state === "failed" || state === "outcome unknown");
           setMap(built.map());
-          setMissing(found);
-          setState({ status: "finished", run: result, plan, steps: marks.steps() });
+          // A run for one item looks for that item only, so the other missing items stay.
+          setMissing((now) => (only ? [...now.filter(({ key }) => !only.has(key)), ...found] : found));
+          setMissingBundleId(plan.bundleId);
+          setState({ status: "finished", run: result, plan, steps: marks.steps(), ...(only ? { isOneItem: true } : {}) });
           return result;
         });
         if (!locked.ok) {
@@ -440,7 +445,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, ratingFilesBundle: held?.bundle, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
+  return { running: runningNow, state, map, saved, missing, missingBundleId, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, ratingFilesBundle: held?.bundle, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;
