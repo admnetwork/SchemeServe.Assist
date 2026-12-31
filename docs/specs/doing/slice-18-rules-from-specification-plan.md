@@ -29,7 +29,7 @@ Merged in this branch:
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
 - `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Later merges have `a48ff675`, `a8c18cac`, and `5e5b4d0d`: the person sees each word of a price that the rating does not use.
 - `feat/slice-18-age-and-wording` at `2902a525`: the rules on an age or a period, and the wording of an endorsement that the person types.
-- `main` at `fa4c0d0d`, which has slice 19. An earlier merge, `962da35a`, has `4d2a11f3`. The live runs start from `47998f54`, which does not have this `main`.
+- `main` at `5a14a18c`, which has slice 19 with the rules view in `src/jobs/rules/`. An earlier merge, `962da35a`, has `4d2a11f3`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
@@ -40,7 +40,7 @@ Open:
 - The final review of `87b1495b` found nothing Critical or Required. Its three Optional points are done. One Nit stays: a cell of a rating that refers can also have a rule that declines the same cases. Assist then still makes the referral, and the case has the two rules.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge the later `main` and the last change of the rules builder. Then run the full gate one time.
+Next step: merge the last change of the rules builder. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
