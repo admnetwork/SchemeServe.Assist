@@ -153,3 +153,51 @@ export function guestReply(id: UnitId, { staff = null, isLost = false }: { staff
   };
 }
 export const guestHouse = (options: { staff?: string | null; isLost?: boolean } = {}, set = guestSet()) => readOf(GUEST_TEXT, set, (id) => guestReply(id, options));
+
+// The workshop: glass is a percentage of the premium of two other covers, for each property. order: words of the specification for the
+// place of the percentage among the loadings.
+export const workshopText = (order = "") =>
+  [
+    "# Workshop Scheme",
+    "",
+    "## 1. Premiums",
+    "",
+    "- The rate for the building is £2.00 for each £1,000 of its value",
+    "- The rate for the tools is £4.00 for each £1,000 of their value",
+    `- Glass cover costs 20% of the building and tools premium${order}`,
+    "- Goods in transit costs 8% of the tools premium, subject to a minimum of £40",
+    "",
+    "## 2. Changes to the premium",
+    "",
+    "- Previous claims: 10% loading",
+    "- Fitted alarm: 5% discount",
+    "",
+  ].join("\n");
+
+export function workshopSet(): QuestionSet {
+  const set = setOf("BuildingSI", yesNo("ClaimsYN"));
+  const choices = ["Yes", "No"].map((value) => ({ key: value, value }));
+  const [first, ...rest] = set.questionPages;
+  const [places, ...others] = first!.questions;
+  const more = [{ ...column("ToolsSI", "Money"), text: "ToolsSI" }, ...["GlassYN", "TransitYN"].map((name) => ({ ...column(name, "DropDown"), text: name, options: choices }))];
+  return { ...set, questionPages: [{ ...first!, questions: [{ ...places!, columns: [...places!.columns, ...more] }, ...others] }, ...rest] };
+}
+
+export const workshop = (order?: string) =>
+  readOf(workshopText(order), workshopSet(), (id) => {
+    const rate = (cover: string, start: string, value: string) => givenItem(cover, "rate-per-1000", [givenCell(id(start), cover, value)], { target: "cover", cover });
+    const part = (cover: string, start: string, value: string) => givenItem(cover, "percent-of-premium", [givenCell(id(start), cover, value)], { target: "cover", cover });
+    const loading = (label: string, start: string, value: string, question: string, answer: string, other: string, isDiscount: boolean) =>
+      givenItem(label, "loading", [givenCell(id(start), label, value, [answers(answer)], { isDiscount }), givenCell(id(start), `No ${label}`, null, [answers(other)], { result: "no-change" })], { factors: [{ question, fact: label }] });
+    return {
+      covers: [given("Building", "MP_BuildingSI", null), given("Tools", "MP_ToolsSI", null), given("Glass", null, "MP_GlassYN"), given("Goods in transit", null, "MP_TransitYN")],
+      items: [
+        rate("Building", "- The rate for the b", "2.00"),
+        rate("Tools", "- The rate for the t", "4.00"),
+        part("Glass", "- Glass", "20"),
+        part("Goods in transit", "- Goods", "8"),
+        loading("Previous claims", "- Previous", "10", "ClaimsYN", "Yes", "No", false),
+        loading("Fitted alarm", "- Fitted", "5", "MP_Alarm", "Fitted", "None", true),
+      ],
+    };
+  });
