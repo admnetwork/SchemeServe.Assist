@@ -144,7 +144,7 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
     const before = covers.slice(0, index);
     const others = covers.filter((other) => other !== cover);
     const sum = cover.sumInsured === undefined ? undefined : before.find(({ sumInsured }) => sumInsured === cover.sumInsured);
-    const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover));
+    const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover) && (cover.partOf === undefined || other.partOf !== cover.partOf));
     const used = [...(cover.sumInsured === undefined ? [] : [cover.sumInsured]), ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
     return [
       ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`, "Use one sum insured for both")]),

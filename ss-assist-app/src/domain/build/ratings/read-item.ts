@@ -39,8 +39,9 @@ export type ReadItem =
 export type PlacedUnit = SpecUnit & { above?: string[]; before?: string };
 // texts: each text of the specification outside the rules.
 // inPlace: the required question to use in place of an optional one (same-question.ts).
+// partOf: the cover of each part that code made (cover-parts.ts).
 // fixedCovers: the covers with a fixed price and no rate, in lower case (fixedCoversOf).
-export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[]; inPlace?: ReadonlyMap<string, string> };
+export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[]; inPlace?: ReadonlyMap<string, string>; partOf?: ReadonlyMap<string, string> };
 
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
@@ -223,7 +224,7 @@ function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: 
 // default of the settings applies. The model can leave the words out, so code looks for them too.
 function loadingCoversOf(given: GivenItem, units: readonly PlacedUnit[], context: ItemContext): Pick<RatingItem, "covers" | "theftExposedOnly" | "coverWords"> {
   const near = units.flatMap(({ text, header, before = "", sectionTitle }) => [text, ...header, before, sectionTitle]).map(wordsOf);
-  const names = [...(given.covers ?? []), ...(given.cover === null ? [] : [given.cover])].filter((name) => near.some((words) => hasWords(words, wordsOf(name))));
+  const names = [...(given.covers ?? []), ...(given.cover === null ? [] : [given.cover])].filter((name) => near.some((words) => hasWords(words, wordsOf(context.partOf?.get(name) ?? name))));
   const covers = names.flatMap((name) => coverOf(context, name) ?? []).filter((cover) => pricedCover(cover, context) !== undefined).map(({ name }) => name);
   if (covers.length > 0) return { covers: [...new Set(covers)] };
   const words = given.coverWords ?? units.flatMap(({ text }) => coverPhrase(text) ?? [])[0];
@@ -267,7 +268,9 @@ function shareOf(given: GivenItem, context: ItemContext, questions: ReadonlyMap<
   const text = context.units.get(cell.unitId)!.text;
   if (OWN_LIMIT.test(text)) return { reason: "The percentage has its own minimum or maximum, and Assist cannot build that yet." };
   const words = wordsOf(premiumWords(text));
-  const named = context.covers.filter((other) => other !== cover && hasWords(words, wordsOf(other.name)));
+  // A cover with parts has its premium in the parts.
+  const partsOwner = (name: string) => [...(context.partOf?.values() ?? [])].includes(name);
+  const named = context.covers.filter((other) => other !== cover && !partsOwner(other.name) && hasWords(words, wordsOf(context.partOf?.get(other.name) ?? other.name)));
   if (named.length === 0) return { reason: "The text does not name the covers whose premium the percentage uses." };
   const open = named.find((other) => pricedCover(other, context) === undefined);
   if (open !== undefined) return { reason: `${open.name} has no price, and the percentage uses its premium.` };

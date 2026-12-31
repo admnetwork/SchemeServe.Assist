@@ -1,4 +1,5 @@
 import type { OpenDecision } from "./check-items";
+import { coverNames } from "./cover-parts";
 import type { RatingSpec } from "./items";
 import type { GivenItem } from "./reply";
 
@@ -15,14 +16,13 @@ export function changedCovers({ basis, cover, covers }: GivenItem, priced: Reado
   return [...priced].filter((name) => named.length === 0 || named.includes(nameKey(name)));
 }
 
-const list = new Intl.ListFormat("en-GB");
 const oneLine = (text: string) => text.split("\n").map((line) => line.replace(/^\s*[-*•]\s+/, "").trim()).filter((line) => line !== "").join("; ");
 
 export function absentCharges({ covers, notBuilt = [] }: RatingSpec): OpenDecision[] {
   return notBuilt.flatMap(({ label, reason, source = "", changes = [], isOtherType }): OpenDecision[] => {
-    const own = changes.filter((name) => covers.some((cover) => cover.name === name));
+    const own = covers.filter(({ name, partOf }) => changes.includes(name) || (partOf !== undefined && changes.includes(partOf)));
     if (own.length === 0 || isOtherType) return [];
     const quote = source.trim() === "" ? "" : ` The specification says: "${oneLine(source)}".`;
-    return [{ item: `absent ${label}`, label, reason: `Assist cannot put it in the rating. ${reason}${/[.?!"]$/.test(reason) ? "" : "."}${quote} The price of ${list.format(own)} does not have it.`, does: "Use the price without it", blocks: true }];
+    return [{ item: `absent ${label}`, label, reason: `Assist cannot put it in the rating. ${reason}${/[.?!"]$/.test(reason) ? "" : "."}${quote} The price of ${coverNames(own)} does not have it.`, does: "Use the price without it", blocks: true }];
   });
 }

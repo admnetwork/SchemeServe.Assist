@@ -225,7 +225,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
       ...(item.basis === "commission" && item.otherCases !== undefined && item.cells.some(({ state }) => state === "built") ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${otherCasesText(item)}`, does: "Use one rate for each case" }] : []),
       // An item that only refers has no price that the words can change.
-      ...(item.cells.some(({ state }) => state === "built") ? (item.openWords ?? []) : []).map((one) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
+      ...(item.cells.some(({ state }) => state === "built") ? [...(item.asks ?? []), ...(item.openWords ?? [])] : []).map((one) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),

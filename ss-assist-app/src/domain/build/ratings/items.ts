@@ -8,8 +8,9 @@ import type { UnpricedCover } from "./unpriced";
 export type QuestionName = string;
 
 // A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
+// partOf: the cover of the specification, when code made a part of it for each amount (cover-parts.ts).
 // sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
-export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string }; partOf?: string };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
 // - fixed: one amount for the policy, for a cover with no sum insured.
@@ -94,6 +95,8 @@ export type RatingItem = {
   counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
+  // What the person must answer for an item that code made from another text (cover-parts.ts).
+  asks?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.
   leftTexts?: LeftText[];
   // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.

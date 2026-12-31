@@ -20,6 +20,7 @@ import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
 import { changedCovers } from "./absent-charges";
+import { withParts, type MadeParts } from "./cover-parts";
 import { coverInPlace, requiredInPlace } from "./same-question";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
@@ -37,8 +38,9 @@ export type ReadOutcome = { reply: RatingsReply } | { failure: ReadFailure };
 // that code could not read.
 export type RateGroup = { id: string; unitIds: string[]; pass: "first" | "again" | "ended"; failure: ReadFailure | null; hasReply: boolean; covers: GivenCover[]; items: GivenItem[]; noRate: NoRate[]; unread: number };
 type RateUnit = { unit: SpecUnit; above: string[]; before: string };
+// made is there only for the rating, and never in the state (cover-parts.ts).
 // notSent has the units of the sections with no word of a price or no amount.
-export type RatingRead = { groups: RateGroup[]; units: ReadonlyMap<string, RateUnit>; notSent: SpecUnit[] };
+export type RatingRead = { groups: RateGroup[]; units: ReadonlyMap<string, RateUnit>; notSent: SpecUnit[]; made?: MadeParts };
 
 export function startRead(sections: readonly SpecSection[]): RatingRead {
   const { groups, notSent } = rateUnits(sections);
@@ -99,12 +101,16 @@ function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
   const coversOf = (id: string) => read.groups.flatMap(({ items }) => items).flatMap((item) => (unitsOf(item).includes(id) ? [item.cover] : []));
   const texts = [...[...read.units.values()].map(({ unit }) => unit), ...read.notSent].filter(({ id }) => !rules.has(id)).map(({ id, text }) => ({ id, text, covers: coversOf(id) }));
   return read.groups.map((group) => {
-    const context: ItemContext = { set, covers, fixedCovers, texts, inPlace, units: new Map(group.unitIds.map((id) => {
+    const context: ItemContext = { set, covers, fixedCovers, texts, inPlace, ...(read.made === undefined ? {} : { partOf: read.made.partOf }), units: new Map(group.unitIds.map((id) => {
       const { unit, above, before } = read.units.get(id)!;
       return [id, { ...unit, above, before }];
     })) };
     const ids = itemIds(group.items, group.id);
-    const items = group.items.map((given, index) => readItem(given, context, ids[index]!));
+    const items = group.items.map((given, index): ReadItem => {
+      const own = readItem(given, context, ids[index]!);
+      const ask = read.made?.asks.get(given);
+      return own.state !== "built" || ask === undefined ? own : { ...own, item: { ...own.item, asks: [ask] } };
+    });
     const held = new Set([...group.items.flatMap(unitsOf), ...group.noRate.map(({ unitId }) => unitId)]);
     return { group, items, missing: group.unitIds.filter((id) => !held.has(id)) };
   });
@@ -209,7 +215,8 @@ function openAmounts({ id, text }: SpecUnit, items: readonly ReadItem[]): string
 }
 
 // Each unit of the specification one time.
-export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
+export function readUnits(given: RatingRead, set: QuestionSet): RateUnitState[] {
+  const read = withParts(given, set);
   const sent = checkGroups(read, set).flatMap(({ group, items, missing }) =>
     group.unitIds.map((id): RateUnitState => {
       const { unit } = read.units.get(id)!;
@@ -235,7 +242,8 @@ type BuiltRead = Extract<ReadItem, { state: "built" }>;
 
 // The rating items for prepareSet and buildRating. Two items that give the same thing cannot both be in a rating, because the last one
 // would win with no word. So the first one stays, and the other one goes aside with the reason.
-export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
+export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
+  const read = withParts(state, set);
   const all = checkGroups(read, set).flatMap(({ items }) => items);
   const found: RatingsRead = { spec: { covers: [], items: [] }, aside: [], wrong: [] };
   const taken = new Map<string, RatingItem>();
@@ -277,6 +285,8 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const OTHER_TYPE = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
   // A cover with a percentage of other premiums has its price in the premiums of the other covers.
   const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
+  // A cover with parts has its price in them.
+  read.made.partOf.forEach((cover, part) => void (priced.has(part) && priced.add(cover)));
   const changesOf = (given: GivenItem): Pick<NotBuilt, "changes"> => { const changes = changedCovers(given, priced); return changes.length === 0 ? {} : { changes }; };
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
     { ...changesOf(given), label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
@@ -362,6 +372,6 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   if (charges.length > 0) found.spec.chargeTexts = charges;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;
-  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
+  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : [])).map((cover) => { const partOf = read.made.partOf.get(cover.name); return partOf === undefined ? cover : { ...cover, partOf }; });
   return found;
 }
