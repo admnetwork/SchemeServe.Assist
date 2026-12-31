@@ -33,6 +33,7 @@ export const STEP_TEXT = {
   goTo: (title: string) => `Go to "${title}"`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
+  notesLine: (count: number) => `What to know before the import: ${plural(count, "note", "notes")}`,
   working: "Assist is making the bundle.",
   changed: "The build changed while Assist made the bundle, so Assist dropped that bundle. Press the button again.",
   fault: "Assist has a fault: it could not make the bundle.",
@@ -132,14 +133,14 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </div>
       )}
       {notes.length > 0 && (
-        <>
-          <p className="compare__note">{STEP_TEXT.notes}</p>
+        <details className="build-more">
+          <summary>{STEP_TEXT.notesLine(notes.length)}</summary>
           <ul className="build-limits" aria-label={STEP_TEXT.notes}>
             {notes.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
-        </>
+        </details>
       )}
       {reference && <FromReference reference={reference} />}
       {lastLook}

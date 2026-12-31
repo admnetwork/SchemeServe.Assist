@@ -1,11 +1,16 @@
-import { memo, useEffect, useId, useRef } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";
 import { NO_ACTIVITY, type BuildActivity } from "../../jobs/build/build-activity";
 import { BUILD_TEXT } from "../../jobs/build/build-words";
+import type { SpecContext } from "../../jobs/build/spec-context";
+import type { SpecOutcome } from "../../jobs/build/spec-outcome";
 import { partTree, repeatText, typeCounts, type PartNode } from "../../jobs/build/read-view";
 import { useBuild } from "../../jobs/build/useBuild";
+import { useSpecContext } from "../../jobs/build/useSpecContext";
 import type { HandOverActions } from "../../jobs/build/useHandOver";
 import type { Jobs } from "../../jobs/usage/job";
+import { useStepFold } from "../bundle/useStepFold";
+import { Chevron, JobIcon } from "../icons";
 import { useUnloadAsk } from "../notes/useUnloadAsk";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
@@ -18,9 +23,10 @@ import { ChoicesView } from "./ChoicesView";
 import { CompareView, type CurrentBuild } from "./CompareView";
 import { HandOverStep } from "./HandOverStep";
 import { MultiPageStep } from "./MultiPageStep";
-import { ReferenceStep } from "./ReferenceStep";
-import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
+import { REFERENCE_TEXT, ReferenceStep } from "./ReferenceStep";
+import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages, specTitle } from "./SpecBuild";
 import { SpecPages } from "./SpecPages";
+import { SpecTextProvider } from "./SpecText";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -39,12 +45,13 @@ import { SpecPages } from "./SpecPages";
 export { BUILD_TEXT, NO_ACTIVITY, type BuildActivity };
 export type BuildHandOver = HandOverActions;
 
+// onContext takes the specification for part 1 Context. Without it, the text of a section opens in the panel.
 // jobs holds the usage jobs of the builds. It makes the calls to the Worker for a specification.
 // shown is false while the import panel takes the place of this panel.
 // isKept: the import made the whole scheme of the bundle, so the build is no work in progress.
-type Props = { isKept?: (bundleId: string | undefined) => boolean; handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
+type Props = { isKept?: (bundleId: string | undefined) => boolean; handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void; onContext?: (context: SpecContext | undefined) => void };
 
-export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
+export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSessionEnded, shown = true, onActivity, onContext }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -64,6 +71,20 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const { state, reading, refused, firstOnly, choose, leaving, hasWork, pages, reference, loaded, readingReference, askReference, takeReference, removeReference, schemeName, isSuggested, setName, source, specSource, choices, change, undo, defaults, result, stopped, changed, handOverState, spec, specActions, workbookActions, rulesCalls, setDocuments, setRatings } = useBuild({ isKept, handOver: actions, jobs, onSessionEnded, onActivity, onPagesRead: () => focusTitle(heading.current) });
   const { over, zone } = useDropZone(choose);
   const compared = comparedBuild();
+  // Each source has its own number. A new source starts with open steps.
+  const sourceKey = state.status === "read" || state.status === "spec" ? state.n : undefined;
+  const hasSource = sourceKey !== undefined;
+  const dropFold = useStepFold({ canFold: hasSource, isHeld: refused !== undefined || reading !== undefined, startsFolded: hasSource, line: "" });
+  const referenceFold = useStepFold({ canFold: specSource !== undefined, isHeld: reference.reading || reference.failed !== undefined, line: loaded === undefined ? REFERENCE_TEXT.none : REFERENCE_TEXT.loaded(loaded.source.schemeName, loaded.exported.environment) });
+  const { close: closeDrop } = dropFold;
+  const { open: openReference } = referenceFold;
+  useEffect(() => {
+    if (sourceKey === undefined) return;
+    closeDrop();
+    openReference();
+  }, [sourceKey, closeDrop, openReference]);
+  const [outcome, setOutcome] = useState<SpecOutcome>();
+  const { onOpenText } = useSpecContext({ spec, source: specSource, sourceKey, reference: loaded, onContext });
   const status = useRef<HTMLParagraphElement>(null);
   // A reload drops the same work as a new file. The browser has its own words for this question.
   useUnloadAsk(hasWork);
@@ -74,7 +95,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     }
     return spec.result && specSource && { set: spec.result.build.set, file: specSource.file, fileKind: "specification", state: progressText(spec) };
   }
-  const stages: Stage[] = specSource !== undefined ? specStages(spec) : [
+  const stages: Stage[] = specSource !== undefined ? specStages(spec, outcome) : [
     {
       name: "Load",
       status: reading ? "reading" : pages.state?.busy ? "in progress, reading pages" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
@@ -89,13 +110,13 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
   ];
-  const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
+  const zoneClass = ["submission-drop__zone import-drop", dropFold.fold?.open === false && "import-drop--folded", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
 
   return (
     <article className="proposal compare export-panel">
       <PanelHeader hidden={!shown}>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
-          {BUILD_TEXT.title}
+          {specSource === undefined ? BUILD_TEXT.title : specTitle(specSource.file, spec, outcome)}
         </h1>
         <LoopStrip stages={stages} />
       </PanelHeader>
@@ -118,7 +139,9 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
       {(source ?? specSource) && (
         <ReferenceStep
           state={reference}
+          fold={referenceFold.fold}
           lead={specSource && SPEC_BUILD_TEXT.referenceLead}
+          note={specSource && SPEC_BUILD_TEXT.referenceNote}
           onFiles={(files) => askReference("change", () => void takeReference(files))}
           onRemove={(done) =>
             askReference("remove", () => {
@@ -129,22 +152,25 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         />
       )}
       {state.status === "spec" && (
-        <SpecBuildView
-          key={`spec-${state.n}`}
-          source={state.source}
-          spec={spec}
-          reference={loaded}
-          reading={readingReference}
-          name={schemeName}
-          suggested={isSuggested}
-          onName={setName}
-          actions={specActions}
-          importButton={importButton}
-          progress={jobs.progress}
-          rules={rulesCalls}
-          onDocuments={setDocuments}
-          onRatings={setRatings}
-        />
+        <SpecTextProvider key={`spec-${state.n}`} onOpen={onOpenText}>
+          <SpecBuildView
+            source={state.source}
+            spec={spec}
+            reference={loaded}
+            reading={readingReference}
+            name={schemeName}
+            suggested={isSuggested}
+            onName={setName}
+            actions={specActions}
+            importButton={importButton}
+            progress={jobs.progress}
+            rules={rulesCalls}
+            onDocuments={setDocuments}
+            onRatings={setRatings}
+            onOutcome={setOutcome}
+            onNext={referenceFold.close}
+          />
+        </SpecTextProvider>
       )}
       {stopped && result === undefined && (
         <p className="error" role="alert">
@@ -198,15 +224,30 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         className={zoneClass}
         {...zone}
       >
-        <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
-        <p className="submission-drop__text">{BUILD_TEXT.dropLead}</p>
-        <div className="submission-drop__buttons">
-          <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => input.current?.click()}>
-            {BUILD_TEXT.choose}
+        {dropFold.fold && (
+          <button type="button" className="export-link" aria-expanded={dropFold.fold.open} aria-controls={`${inputId}-drop`} aria-label={`${dropFold.fold.open ? "Hide" : "Show"} ${BUILD_TEXT.other}`} onClick={dropFold.fold.toggle}>
+            <Chevron open={dropFold.fold.open} size={13} />
+            {BUILD_TEXT.other}
           </button>
-          <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => specInput.current?.click()}>
-            {BUILD_TEXT.chooseSpec}
-          </button>
+        )}
+        <div id={`${inputId}-drop`} className="import-drop__body" hidden={dropFold.fold?.open === false}>
+          <span className="import-drop__icon">
+            <JobIcon name="page" size={32} />
+          </span>
+          <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
+          <div className="submission-drop__buttons">
+            <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => input.current?.click()}>
+              {BUILD_TEXT.choose}
+            </button>
+            <button type="button" className="small-button" disabled={reading !== undefined} onClick={() => specInput.current?.click()}>
+              {BUILD_TEXT.chooseSpec}
+            </button>
+          </div>
+          <p className="submission-drop__small">{BUILD_TEXT.kinds}</p>
+          <details className="submission-drop__more">
+            <summary>{BUILD_TEXT.dropMore}</summary>
+            <p className="submission-drop__small">{BUILD_TEXT.dropLead}</p>
+          </details>
         </div>
         <label htmlFor={inputId} className="visually-hidden">
           Source workbook
@@ -238,7 +279,6 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
             event.target.value = "";
           }}
         />
-        <p className="submission-drop__small">{BUILD_TEXT.kinds}</p>
         {refused && (
           <p className="error" role="alert">
             {state.status === "empty" ? refused : `${refused} ${BUILD_TEXT.kept}`}

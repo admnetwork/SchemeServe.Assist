@@ -119,7 +119,7 @@ it("goes on after a stop with the calls that are left only", async () => {
   press(SPEC_PLAN_TEXT.confirm);
   await waitFor(() => expect(status()).toContain("1 section of 2 complete"));
   await waitFor(() => expect(status()).not.toContain("Assist builds the sections"));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson));
   isHeld = false;
   press(SPEC_BUILD_TEXT.goOn);
@@ -137,7 +137,7 @@ it("uses what the model read before a stop of the second reading", async () => {
   mode = "hold";
   press(CORRECTION_TEXT.readAgain);
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(1, 2)));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson));
   mode = "fail";
   // The text of the first section fails again. The questions of the second section are there since before the stop.

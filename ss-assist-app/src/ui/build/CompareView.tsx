@@ -29,6 +29,7 @@ type SideLabel = "finished scheme" | "built side";
 
 export const COMPARE_TEXT = {
   title: "Compare with a finished scheme (optional)",
+  more: "What the compare does",
   lead: "Load the bundle of a finished scheme that Assist exported. Assist shows what the build has, what it misses, and what differs. The browser reads the files. It sends nothing and writes nothing.",
   notReference: "The finished scheme is only for this compare. It is not the reference scheme of the build, and it never changes the build.",
   finishedInput: "Bundle of the finished scheme",
@@ -98,8 +99,11 @@ export const CompareView = memo(
           <h2 id={id} className="export-card__title">
             {COMPARE_TEXT.title}
           </h2>
-          <p className="compare__note">{COMPARE_TEXT.lead}</p>
           <p className="compare__note">{COMPARE_TEXT.notReference}</p>
+          <details className="submission-drop__more">
+            <summary>{COMPARE_TEXT.more}</summary>
+            <p className="compare__note">{COMPARE_TEXT.lead}</p>
+          </details>
           <LoadState load={finished.load} side="finished scheme" name="Finished scheme" />
           <div className="export-row">
             <FileButton buttonRef={chooseFinished} text={COMPARE_TEXT.chooseFinished} label={COMPARE_TEXT.finishedInput} name="compare-finished" onFiles={(files) => void finished.take(files)} />

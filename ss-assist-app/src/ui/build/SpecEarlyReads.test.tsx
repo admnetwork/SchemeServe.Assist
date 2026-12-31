@@ -217,6 +217,7 @@ describe("the general sentences", () => {
     expect(general("build-page")).toEqual({ Owner: [RULE], Team: undefined });
     expect(general("build-checklist")).toEqual({ Owner: [RULE], Dogs: [RULE], Team: undefined });
     expect(api.bodies("build-correct")[0]!.general).toEqual([RULE]);
+    fireEvent.click(screen.getByRole("button", { name: `Show ${SPEC_PLAN_TEXT.readTitle}` }));
     const list = screen.getByRole("list", { name: SPEC_PLAN_TEXT.general });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([RULE]);
     expect(screen.getByText(SPEC_PLAN_TEXT.generalNotUsed(1))).toBeTruthy();
@@ -242,6 +243,7 @@ describe("the later changes", () => {
     expect(api.bodies("build-plan")[0]).not.toHaveProperty("changes");
     await waitFor(() => expect(api.bodies("build-suggest").length).toBeGreaterThan(0));
     expect(api.bodies("build-suggest").every(({ changes }) => JSON.stringify(changes) === JSON.stringify([CHANGE]))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: `Show ${SPEC_PLAN_TEXT.readTitle}` }));
     const list = screen.getByRole("list", { name: SPEC_PLAN_TEXT.changes });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([CHANGE]);
     expect(screen.getByText(SPEC_PLAN_TEXT.changesNotUsed(1))).toBeTruthy();

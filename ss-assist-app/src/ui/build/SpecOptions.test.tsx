@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -43,7 +44,7 @@ const statusBox = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statu
 const status = () => statusBox().textContent ?? "";
 const finished = () => waitFor(() => {
   expect(status()).toContain(SPEC_BUILD_TEXT.done);
-  expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.stop })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
 });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: CORRECTION_TEXT.optionsLabel(TERM) });
@@ -76,6 +77,7 @@ it("marks the options as given by the person", async () => {
   await finished();
   give("6 months\n12 months");
   expect(givenList()).toContain(`"${TERM}": 6 months, 12 months.`);
+  openPages();
   const section = screen.getByRole("listitem", { name: "1. Kennel" });
   fireEvent.click(within(section).getByRole("button", { name: /built item/ }));
   expect(section.textContent).toContain(`with the answers: 6 months, 12 months ${SPEC_BUILD_TEXT.givenOptions}`);
@@ -110,7 +112,7 @@ it("is off while a call runs", async () => {
 it("keeps the options through an accepted suggestion, a new suggestion run, and another section that runs again", async () => {
   let isDown = true;
   const { api, onImport } = await build({ section: (body) => (body.section.title.startsWith("1") ? sectionReply(FIRST) : isDown ? json(502, { error: "failed" }) : sectionReply(SECOND)) });
-  await waitFor(() => expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.stop })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull());
   give("6 months\n12 months");
   isDown = false;
   fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 2. Vet`));
@@ -132,12 +134,14 @@ it("does not add an option of another section to the list, and says so at that s
   let isDown = true;
   const more = { op: "add-option", formName: "Term", option: { key: "Invented", value: "Invented" } };
   await build({ section: (body) => (body.section.title.startsWith("1") ? sectionReply(FIRST) : isDown ? json(502, { error: "failed" }) : sectionReply({ ...SECOND, operations: [...SECOND.operations, more] })) });
-  await waitFor(() => expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.stop })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull());
   give("6 months\n12 months");
   isDown = false;
   fireEvent.click(button(`${SPEC_BUILD_TEXT.runAgain}: 2. Vet`));
   await finished();
+  openPages();
   expect(screen.getByRole("listitem", { name: "2. Vet" }).textContent).toContain(SPEC_BUILD_TEXT.refusedOptions(TERM, ["Invented"]));
+  openPages();
   const section = screen.getByRole("listitem", { name: "1. Kennel" });
   fireEvent.click(within(section).getByRole("button", { name: /built item/ }));
   expect(section.textContent).toContain(`with the answers: 6 months, 12 months ${SPEC_BUILD_TEXT.givenOptions}`);
@@ -158,7 +162,7 @@ it.each([
 it("says to go on with the build while the list of the faults is not on the page", async () => {
   await build({ section: (body) => (body.section.title.startsWith("1") ? sectionReply(FIRST) : new Promise<Response>(() => undefined)) });
   await waitFor(() => expect(status()).toContain("2. Vet"));
-  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stopBuild));
   expect(block()).toEqual([]);
   expect(screen.queryAllByText(SPEC_REASON.emptyLists([TERM], false))).not.toEqual([]);
 });

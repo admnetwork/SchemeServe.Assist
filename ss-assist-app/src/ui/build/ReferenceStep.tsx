@@ -2,6 +2,7 @@ import { useId, useRef } from "react";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { ReferenceState } from "../../jobs/build/useBuild";
 import { REFUSAL_TEXT } from "../../jobs/import/problem-words";
+import { Card, type CardFold } from "../bundle/Card";
 import { ProblemRows } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -11,6 +12,9 @@ import { WorkingLine } from "../parts/WorkingLine";
 
 export const REFERENCE_TEXT = {
   title: "Reference scheme (optional)",
+  none: "No reference scheme.",
+  note: "Load the bundle of a scheme that Assist exported.",
+  more: "What the build uses from it",
   lead: "Load the bundle of a scheme that Assist exported. The build copies its fixed pages and its risk groups, and it uses its category, insurers, and settings. It copies no rule, endorsement, document, or rating.",
   input: "Reference bundle",
   choose: "Choose a reference bundle",
@@ -27,17 +31,13 @@ export const REFERENCE_TEXT = {
 
 // onRemove gets what to do after the removal, because the panel can ask first.
 
-export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: (done: () => void) => void }) {
-  const titleId = useId();
+export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, note = REFERENCE_TEXT.note, fold, onFiles, onRemove }: { state: ReferenceState; lead?: string; note?: string; fold?: CardFold | undefined; onFiles: (files: File[]) => void; onRemove: (done: () => void) => void }) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const choose = useRef<HTMLButtonElement>(null);
   return (
-    <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
-        {REFERENCE_TEXT.title}
-      </h2>
-      <p className="compare__note">{lead}</p>
+    <Card title={REFERENCE_TEXT.title} fold={fold}>
+      <p className="compare__note">{note}</p>
       {reading && <WorkingLine text={REFERENCE_TEXT.reading} />}
       {loaded && (
         <div role="status">
@@ -87,6 +87,10 @@ export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFER
         }}
       />
       <p className="compare__note">{REFERENCE_TEXT.kinds}</p>
-    </section>
+      <details className="submission-drop__more">
+        <summary>{REFERENCE_TEXT.more}</summary>
+        <p className="compare__note">{lead}</p>
+      </details>
+    </Card>
   );
 }
