@@ -10,10 +10,10 @@ import { priceRating, type RatingPrice } from "./price";
 
 // Slice 12 Task 18: the calculator that runs a built rating as the engine does. IPT of 12% is made up.
 
-function ratingOf(spec: RatingSpec, iptRate: string | undefined = "12") {
+function ratingOf(spec: RatingSpec, iptRate: string | null = "12") {
   const prepared = prepareSet(specSet(), spec);
   if (!prepared.ok) throw new Error(prepared.reason);
-  const built = buildRating(spec, prepared.prepared, iptRate === undefined ? {} : { iptRate });
+  const built = buildRating(spec, prepared.prepared, iptRate === null ? {} : { iptRate });
   if (!built.ok) throw new Error(built.reasons.join(" "));
   return { set: prepared.prepared.set, body: built.built.body };
 }
@@ -60,12 +60,12 @@ describe("priceRating", () => {
   });
 
   it("rounds a half away from zero", () => {
-    // 294,130 x 0.085 / 100 = 250.0105. IPT 30.0012. 588,100 gives 499.885, which is 499.89.
+    // 588,100 x 0.085 / 100 = 499.885.
     expect(price(baseItems(), caseOf([house({ BuildingsSI: "588100" })])).net).toBe("499.89");
   });
 
   it("takes the fee and the IPT rate of the scheme when the rating does not set them", () => {
-    const { body, set } = ratingOf(baseItems(), undefined);
+    const { body, set } = ratingOf(baseItems(), null);
     expect(priceRating(body, set, caseOf([house()]), { iptRate: "10" })).toMatchObject({ ok: true, price: { ipt: "34.00", total: "424.00" } });
   });
 
@@ -74,7 +74,7 @@ describe("priceRating", () => {
   });
 
   it("refuses each thing that it does not know", () => {
-    const [fee] = [8].map(() => (body: RatingBody) => body.tables.flatMap(({ rows }) => rows).flatMap(({ actions }) => actions).find(({ name }) => name === "SetFee")!);
+    const fee = (body: RatingBody) => body.tables.flatMap(({ rows }) => rows).flatMap(({ actions }) => actions).find(({ name }) => name === "SetFee")!;
     expect(refusal((body) => void (fee(body).name = "SetResult"))).toBe("Assist cannot calculate the action SetResult.");
     expect(refusal((body) => void (fee(body).parameter = "TotalPremium"))).toBe("Assist cannot calculate SetFee of TotalPremium.");
     expect(refusal((body) => void (fee(body).value = "[Basic_1_Result]*2"))).toBe("Assist cannot calculate the value [Basic_1_Result]*2.");

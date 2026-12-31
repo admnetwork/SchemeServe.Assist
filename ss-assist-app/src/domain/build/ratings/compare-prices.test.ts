@@ -48,6 +48,9 @@ function casesOf(item: RatingItem): PriceCase[] {
 }
 const CASES = spec.items.filter(({ factors }) => factors.length > 0).map((item) => [item.id, casesOf(item)] as const);
 
+// 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.
+const AROUND_MINIMUM = ["0", "1", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
+
 function differences(rating: RatingBody, priced: PriceCase): string[] {
   const calculated = priceRating(rating, set, priced);
   const expected = expectedPrice(spec, priced, { iptRate: "12" });
@@ -62,8 +65,7 @@ describe("the two calculations", () => {
   });
 
   it("agree below, at, and above the minimum of the policy", () => {
-    // 250 / 0.9 / 0.00085 = 326,797.39 with the discount for no claims.
-    for (const sum of ["0", "1", "326790", "326797.39", "326800", "326830"]) expect(differences(body, caseOf([house({ BuildingsSI: sum })])), sum).toEqual([]);
+    for (const priced of AROUND_MINIMUM) expect(differences(body, priced), priced.properties[0].MP_BuildingsSI).toEqual([]);
   });
 
   it("agree for ten properties", () => {
@@ -90,6 +92,6 @@ describe("the two calculations", () => {
   ])("differ when the rating has %s", (_, fault) => {
     const wrong = structuredClone(body);
     fault(wrong);
-    expect(CASES.flatMap(([, cases]) => cases).some((priced) => differences(wrong, priced).length > 0)).toBe(true);
+    expect([...AROUND_MINIMUM, ...CASES.flatMap(([, cases]) => cases)].some((priced) => differences(wrong, priced).length > 0)).toBe(true);
   });
 });
