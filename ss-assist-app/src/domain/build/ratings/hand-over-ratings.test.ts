@@ -179,7 +179,7 @@ describe("The covers with no price", () => {
     const { reasons, parts } = joined(own);
     expect(parts.rules).toHaveLength(2);
     expect(reasons).toEqual([expect.stringMatching(/needs your answer for Liability.*price that leaves it out/)]);
-    const { open } = reviewRating({ read, set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules: NO_CELLS, ...own });
+    const { open } = reviewRating({ set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules: NO_CELLS, ...own });
     const asked = open.find(({ item }) => item === "Liability")!;
     expect(asked.does).toBe("Import without the price of this cover");
     expect(joined({ ...own, edits: agree(RESCUE(), asked.item, asked.reason, asked.label) }).reasons).toEqual([]);

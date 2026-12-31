@@ -766,7 +766,7 @@ Not built: a new price for a cover that has no rate item, because the editor can
 - [x] Each cell that refers gets a rule with the conditions of the cell and of its cover. The reason has the names of the item and the cell.
 - [x] Bands that touch share one rule. Two answers of a list need two rules, because no source proves the form of a list in a rule.
 - [x] Assist makes no second rule when a rule of the specification refers each case of the cell.
-- [x] When the person left out that rule, or imports with no rules, the hand over blocks until the person chooses "Import without these referrals".
+- [x] The hand over blocks when the person left out that rule, or imports with no rules. "Import without these referrals" opens it again.
 - [x] The id of an item comes from its unit and its content. So a later read cannot move a change of the person to another item.
 - [ ] The screen shows the state and the switch of each cell. The join of slice 18 adds this.
 
