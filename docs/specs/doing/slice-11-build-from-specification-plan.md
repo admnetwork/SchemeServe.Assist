@@ -1280,6 +1280,16 @@ Not built: stop the second question in the page call. A call can build a questio
 - If that section does not build it, the question must stay. So code must wait for the end of all the page calls.
 - The second call of the last section can use the question of another section. Without that question, the last section needs a new run.
 
+#### The plan of the whole scheme (built on 2027-01-01)
+
+Nic tried the page and did not find the ratings. The page showed the plan of the questions first. The sections with rates were in a list with the words "asks no question". Nic decided that the user chooses: build step by step, build everything, or do a mix of the two.
+
+- The card "What Assist builds" is at the top of the page before the first model call. It shows the questions, the rules, the endorsements, the rating, and the documents, each with its sections and its state. Code makes it from the text (`scheme-plan.ts`).
+- "Build everything" starts each step in order (`useBuildAll.ts`). Each step is the same one that the user can start by hand. It adds the questions that the specification needs, and it leaves a possible repeat for the user. It never starts the import.
+- The run ends at a step that did not end well. This can be a failed section, a failed search for missing questions, or a stop. The rules would miss questions if the run went on. A new press calls the failed step again.
+- "Can have a rate" is a wide guess of code. A section about the cost of a claim can have a question. So each section with no question stays in a list by name. After the reading of the rates, a section that the rating did not use is again a part that the build did not cover.
+- No run with the real model has used "Build everything" yet.
+
 ## Follow-ups after this slice
 
 From Task 39, for a section that uses a name of a section that it did not see:
