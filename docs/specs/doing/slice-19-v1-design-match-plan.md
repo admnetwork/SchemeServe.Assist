@@ -233,14 +233,14 @@ The case gets the original of an edited submission, and not the edits. The propo
 
 #### Task 27: View a document template of SchemeServe
 
+Status: done (2026-12-31), on `main`.
+
 Assist makes and loads no QSD or HTML file today. It lists the names of the document templates only. Nic agreed on 2026-12-30 to do this as its own task, after Task 26.
 
 - [x] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
 - [x] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
 - [x] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
 - [x] The read of the file is proven from Core, with the file and the line, before the build starts.
-
-**State, 2026-12-31:** built on `feat/s19-template-view`, with tests. It is not on `main`.
 
 **Proof of the read, from Core at `e08358c00`** (`SchemeServe.DocumentTemplatesApi/`):
 
@@ -271,6 +271,8 @@ A QSD file that is not UTF-8 is read only. The boards `ViewTemplate`, `ViewTempl
 
 #### Task 28: Leave the rows of a too large lookup to the person
 
+Status: built, on `main` since 2026-12-31. The check by Nic is open.
+
 On 2026-12-31, an import into dev stopped at three lookups of 1.77 to 2.55 million rows. Each create from a file gave a 500 ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)), and the question set, the rules, and the ratings did not run. Nic: "drop on an import anything too big that we know is going to 500". The rest of the import must still run, and then Assist must "point out and go, these 3 files need uploading manually, please."
 
 A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES` in `src/domain/bundle/large-lookups.ts`). The mapping measures it one time, so the review, the plan, and the run agree. This replaces the file route of slice 10 Task 10 in the import.
@@ -290,6 +292,8 @@ A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES
 
 #### Task 29: Make a clean answer set for a real scheme
 
+Status: built, on `main` since 2026-12-31. The check by Nic is open.
+
 Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not valid" and "Outcome not reached".
 
 - [x] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
@@ -302,6 +306,8 @@ Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not v
 **Dependencies:** none. **Size:** L.
 
 #### Task 30: Find a scheme or a case in one place
+
+Status: built, on `main` since 2026-12-31. The check by Nic is open.
 
 Nic asked for this on 2026-12-31. No new design is necessary.
 
@@ -365,10 +371,12 @@ Status: done, on `main` since 2026-12-31. The views match the rows Q2 to Q9 and 
 
 #### Task 14: List the differences of the build
 
+Status: done (2026-12-31). Nic marked the rows of the build.
+
 Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
 - [x] The list says which parts of the build have no artboard.
-- [ ] Nic marks each row.
+- [x] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
 
@@ -381,11 +389,13 @@ Move the read, the page plan, the build calls, the choices, and the corrections 
 - [x] A note in the spec lists what the hooks give, as the input for the V2 spec.
 - [x] The endorsement load goes to `src/jobs/build/` too.
 
-Status: built on 2026-12-31. The merge to `main` is open. The review of the rules and the suggested questions stay in `src/ui/build/` for now, because another session changes them. The spec lists these parts under "The hooks of the build".
+Status: done (2026-12-31). The review of the rules and the suggested questions stay in `src/ui/build/` for now, because another session changes them. The spec lists these parts under "The hooks of the build".
 
 **Dependencies:** Task 4. **Size:** L.
 
 #### Task 16: Make the marked fixes of the build
+
+Status: built, on `main` since 2026-12-31. The build by Nic is open.
 
 Make only the fixes that Nic marks for V1.
 
@@ -403,38 +413,46 @@ The tick covers only the points that a compare can close. A part that the build 
 
 #### Task 17: Add the checklist parts for rules, cases, and scheme edit
 
+Status: done (2026-12-31). Nic marked the rows.
+
 The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
 - [x] Each part uses a dev test scheme or a dev test case for its writes.
-- [ ] Nic marks each row.
+- [x] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
 
 #### Task 18: Split and match the rules view and the rule test
 
+Status: done (2026-12-31).
+
 Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to `R01` to `R10b` and `A05`.
 
 - [x] The split and the match are separate commits.
-- [ ] The pictures agree with the marked list.
+- [x] The pictures agree with the marked list.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
 
 #### Task 19: Split and match the cases
 
+Status: done (2026-12-31).
+
 Move the case search, the open case, and the status change to `src/jobs/case/`. Then match the views to `C01` to `C11b`.
 
 - [x] The split and the match are separate commits.
-- [ ] The pictures agree with the marked list.
+- [x] The pictures agree with the marked list.
 - [x] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
 
 #### Task 20: Split and match the scheme edit
 
+Status: built, on `main` since 2026-12-31. The save by Nic on dev is open.
+
 Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. Then match the views to `A02`, `A09` to `A12a`, and `A13a`.
 
 - [x] The split and the match are separate commits.
-- [ ] The pictures agree with the marked list.
+- [x] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
 - [x] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
 
@@ -443,6 +461,8 @@ Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. T
 ## Phase 6: Panels with no design, and the end check
 
 #### Task 21: Bring the panels with no design in line
+
+Status: done (2026-12-31), on `main` in `ddff99d02`.
 
 Nic records parts 3, 5 to 10, 12, and 15. Use the shared parts in the chat, notes, product specification, tables, made-up submissions, and personal data. Make no new layout.
 

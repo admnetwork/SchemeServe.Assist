@@ -902,7 +902,7 @@ Status: merged to `main` as `7275a9f` (2026-11-30). The review fixes are built o
 
 #### Task 9s: Show the answer that puts a required question in play
 
-Status: merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes merged to `main` on 2026-11-30 (branch `fix/slice-5-task-9s-review`, `d045b880`). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
+Status: done. Merged to `main` as `4b5b6b7` on 2026-11-30. Review fixes merged to `main` on 2026-11-30 (branch `fix/slice-5-task-9s-review`, `d045b880`). Planned 2026-11-30. Nic asked for it ("if this is caused by that answer we should make that link here for the user to see"). In his labs run, D4 "Employers Reference Number" (2313ERN) is Required only because 2313ERNexempt = No (mapped from "All employees … paid below PAYE threshold: No"). The decision does not say so, so the person cannot see that the ERN-exempt answer causes it.
 
 **Build:**
 1. `in-play.ts`: for each question in play that a question trigger or a page trigger shows, record the trigger: the controlling question name(s) and the answer value(s) that made the rule true, in the order Core evaluates them (VD/IVS). A question that is always visible has no trigger. A rule that code cannot evaluate gives no reason (never a guessed reason). Only conditions that are true for the current answers count; for an OR, name the branch or branches that are true; for an AND, name every condition.
@@ -1792,7 +1792,7 @@ Status: done. Branch `feat/slice-5-propose-new-client`, merged to `main` on 2026
 
 #### Task 19: Docs
 
-Status: docs written on 2026-12-02 (`de522241`, `a228e22b`, `77375bda`): Core contract questions 53 to 58, the E3 contents, 11 design differences, and R13 fixed on Core master in `0a382949a`. Open: move the spec and the plan to `done/` after the last checkpoint.
+Status: done. Docs written on 2026-12-02 (`de522241`, `a228e22b`, `77375bda`): Core contract questions 53 to 58, the E3 contents, 11 design differences, and R13 fixed on Core master in `0a382949a`. Open: move the spec and the plan to `done/` after the last checkpoint.
 
 **Description:** Record what slice 5 learned. `docs/core-contract-questions.md`: any new contract fact. `docs/model-results.md`: the E3 run and the Clef threshold. `design/README.md`: any new difference from the S artboards. Move the spec and the plan to `done/` after the last checkpoint.
 
