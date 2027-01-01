@@ -5,7 +5,7 @@ import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
 import { sumsToAsk } from "./slice-sums";
 import { inEachCase, ratesToCome } from "./to-come";
 import { noPriceReferrals, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
-import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover } from "./unpriced";
+import { amountOf, eachCaseRefers, hasCover, minimumText, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
@@ -135,7 +135,7 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
     if (!expected.ok) return none(expected.reason);
     const calculated = priceRating(rating.built.body, prepared.set, priced);
     if (!calculated.ok) return none(calculated.reason);
-    const { kind, text, reasons, notes } = priceState({ ...expected.price, noPrice: [...expected.price.noPrice, ...refersFor.filter((one) => hasCover(one, priced)).map(({ name }) => `${name} has no price.`)] });
+    const { kind, text, reasons, notes } = priceState({ ...expected.price, noPrice: [...expected.price.noPrice, ...refersFor.filter((one) => hasCover(one, priced, expected.price.covers)).map(({ name, minimum }) => (minimum === undefined ? `${name} has no price.` : minimumText(minimum)))] });
     if (kind === "none") return { kind, text: text ?? "", reasons };
     if (priceDifferences(calculated.price, expected.price).length > 0) return none(NOT_EQUAL);
     const { net, ipt, fee, total, insurerCommission } = calculated.price;
@@ -324,7 +324,7 @@ export function reviewRating({ read: source, set, edits, settings, cases: given,
   const known = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
   const noBase = [...known, ...chargesWithNoPrice(spec, set, known)];
   const names = chargeNames(spec, [...noBase, ...spec.covers].map(({ name }) => name));
-  const charges = chargesThatRefer(names);
+  const charges = chargesThatRefer(names, spec, prepared?.groups);
   const unpriced = [...noBase, ...charges];
   const noPrice = unpricedViews(unpriced, { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   // A cover of the rating has its own text from its cells.

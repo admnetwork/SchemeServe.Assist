@@ -55,6 +55,8 @@ export const COMMISSION_ACTIONS: ReadonlySet<string> = new Set(["Set Risk Group 
 export const ENDORSEMENT_ACTIONS: ReadonlySet<string> = new Set(["Include Endorsement", "Remove Endorsement"]);
 const ENDORSEMENT_VALUE = "EndorsementValue";
 const RISK_GROUP = "RiskGroup";
+// The premium of a risk group in a formula of a parameter. Publish makes these names from the id, as for a rating (ratings.ts).
+const GROUP_AMOUNT = /(?<=\[)(?:Basic|Net)_([0-9]+)(?=_Result\])/g;
 
 type Json = Record<string, unknown>;
 
@@ -91,6 +93,7 @@ function parameterSlots(path: string, parameters: readonly RuleParameter[], comm
     if (commission && name === RISK_GROUP && DIGITS.test(value)) {
       slots.push({ path: `${at}.value`, idKind: "risk-group", sourceId: idOf(value), match: value, at: 0 });
     } else slots.push(...tokenSlots(`${at}.value`, value, riskGroupIds));
+    for (const { 0: match, 1: id, index: place } of value.matchAll(GROUP_AMOUNT)) if (riskGroupIds.has(idOf(id!))) slots.push({ path: `${at}.value`, idKind: "risk-group", sourceId: idOf(id!), match, at: place });
     return slots;
   });
 }

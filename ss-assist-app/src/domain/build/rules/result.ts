@@ -23,7 +23,7 @@ export const DATE_MEASURES = ["age", "years-since", "months-since", "days-since"
 const ANSWER_MEASURES = ["answer", "row-count", "total"] as const;
 export const MEASURES = [...ANSWER_MEASURES, ...DATE_MEASURES] as const;
 type Measure = (typeof MEASURES)[number];
-export const isDateMeasure = (measure: Measure): boolean => (DATE_MEASURES as readonly string[]).includes(measure);
+export const isDateMeasure = (measure: Measure | "premium"): boolean => (DATE_MEASURES as readonly string[]).includes(measure);
 // The date up to which a period counts. not-said: the text does not say it, so the person chooses (review.ts).
 export const MEASURED_AT = ["start", "today", "not-said"] as const satisfies readonly (MeasuredAt | "not-said")[];
 // Why the conditions do not test a part of the text. The review makes one question for the items of a kind (untested-question.ts).
@@ -198,7 +198,8 @@ export type RuleFault = { kind: keyof typeof RULE_FAULT; text: string; question?
 // One condition of a rule. question is the form name of the table when column is a column. An empty testValue tests for an empty answer.
 // years-since comes here as months-since, so that code compares the two. The operator is the one of the age or the period, and record.ts
 // makes the condition on the date from it.
-export type RuleTest = { measure: Measure; question: string; column: string | null; operator: RuleOperator; testValue: string; measuredAt?: RuleResultCondition["measuredAt"] };
+// premium: the net premium of a cover. question is then a formula with the risk groups of the cover (netFormula in record.ts). No model gives this measure.
+export type RuleTest = { measure: Measure | "premium"; question: string; column: string | null; operator: RuleOperator; testValue: string; measuredAt?: RuleResultCondition["measuredAt"] };
 // True for a test on the answer in one row of a table.
 export const isOnRow = ({ measure, column }: RuleTest): boolean => column !== null && measure !== "total";
 

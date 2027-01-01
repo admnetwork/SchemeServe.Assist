@@ -36,6 +36,11 @@ export function isLiveMode(env: ProcessEnv): boolean {
   return env.ASSIST_E2E_AI_MODE === "record";
 }
 
+// The modes that call the real model: the live tier, and the start-to-end run of e2e/spec-live, which has its own config.
+export function callsModel(env: ProcessEnv): boolean {
+  return isLiveMode(env) || env.ASSIST_E2E_AI_MODE === "watch";
+}
+
 // A run with a real entry (slice 5 Task 31). A snapshot, a report, an attachment, or the page text of a failed test then
 // holds case data. So these outputs go to inputs/e2e-output/ of the primary checkout, for the whole run.
 function hasReal(entries: readonly CorpusEntry[]): boolean {
@@ -122,7 +127,7 @@ export function webServerOf(env: ProcessEnv, options: WebServerOptions): { comma
   serverEnv.WRANGLER_HIDE_BANNER = "true";
   // wrangler also writes its output to a log file in ~/.config/.wrangler/logs. A line of the Worker could hold case data.
   if (options.real === true) serverEnv.WRANGLER_WRITE_LOGS = "false";
-  const live = isLiveMode(env);
+  const live = callsModel(env);
   const config = live ? "--config wrangler.live.toml" : "--config wrangler.toml --local";
   // Two runs that start together both choose the default debugger port 9229, and one of them fails. So the port follows
   // the port of the run. The recorder has the port between them by default.

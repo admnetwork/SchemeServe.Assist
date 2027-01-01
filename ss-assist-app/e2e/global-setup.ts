@@ -5,7 +5,8 @@ import { startRecorder, type RecorderOptions } from "./recorder/server";
 // Playwright a teardown that stops it. In refuse mode it does nothing. The environment of the Playwright process, plus the
 // mode that the config chose in its metadata (pnpm e2e: replay when an entry has recordings, slice 5 Task 30), chooses
 // the mode:
-// - ASSIST_E2E_AI_MODE: refuse (the default), record, or replay.
+// - ASSIST_E2E_AI_MODE: refuse (the default), record, replay, or watch. Watch needs no recorder, because the start-to-end run
+//   (e2e/spec-live) collects the calls itself, on the same port.
 // - ASSIST_E2E_RECORDER_PORT: the port of the recorder on 127.0.0.1. The default is 8792.
 // - ASSIST_E2E_RECORD_DIR: the output folder of record mode.
 // - ASSIST_E2E_RECORDINGS_DIR: the recordings folders of replay mode, separated by the path delimiter.
@@ -15,11 +16,11 @@ type ProcessEnv = Record<string, string | undefined>;
 
 const DEFAULT_RECORDER_PORT = 8792;
 
-function modeOf(env: ProcessEnv): "refuse" | "record" | "replay" {
+function modeOf(env: ProcessEnv): "refuse" | "record" | "replay" | "watch" {
   const mode = env.ASSIST_E2E_AI_MODE;
   if (mode === undefined || mode === "" || mode === "refuse") return "refuse";
-  if (mode === "record" || mode === "replay") return mode;
-  throw new Error("ASSIST_E2E_AI_MODE must be refuse, record, or replay.");
+  if (mode === "record" || mode === "replay" || mode === "watch") return mode;
+  throw new Error("ASSIST_E2E_AI_MODE must be refuse, record, replay, or watch.");
 }
 
 function portOf(env: ProcessEnv): number {
@@ -39,7 +40,7 @@ function required(env: ProcessEnv, name: string): string {
 // The options of the recorder, or undefined in refuse mode. A bad setting stops the run before a browser starts.
 export function recorderOptionsOf(env: ProcessEnv): RecorderOptions | undefined {
   const mode = modeOf(env);
-  if (mode === "refuse") return undefined;
+  if (mode === "refuse" || mode === "watch") return undefined;
   const port = portOf(env);
   if (mode === "record") return { mode, outDir: required(env, "ASSIST_E2E_RECORD_DIR"), port };
   const recordingsDirs = required(env, "ASSIST_E2E_RECORDINGS_DIR").split(delimiter).filter((dir) => dir !== "");
@@ -54,9 +55,10 @@ export function recorderUrlOf(env: ProcessEnv): string {
 // The --var flags of wrangler dev that give the mode and the recorder URL to the e2e Worker (e2e/ai-mode.ts). Refuse mode
 // gives no flag, so the default run does not change.
 export function workerVarFlags(env: ProcessEnv): string {
-  const options = recorderOptionsOf(env);
-  if (options === undefined) return "";
-  return ` --var E2E_AI_MODE:${options.mode} --var E2E_RECORDER_URL:http://127.0.0.1:${options.port ?? DEFAULT_RECORDER_PORT}`;
+  // This also checks the settings of the mode.
+  recorderOptionsOf(env);
+  const mode = modeOf(env);
+  return mode === "refuse" ? "" : ` --var E2E_AI_MODE:${mode} --var E2E_RECORDER_URL:${recorderUrlOf(env)}`;
 }
 
 // The values that the config chose for the mode (playwright.config.ts, metadata.aiEnv), added to the env.

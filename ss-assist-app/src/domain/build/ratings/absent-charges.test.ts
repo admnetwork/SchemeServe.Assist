@@ -4,7 +4,12 @@ import { readOf } from "../../../../test/rating-fixed";
 import { caseOf, COVERS, rate, set } from "../../../../test/rating-school";
 import { reviewRating, withTax } from "./review";
 import type { GivenCover, GivenItem, GivenMatch } from "./reply";
+import { noPriceReferrals } from "../rules/no-price-rules";
+import { remapRecord } from "../../bundle/remap";
+import { bundleRules } from "../rules/record";
 import { RATING_SETTINGS } from "./settings";
+import { chargesThatRefer, shownBy } from "./absent-charges";
+import { hasCover, unpricedViews } from "./unpriced";
 
 // A loading for more than one cover, when one of these covers has a fault (slice 12 Part B Task 24). The other covers keep the loading. A
 // charge that Assist cannot build gives a question, because the price of its covers is then wrong with no word.
@@ -161,5 +166,133 @@ describe("A case with a charge that is not in the rating", () => {
   it("asks one question for an import with no rules", () => {
     const found = reviewRating({ read: withTax(read(COVERS, (id) => [byAnswer(id)]).spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { withoutRules: true } });
     expect(found.open.filter(({ label, blocks }) => blocks && label === "Extra").map(({ reason }) => reason)).toEqual([expect.stringContaining("No rule refers a case with it.")]);
+  });
+});
+
+describe("The smallest premium of a cover", () => {
+  const smallest = (id: UnitId) => givenItem("Smallest saddles premium", "minimum", [givenCell(id("- The least"), "Smallest", "25")], { target: "cover", cover: "Saddles" });
+  const found = (item: (id: UnitId) => GivenItem = smallest, pricedWithout: string[] = [], rules = { levels: [7] }) =>
+    reviewRating({ read: withTax(read(COVERS, (id) => [item(id)]).spec), set, edits: [], settings: { ...RATING_SETTINGS, pricedWithout }, cases: [], rules });
+  const rulesOf = (review: ReturnType<typeof found>) => bundleRules(noPriceReferrals(review.noPrice), { set, authorityLevel: 7 });
+
+  it("refers a new policy and a renewal below it, by the premium of the risk group of the cover", () => {
+    const review = found();
+    const id = review.prepared!.groups.find(({ cover }) => cover === "Saddles")!.id;
+    const rules = rulesOf(review);
+    expect(rules.map(({ rule }) => rule.caseRecordType)).toEqual(["First Premium", "Renewal"]);
+    for (const { rule, record } of rules) {
+      expect(rule.conditions.map(({ conditionTypeName, testValue, parameters }) => [conditionTypeName, testValue, parameters[0]!.value])).toEqual([["Formula", "True", `([Net_${id}_Result])>0`], ["Formula", "True", `([Net_${id}_Result])<25`]]);
+      // The import puts the id of the target in place of the source id.
+      expect(record.sourceIds.filter(({ idKind }) => idKind === "risk-group").map(({ sourceId }) => sourceId)).toEqual([id, id]);
+    }
+    expect(absent(review)[0]?.reason).toContain("A case with a lower premium for this cover refers to an underwriter.");
+  });
+
+  it("adds the premiums of the parts of a cover", () => {
+    const names = new Map([[{ label: "Least", reason: "", shownBy: { chosenBy: [], minimum: { cover: "Wages", amount: "185" } } }, "Least"]]);
+    const covers = [{ name: "Wages, office", partOf: "Wages" }, { name: "Wages, yard", partOf: "Wages" }];
+    const groups = [{ cover: "Wages, office", id: 11 }, { cover: "Wages, yard", id: 12 }];
+    const views = (own: typeof groups) => unpricedViews(chargesThatRefer(names, { covers }, own), { set, rules: { levels: [7] }, pricedWithout: [], level: undefined });
+    const [rule] = bundleRules(noPriceReferrals(views(groups)), { set, authorityLevel: 7 });
+    expect(rule!.rule.conditions[1]!.parameters[0]!.value).toBe("([Net_11_Result]+[Net_12_Result])<185");
+    expect(rule!.record.sourceIds.flatMap(({ idKind, sourceId, match, at }) => (idKind === "risk-group" ? [[sourceId, match, at]] : []))).toEqual([[11, "Net_11", 2], [12, "Net_12", 18], [11, "Net_11", 2], [12, "Net_12", 18]]);
+    // A part with no risk group has no premium to add.
+    expect(views(groups.slice(1))).toEqual([]);
+  });
+
+  it("gets the id of the target scheme at the import", () => {
+    const review = found();
+    const id = review.prepared!.groups.find(({ cover }) => cover === "Saddles")!.id;
+    const { record } = rulesOf(review)[0]!;
+    const moved = remapRecord(record, (idKind, sourceId) => (idKind === "risk-group" ? (sourceId === id ? 9501 : undefined) : 1));
+    expect(JSON.stringify(moved)).toContain("([Net_9501_Result])<25");
+    expect(JSON.stringify(moved)).not.toContain(String(id));
+  });
+
+  it("uses the own amount of a renewal", () => {
+    const review = reviewRating({ read: withTax(read(COVERS, (id) => [smallest(id), { ...smallest(id), label: "At renewal", appliesTo: "renewal" as const, cells: [{ ...smallest(id).cells[0]!, value: "15" }] }]).spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+    expect(rulesOf(review).map(({ rule }) => [rule.caseRecordType, rule.conditions[1]!.parameters[0]!.value?.split("<")[1]])).toEqual([["First Premium", "25"], ["Renewal", "15"]]);
+  });
+
+  it("gives no rule when the smallest premium has a condition", () => {
+    expect(found((id) => ({ ...smallest(id), factors: [{ question: null, fact: "Whether the saddles are in the open" }], cells: [{ ...smallest(id).cells[0]!, when: [answers("Yes")] }] })).noPrice).toEqual([]);
+  });
+
+  it("has a switch", () => {
+    const review = found(smallest, ["Smallest saddles premium"]);
+    expect([review.noPrice[0]?.state, rulesOf(review)]).toEqual(["without", []]);
+    expect(absent(review)[0]?.reason).toContain("You chose to give a lower premium with no referral.");
+  });
+
+  it("gives no rule for each property, or for more than one amount", () => {
+    expect(found((id) => ({ ...smallest(id), target: "property" as const })).noPrice).toEqual([]);
+    const cell = givenCell("", "Other", "30");
+    expect(found((id) => { const one = smallest(id); return { ...one, cells: [...one.cells, { ...cell, unitId: one.cells[0]!.unitId }] }; }).noPrice).toEqual([]);
+  });
+
+  it("refers an example only when its premium is above 0 and below the amount", () => {
+    const cover = { name: "Smallest", chosenBy: [], minimum: { cover: "Saddles", amount: "25", groups: [{ cover: "Saddles, old", id: 1 }, { cover: "Saddles, new", id: 2 }] } };
+    expect(["0.00", "14.99", "15.00"].map((premium) => hasCover(cover, caseOf({}), { "Saddles, old": premium, "Saddles, new": premium === "0.00" ? "0.00" : "10.00" }))).toEqual([false, true, false]);
+  });
+});
+
+describe("A charge for a time from a date", () => {
+  const date = (formName: string, text: string) => ({ ...set.questionPages.flatMap(({ questions }) => questions)[0]!, formName, text, controlType: "DatePicker", columns: [], options: [] });
+  const withDates = (...dates: ReturnType<typeof date>[]) => ({ ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, ...dates] } : page)) });
+  const TRADING = date("TradingStartDate", "The date the firm started trading.");
+  const SURVEY = date("SurveyDate", "Date of the last survey of the firm");
+  const FACT = "Whether the firm has been trading for less than three years on the day cover starts";
+  const any = [{ answers: null, from: null, to: null }];
+  const young = (own: typeof set, fact: string, label = "Young", more: (id: UnitId) => GivenItem["cells"] = () => []) => {
+    const item = (id: UnitId) => givenItem("Young firms", "loading", [givenCell(id("- Previous"), label, "10", any), ...more(id)], { covers: ["Stables"], factors: [{ question: null, fact }] });
+    const got = readOf(TEXT, own, (id) => ({ covers: COVERS, items: [rate("Stables", "rate-per-1000", id("- The stables"), "2.00"), item(id), givenItem("Commission", "commission", [givenCell(id("- Commission"), "Commission", "20")])] }));
+    return reviewRating({ read: withTax(got.spec), set: own, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+  };
+
+  it("refers by the date question that the text means", () => {
+    const own = withDates(SURVEY, TRADING);
+    const view = young(own, FACT).noPrice.find(({ cover }) => cover === "Young firms");
+    expect(view?.state).toBe("refers");
+    const [rule] = bundleRules(noPriceReferrals([view!]), { set: own, authorityLevel: 7 });
+    expect(rule!.rule.conditions.map(({ operator, testValue, parameters }) => [operator, testValue, parameters[0]!.value])).toEqual([
+      [{ known: true, name: "Greater_Than_Or_EqualTo" }, '[Policy.InceptionDate].AddMonths(-36).AddDays(1).ToString("yyyy-MM-dd")', "TradingStartDate"],
+    ]);
+  });
+
+  it("names the question and the period on the page", () => {
+    const review = young(withDates(SURVEY, TRADING), FACT);
+    const words = 'The rule tests the question "The date the firm started trading": the date is less than 3 years before the start of the policy.';
+    expect(absent(review).find(({ label }) => label === "Young firms")?.reason).toContain(words);
+    expect(review.noPrice.find(({ cover }) => cover === "Young firms")!.about).toBe(words);
+  });
+
+  it("gives no rule when a second row can have the charge, or when the row is for the other cases", () => {
+    const own = withDates(TRADING);
+    const views = [young(own, FACT, "No", (id) => [givenCell(id("- Previous"), "Yes", null, any, { result: "no-change" })]), young(own, FACT, "Three years or more")];
+    // A discount is no charge, and its one row can be for the older firms.
+    const discount = givenItem("Young firms", "loading", [givenCell("unit-1" as never, "Established firms", "5", any, { isDiscount: true })], { covers: ["Stables"], factors: [{ question: null, fact: FACT }] });
+    expect(shownBy(discount, own, new Set())).toBeUndefined();
+    expect(views.flatMap(({ noPrice }) => noPrice.filter(({ cover }) => cover === "Young firms"))).toEqual([]);
+  });
+
+  it("counts an example from today", () => {
+    const cover = { name: "Young firms", chosenBy: [], period: { question: "TradingStartDate", text: "", measure: "years-since" as const, count: "3", measuredAt: "start" as const } };
+    const yearsAgo = (years: number) => `${new Date().getUTCFullYear() - years}-01-01`;
+    expect([yearsAgo(1), yearsAgo(5), ""].map((day) => hasCover(cover, caseOf({ TradingStartDate: day })))).toEqual([true, false, false]);
+  });
+
+  it.each([
+    ["the only date is a date of birth", withDates(date("ProposerDOB", "Date of birth of the trading partner")), FACT],
+    ["the only date is the date of an inspection", withDates(date("LastInspection", "When was the company last inspected?")), "Whether the company has traded for less than three years"],
+    ["the text has a second case", withDates(TRADING), `${FACT} or had a claim`],
+    ["the text has a second condition", withDates(TRADING), "Whether the firm has been trading for less than three years and has no manager"],
+    ["no date question has its words", withDates(SURVEY), FACT],
+    ["two date questions have its words", withDates(TRADING, date("TradingNameStart", "The date the trading name started")), FACT],
+    ["the text gives no period", withDates(TRADING), "Whether the firm is new to trading"],
+    ["the text turns the period round", withDates(TRADING), "Whether the firm has not been trading for less than three years"],
+  ])("gives no rule when %s", (_, own, fact) => {
+    const review = young(own, fact);
+    expect(review.noPrice.filter(({ cover }) => cover === "Young firms")).toEqual([]);
+    expect(absent(review).find(({ label }) => label === "Young firms")?.reason).toContain("Assist cannot see which cases have it");
   });
 });

@@ -168,7 +168,7 @@ function isPartHashes(value: unknown): value is PartHashes {
 // start. name is the file name. file is the file name and the folder.
 type LoadedRecording = RecordingFile & { name: string; file: string };
 
-async function readRecordings(dirs: readonly string[]): Promise<LoadedRecording[]> {
+export async function readRecordings(dirs: readonly string[]): Promise<LoadedRecording[]> {
   const recordings: LoadedRecording[] = [];
   for (const dir of dirs) {
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {

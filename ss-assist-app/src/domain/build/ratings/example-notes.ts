@@ -19,6 +19,6 @@ const list = new Intl.ListFormat("en-GB");
 
 // hasCover: the case has the cover, and its price then says so.
 export function leftOutNote({ id, priced }: ExampleCase, unpriced: readonly UnpricedCover[], hasCover: (cover: UnpricedCover, priced: ExampleCase["priced"]) => boolean): string[] {
-  const names = EACH_COVER.includes(id) ? [...new Set(unpriced.filter((cover) => !hasCover(cover, priced)).map(({ name }) => name))] : [];
+  const names = EACH_COVER.includes(id) ? [...new Set(unpriced.filter((cover) => cover.minimum === undefined && !hasCover(cover, priced)).map(({ name }) => name))] : [];
   return names.length === 0 ? [] : [`This example leaves out ${list.format(names)}, because the rating has no price for ${names.length === 1 ? "it" : "them"}.`];
 }
