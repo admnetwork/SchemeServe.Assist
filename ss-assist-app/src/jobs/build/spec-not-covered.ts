@@ -59,7 +59,9 @@ export function faultsOf({ corrections, work }: Pick<SpecBuildState, "correction
 }
 
 // conditions: the conditions that the replies gave, with their state.
-export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[], conditions: readonly ConditionRecord[]): { sections: NotCoveredSection[]; noPage: NoPageCounts } {
+// rated: the sections that the rating has something from, after its reading. Before the reading, each section that can have a rate waits for it.
+// Many texts can have a rate, such as a question about the cost of a claim, so a section that the rating did not use comes back to the list.
+export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[], conditions: readonly ConditionRecord[], rated?: ReadonlySet<string>): { sections: NotCoveredSection[]; noPage: NoPageCounts } {
   const { plan, leftOutConditions, leftOutAsks } = spec;
   if (spec.build === undefined || plan === undefined) return { sections: [], noPage: { rules: 0, prices: 0, noBuild: 0 } };
   const { running } = sectionMarks(spec);
@@ -68,7 +70,7 @@ export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[
   const lostConditions = countBy([...leftOutConditions.map(({ sectionId }) => sectionId), ...conditions.filter(({ state }) => state === "not-built").map(({ sectionId }) => sectionId)]);
   const { parts: ruleParts, noBuild } = notBuilt(sections);
   const ofRules = new Set(ruleParts.flatMap(({ sectionIds }) => sectionIds));
-  const ofPrices = new Set(schemePlan(sections).parts.flatMap(({ kind, sectionIds }) => (kind === "rating" || kind === "documents" ? (sectionIds ?? []) : [])));
+  const ofPrices = new Set(schemePlan(sections).parts.flatMap(({ kind, sectionIds }) => (kind === "documents" || (kind === "rating" && rated === undefined) ? (sectionIds ?? []) : [])).concat([...(rated ?? [])]));
   const asks = new Set(leftOutAsks.map(({ sectionId }) => sectionId));
   const noPage = new Set(plan.notUsed.map(({ sectionId }) => sectionId));
   const isLater = (id: string) => noPage.has(id) && !asks.has(id) && (ofRules.has(id) || ofPrices.has(id) || noBuild.includes(id));

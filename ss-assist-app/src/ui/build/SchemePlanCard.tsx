@@ -11,7 +11,7 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // - none: the specification has nothing for the part. out: the person chose the import without the part.
 // - later: the part needs the questions of the build first. open: the part is built, and count decisions wait for the person.
-export type PartState = { state: "start" | "later" | "working" | "stopped" | "none" | "out" } | { state: "built"; count: number };
+export type PartState = { state: "start" | "later" | "working" | "stopped" | "none" | "out" | "with-rules" } | { state: "built"; count: number };
 // go is absent when the page has no place for the part yet. build is absent when the part does not start by itself.
 export type PartActions = { build?: () => void; go?: () => void };
 
@@ -29,7 +29,7 @@ export const SCHEME_PLAN_TEXT = {
   names: { questions: "Questions", rules: "Rules and warnings", endorsements: "Endorsements", rating: "Rating", documents: "Documents" } satisfies Record<SchemePartKind, string>,
   build: (name: string) => `Build: ${name}`,
   go: (name: string) => `Go to: ${name}`,
-  states: { start: "Ready to build", later: "After the questions", working: "Assist works on it", stopped: "Not complete", none: "Nothing found", out: "Not in the import" },
+  states: { start: "Ready to build", later: "After the questions", "with-rules": "With the rules", working: "Assist works on it", stopped: "Not complete", none: "Nothing found", out: "Not in the import" },
   built: (count: number) => (count === 0 ? "Built" : `Built, ${plural(count, "decision", "decisions")} for you`),
   sections: (name: string, count: number) => `the sections for ${name} (${count})`,
   documents: { statement: "Statement of Fact", schedule: "Policy Schedule" },

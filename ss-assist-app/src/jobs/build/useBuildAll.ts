@@ -12,7 +12,9 @@ import type { SpecBuildState } from "./useSpecBuild";
 export type BuildAllPart = "questions" | "rules" | "rating";
 
 export type AllFacts = {
-  spec: Pick<SpecBuildState, "plan" | "build" | "work" | "suggest" | "stopped" | "canGoOn">;
+  spec: Pick<SpecBuildState, "plan" | "build" | "work" | "suggest" | "canGoOn">;
+  // What did not end well in the questions: a section, or the search for missing questions. The rules then miss questions.
+  failed: "section" | "suggest" | undefined;
   // The set of the build with the accepted questions.
   set: QuestionSet;
   // The reading of the file or of the reference scheme.
@@ -34,11 +36,11 @@ function nextQuestion({ spec: { suggest }, set }: AllFacts, tried: ReadonlySet<s
 }
 
 export function nextStep(facts: AllFacts, tried: ReadonlySet<string>): NextStep {
-  const { spec, reading, isReady, rules, rates } = facts;
+  const { spec, failed, reading, isReady, rules, rates } = facts;
   if (reading || spec.work !== undefined) return { wait: "questions" };
   if (spec.plan === undefined) return { stop: "questions" };
   if (spec.build === undefined) return { do: "pages" };
-  if (spec.canGoOn || !isReady) return { stop: "questions" };
+  if (spec.canGoOn || failed !== undefined || !isReady) return { stop: "questions" };
   if (rules.work !== undefined) return { wait: "rules" };
   const isRead = rules.groups.length > 0;
   // A question after the reading of the rules needs a second reading, so the run adds the questions only before it.
@@ -52,26 +54,28 @@ export function nextStep(facts: AllFacts, tried: ReadonlySet<string>): NextStep 
   return rates.canGoOn ? { stop: "rating" } : { done: true };
 }
 
-type Actions = { makePlan: () => void; confirm: () => void; goOn: () => void; accept: (id: string) => void; startRules: () => void; goOnRules: () => void; startRates: () => void; goOnRates: () => void };
+type Actions = { makePlan: () => void; confirm: () => void; goOn: () => void; runFailed: () => void; suggestAgain: () => void; accept: (id: string) => void; startRules: () => void; goOnRules: () => void; startRates: () => void; goOnRates: () => void };
 
 export type BuildAll = {
   isOn: boolean;
   // The part that the run stopped at, because a step did not end well or the person stopped it.
   stoppedAt?: BuildAllPart;
-  // How many suggested questions the run added.
+  // How many of the questions that the run added are still in the build.
   added: number;
   start: () => void;
   stop: () => void;
 };
 
-type State = { owner: unknown; isOn: boolean; stoppedAt?: BuildAllPart; added: number };
+const SETTLE_MS = 50;
+
+type State = { owner: unknown; isOn: boolean; stoppedAt?: BuildAllPart };
 
 // owner: a new file or another reference scheme is a new build, so the run ends.
 export function useBuildAll(owner: unknown, facts: AllFacts, actions: Actions): BuildAll {
-  const [held, setState] = useState<State>({ owner, isOn: false, added: 0 });
+  const [held, setState] = useState<State>({ owner, isOn: false });
   let state = held;
   if (state.owner !== owner) {
-    state = { owner, isOn: false, added: 0 };
+    state = { owner, isOn: false };
     setState(state);
   }
   const tried = useRef({ owner, ids: new Set<string>() });
@@ -80,20 +84,24 @@ export function useBuildAll(owner: unknown, facts: AllFacts, actions: Actions): 
   latest.current = { facts, actions };
 
   const { isOn } = state;
-  // Each step changes the facts, so the next render finds the next step.
+  // Each step changes the facts, so the next render finds the next step. Between two calls of one step, a render can show no work for a moment.
+  // So the run acts only on facts that stay the same for a short time. A new render starts that time again.
   useEffect(() => {
-    if (!isOn) return;
-    const next = nextStep(facts, tried.current.ids);
-    if ("wait" in next) return;
-    if ("done" in next) return setState((old) => ({ ...old, isOn: false }));
-    if ("stop" in next) return setState((old) => ({ ...old, isOn: false, stoppedAt: next.stop }));
-    if (next.do === "accept") {
-      tried.current.ids.add(next.id);
-      actions.accept(next.id);
-      setState((old) => ({ ...old, added: old.added + 1 }));
-    } else if (next.do === "pages") actions.confirm();
-    else if (next.do === "rules") actions.startRules();
-    else actions.startRates();
+    if (!isOn || "wait" in nextStep(facts, tried.current.ids)) return;
+    const timer = setTimeout(() => {
+      const { facts, actions } = latest.current;
+      const next = nextStep(facts, tried.current.ids);
+      if ("wait" in next) return;
+      if ("done" in next) return setState((old) => ({ ...old, isOn: false }));
+      if ("stop" in next) return setState((old) => ({ ...old, isOn: false, stoppedAt: next.stop }));
+      if (next.do === "accept") {
+        tried.current.ids.add(next.id);
+        actions.accept(next.id);
+      } else if (next.do === "pages") actions.confirm();
+      else if (next.do === "rules") actions.startRules();
+      else actions.startRates();
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
   });
 
   // The press also goes on with a step that stopped.
@@ -104,9 +112,12 @@ export function useBuildAll(owner: unknown, facts: AllFacts, actions: Actions): 
     if (facts.spec.work !== undefined) return;
     if (facts.spec.plan === undefined) actions.makePlan();
     else if (facts.spec.canGoOn) actions.goOn();
-    else if (facts.rules.canGoOn) actions.goOnRules();
-    else if (facts.rates.canGoOn) actions.goOnRates();
+    else if (facts.failed === "section") actions.runFailed();
+    else if (facts.failed === "suggest") actions.suggestAgain();
+    else if (facts.rules.canGoOn && !facts.rules.isOff) actions.goOnRules();
+    else if (facts.rates.canGoOn && !facts.rates.isOff) actions.goOnRates();
   }, []);
   const stop = useCallback(() => setState((old) => ({ ...old, isOn: false })), []);
-  return { isOn, stoppedAt: state.stoppedAt, added: state.added, start, stop };
+  const added = acceptedOf(facts.spec.suggest).filter(({ id }) => tried.current.ids.has(id)).length;
+  return { isOn, stoppedAt: state.stoppedAt, added, start, stop };
 }

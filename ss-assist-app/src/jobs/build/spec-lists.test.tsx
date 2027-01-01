@@ -92,3 +92,20 @@ it("counts each failed section one time as an open point, although one reason na
   // Each more reason, such as rules that Assist did not read, is one more point.
   expect(points(3)).toBe(points(1) + 2);
 });
+
+it("names a section with an amount again when the rating used nothing from it", async () => {
+  const view = open(specAct());
+  const text = SPEC.replace("Nothing to ask here.", "Ask the cost of each claim if it is over \u00a3500.");
+  act(() => view.now().build.choose([new File([text], "synth.txt")]));
+  await waitFor(() => expect(view.now().build.specSource?.read.sections).toHaveLength(4));
+  act(() => view.now().build.spec.makePlan());
+  await waitFor(() => expect(view.now().build.spec.plan).toBeDefined());
+  act(() => view.now().build.spec.confirm());
+  await waitFor(() => expect(view.now().build.spec.work).toBeUndefined());
+  const of = (rated?: ReadonlySet<string>) => notCovered(view.now().build.spec, view.now().build.specSource!.read.sections, [], rated);
+  const named = (rated?: ReadonlySet<string>) => of(rated).sections.filter(({ sectionId }) => sectionId === "section-4").map(({ parts }) => parts);
+  // Before the reading of the rates, the section waits for it.
+  expect([named(), of().noPage.prices]).toEqual([[], 1]);
+  expect([named(new Set()), of(new Set()).noPage.prices]).toEqual([[[{ kind: "no-page" }]], 0]);
+  expect([named(new Set(["section-4"])), of(new Set(["section-4"])).noPage.prices]).toEqual([[], 1]);
+});

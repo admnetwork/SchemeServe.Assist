@@ -36,6 +36,9 @@ export function openRates({ job, units }: Pick<ReturnType<typeof useSpecRatings>
   return Math.max(parts.size, notBuilt.length) + noRow.length + (read.notSent?.length ?? 0) + defaults + changed + notes.filter((note) => note.startsWith(CHARGES)).length;
 }
 
+// The decisions of the rating that block the import. The outcome counts them as reasons, so openRates does not have them.
+export const blockingRates = ({ job }: Pick<ReturnType<typeof useSpecRatings>, "job">): number => job.review.open.filter(({ kind, blocks }) => kind === "cell" || blocks).length;
+
 // The items of the documents with a match that is not certain, those that a default of Assist or a missing rule leaves out, and the texts about
 // the documents that Assist did not use. base: the items before each choice of the person.
 export function openDocumentItems({ items, mentions }: Pick<DocumentsReview, "items" | "mentions">, base: readonly RequestedItem[]): number {

@@ -174,7 +174,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // What a person compares with the specification.
   const overview = saved.get("overview.txt")!;
   expect(overview).toMatch(/WHAT WAS BUILT[^]+Page "Kennel": 6\n  How many dogs are there\? \(Dogs\), Number[^]+Rules .+: 11\n[^]+More than 20 dogs[^]+Endorsements: 2\n[^]*  0001 Fence condition/);
-  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections on no page: 7\. Policy Schedule: It asks no question\.[^]+Rules that lose a part: .+Thatch[^]+You left out 1 item of the rules.+: Warning: “Warn the broker to ask again about the vet”[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
+  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections with no question: 7\. Policy Schedule: .*It asks no question\.[^]+Rules that lose a part: .+Thatch[^]+You left out 1 item of the rules.+: Warning: “Warn the broker to ask again about the vet”[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
   expect(overview).toContain("Nothing compares it with an answer key.");
   // The set is published for a rating.
   expect(notes["published question sets"]).toBe(1);

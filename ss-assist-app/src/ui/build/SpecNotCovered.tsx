@@ -21,7 +21,7 @@ export const NOT_COVERED_TEXT = {
   toSection: (title: string) => `Show the section "${title}"`,
   go: "Show the section",
   noPage: ({ rules, prices, noBuild }: NoPageCounts) =>
-    [...(rules === 0 ? [] : [`${plural(rules, "section has", "sections have")} rules, warnings, or endorsements. Assist reads them in the steps below, and not in the pages.`]), ...(prices === 0 ? [] : [`${plural(prices, "section is", "sections are")} for the rating or the documents, and not for the pages.`]), ...(noBuild === 0 ? [] : [`${plural(noBuild, "more section", "more sections")} probably ${noBuild === 1 ? "needs" : "need"} no build.`])].join(" "),
+    [...(rules === 0 ? [] : [`${plural(rules, "section has", "sections have")} rules, warnings, or endorsements. Assist reads them in the steps below, and not in the pages.`]), ...(prices === 0 ? [] : [`${plural(prices, "section has", "sections have")} no question, and can be for the rating or the documents. Each one is in the list below.`]), ...(noBuild === 0 ? [] : [`${plural(noBuild, "more section", "more sections")} probably ${noBuild === 1 ? "needs" : "need"} no build.`])].join(" "),
 } as const;
 
 function partText(part: MissingPart): string {

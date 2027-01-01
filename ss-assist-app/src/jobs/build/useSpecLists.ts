@@ -9,14 +9,14 @@ import { pageList, totalsOf } from "./spec-page-list";
 
 // The lists that a view of a specification build shows: the pages, their size, and what the build does not cover (slice 19 Task 16). Code
 // compares the build with the specification again for them, so they change only with the build, and not with each letter that the person types.
-type Options = { spec: SpecBuildState; source: SpecSource; set: HandOverBuild["set"] | undefined; conditions: readonly ConditionRecord[] | undefined };
+type Options = { spec: SpecBuildState; source: SpecSource; set: HandOverBuild["set"] | undefined; conditions: readonly ConditionRecord[] | undefined; rated?: ReadonlySet<string> };
 
 const NO_CONDITIONS: readonly ConditionRecord[] = [];
 
-export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: Options) {
+export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS, rated }: Options) {
   const { build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, compared } = spec;
   return useMemo(() => {
-    const missing = notCovered(spec, sections, conditions);
+    const missing = notCovered(spec, sections, conditions, rated);
     // The correction still changes these lists while the build runs.
     const checks = isBuilding(work) ? NO_CHECKS : specChecks(spec);
     const pages = set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions, checks });
@@ -33,5 +33,5 @@ export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: 
       totals: set === undefined ? undefined : totalsOf(set, conditions),
     };
     // spec is a new object at each render. These are the fields that the lists read.
-  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, compared, conditions, set, source]);
+  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, compared, conditions, rated, set, source]);
 }

@@ -84,6 +84,8 @@ export const SPEC_PLAN_TEXT = {
   unclearItemsTitle: "Tables that Assist cannot find for certain",
   unclearItemsLead: "The specification says in general how it asks for these items. A section about them must run after the section that makes their table, but Assist cannot say which section that is. Check the questions of these items in the build.",
   unclearItem: (noun: string, titles: readonly string[]) => `"${noun}": ${titles.length === 0 ? "no section clearly makes the table." : `one of these sections can make the table: ${titles.map((title) => `"${title}"`).join(", ")}.`}`,
+  canHoldRate: "It can have a rate or a charge. Assist reads it for the rating.",
+  forDocuments: "Assist uses it for the documents.",
   leftOutTitle: "Sections on no page that ask for something",
   leftOutAsks: (count: number) => `The plan leaves out ${plural(count, "section", "sections")} that ${count === 1 ? "asks" : "ask"} the client or the broker for something. The build does not have these questions.`,
   leftOutItem: (title: string, questions: readonly string[] | null) => `"${title}"${questions === null ? " asks for something. Read its text to see what." : ` asks: ${questions.map((question) => `"${question}"`).join(", ")}.`}`,
@@ -221,9 +223,14 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
   const byId = new Map(sections.map((section) => [section.id, section]));
   // Before the build, a part on a page can still build something.
   const hasBuilt = (sectionId: string) => (built === undefined ? !plan.notUsed.some((one) => one.sectionId === sectionId) : built.has(sectionId));
-  // The plan of the scheme lists the sections of the rating and the documents (SchemePlanCard.tsx).
-  const ofOthers = useMemo(() => schemePlan(sections).parts.flatMap(({ kind, sectionIds }) => (kind === "rating" || kind === "documents" ? (sectionIds ?? []) : [])), [sections]);
-  const inParts = new Set([...parts.flatMap(({ sectionIds }) => sectionIds), ...ofOthers]);
+  const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
+  // What else a section can be for. It stays in the list, because a section with an amount can still ask for something.
+  const usesOf = useMemo(() => {
+    const { parts } = schemePlan(sections);
+    const idsOf = (kind: string) => new Set(parts.find((one) => one.kind === kind)?.sectionIds ?? []);
+    const [rating, documents] = [idsOf("rating"), idsOf("documents")];
+    return (id: string) => [...(rating.has(id) ? [SPEC_PLAN_TEXT.canHoldRate] : []), ...(documents.has(id) ? [SPEC_PLAN_TEXT.forDocuments] : [])].join(" ");
+  }, [sections]);
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
   const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
   const listOf = (label: string, items: SpecPlan["notUsed"]) => (
@@ -237,6 +244,7 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
               <SectionText section={section} />
               <div className="build-open">
                 <AssistSays text={reason} />
+                {usesOf(sectionId) !== "" && <p className="compare__note">{usesOf(sectionId)}</p>}
               </div>
             </li>
           )

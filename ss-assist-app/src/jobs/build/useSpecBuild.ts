@@ -173,6 +173,8 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rep
   // Asks for the questions of these rules, with one call. False when another run is in progress.
   suggestFor: (facts: readonly MissingFact[]) => boolean;
   runAgain: (sectionId: string) => void;
+  // Calls each section again that failed and that has no reason of the person.
+  runFailed: () => void;
   // False when "Run again" of a section that is built in part must wait for "Go on".
   canBuildAgain: boolean;
   stop: () => void;
@@ -531,6 +533,12 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     if (build !== undefined && plan !== undefined && isOpen(latest.current)) buildSections(build, sectionsToRun(build, planNeeds(plan), leftOut));
   }, [buildSections]);
 
+  const runFailed = useCallback(() => {
+    const { build, plan, leftOut } = latest.current;
+    const failed = openSections(latest.current).map(({ sectionId }) => sectionId);
+    if (build !== undefined && plan !== undefined && failed.length > 0) buildSections(build, sectionsToRun(build, planNeeds(plan), leftOut, failed));
+  }, [buildSections]);
+
   const correctAgain = useCallback(() => {
     const { build, corrections } = latest.current;
     if (build !== undefined && corrections !== undefined) buildSections(build, [], true);
@@ -694,7 +702,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   const canReadAgain = useMemo(() => corrections !== undefined && corrections.next === null && checklist !== undefined && unread(textsToRead(checklist, plan, leftOut, sections, state.division), reads ?? {}).length > 0, [corrections, checklist, plan, leftOut, sections, reads, state.division]);
-  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, askedAgainst: against, noAsks: withoutAsk, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts: partCounts, decideSections: parts.sections, askedTwice: askedTwo, keepOne, setCompared, partsNotChecked: parts.hasFault, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, write, suggestFor, runAgain, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
+  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, askedAgainst: against, noAsks: withoutAsk, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts: partCounts, decideSections: parts.sections, askedTwice: askedTwo, keepOne, setCompared, partsNotChecked: parts.hasFault, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, write, suggestFor, runAgain, runFailed, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
 }
 
 // The sections whose text a model must read, without the ones that the person left out.

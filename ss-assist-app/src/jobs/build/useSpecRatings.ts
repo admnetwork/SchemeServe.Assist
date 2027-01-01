@@ -48,5 +48,9 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const hasRating = !withoutRatings && review.read.items.length > 0;
   const referrals = useMemo(() => (hasRating ? ratingReferrals(review) : []), [hasRating, review]);
   const chooseWithoutRatings = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRatings: chosen }));
-  return { reading, units, job, part, referrals, hasRating, withoutRatings, chooseWithoutRatings };
+  // The sections with an item, or with a text that the review of the rating shows as not built. undefined: no reading yet. With no rating in the
+  // import, no section is used.
+  const hasEnded = withoutRatings || (read !== undefined && reading.work === undefined);
+  const rated = useMemo(() => (!hasEnded ? undefined : new Set(withoutRatings ? [] : units.flatMap(({ unit, state }) => (state === "no-rate" || state === "not-sent" ? [] : [unit.sectionId])))), [hasEnded, withoutRatings, units]);
+  return { reading, units, rated, job, part, referrals, hasRating, withoutRatings, chooseWithoutRatings };
 }

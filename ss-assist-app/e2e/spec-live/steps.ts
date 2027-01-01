@@ -161,7 +161,7 @@ const makePlan: Step = {
     const byModel = state.text.includes("The model found the places where a new subject starts");
     const byCode = state.text.includes("the model gave no sections that Assist can use");
     context.note("how Assist made the sections", byModel ? "The text has no headings, so the model found the sections." : byCode ? "The text has no headings, and the model gave no sections, so Assist cut the text at paragraphs." : "Assist used the text as it is.");
-    context.note(LEFT_OUT, pointsOf("Sections on no page", (await readOpened(context.screen, isClosedNoPage)).onNoPage));
+    context.note(LEFT_OUT, pointsOf("Sections with no question", (await readOpened(context.screen, isClosedNoPage)).onNoPage));
   },
 };
 

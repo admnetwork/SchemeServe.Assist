@@ -28,7 +28,7 @@ import { useLongCall } from "../../jobs/build/useLongCall";
 import { completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, stepProgress, type Counts } from "../../jobs/build/spec-progress";
 import { settledCount } from "../../jobs/build/spec-compared";
 import { buildState, faultsToCheck, openPointsOf, toneOf, type BuildState, type SpecOutcome, type Tone } from "../../jobs/build/spec-outcome";
-import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints, ruleCheckOf } from "../../jobs/build/spec-open-facts";
+import { openDocumentItems, openPlanPoints, blockingRates, openRates, openRules, openSuggestPoints, ruleCheckOf } from "../../jobs/build/spec-open-facts";
 import { useBuildAll } from "../../jobs/build/useBuildAll";
 import { usePageFolds } from "../../jobs/build/usePageFolds";
 import { useSpecHandOver } from "../../jobs/build/useSpecHandOver";
@@ -200,7 +200,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // With no rules, the bundle has the rating, but not the choices about its referrals.
   const handedActions = useEditsActivity({ content, count: changes, isWhole: !ratings.withoutRatings && (!ruled.withoutRules || !hasReferralChoice), unused: Math.max(0, unsentRatings - changes) }, documentActions, onRatings);
   const { state, baseFails, missing, review, notes } = useSpecHandOver({ spec, handedOver, reading, name, reference });
-  const lists = useSpecLists({ spec, source, set: handedOver?.set, conditions: review?.conditions });
+  const lists = useSpecLists({ spec, source, set: handedOver?.set, conditions: review?.conditions, rated: ratings.rated });
   const isRunning = isBuilding(work);
   const folds = usePageFolds(
     lists.pages.filter(({ needsPerson }) => needsPerson).map(({ key }) => key),
@@ -256,23 +256,30 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { match } = ruled.review;
   const { reading: rates } = ratings;
   // A new file or another reference scheme is a new build. The sections of a text with no headings change in the plan call, so they are no sign.
+  const hasFailed = work === undefined && blocking.length > 0;
   const owner = useMemo(() => ({ source, reference }), [source, reference]);
   const all = useBuildAll(
     owner,
-    { spec, set: ruled.set, reading, isReady: ruled.isReady, rules: { work: match.work, canGoOn: match.canGoOn, groups: match.groups, isOff: ruled.withoutRules }, rates: { work: rates.work, canGoOn: rates.canGoOn, read: rates.read, isOff: ratings.withoutRatings } },
-    { makePlan: next(spec.makePlan), confirm, goOn: spec.goOn, accept: spec.accept, startRules: match.start, goOnRules: match.goOn, startRates: rates.start, goOnRates: rates.goOn },
+    { spec, failed: hasFailed ? "section" : notRead > 0 ? "suggest" : undefined, set: ruled.set, reading, isReady: ruled.isReady, rules: { work: match.work, canGoOn: match.canGoOn, groups: match.groups, isOff: ruled.withoutRules }, rates: { work: rates.work, canGoOn: rates.canGoOn, read: rates.read, isOff: ratings.withoutRatings } },
+    { makePlan: next(spec.makePlan), confirm, goOn: spec.goOn, runFailed: spec.runFailed, suggestAgain: spec.suggestAgain, accept: spec.accept, startRules: match.start, goOnRules: match.goOn, startRates: rates.start, goOnRates: rates.goOn },
   );
+  // The Stop of the status also ends the run. If not, the next step starts immediately.
+  const stopAll = () => {
+    all.stop();
+    spec.stop();
+  };
   const scheme = useMemo(() => schemePlan(sections, plan), [sections, plan]);
   // A step that reads the questions can start only when no other step runs.
   const afterQuestions = (isRead: boolean, isWorking: boolean, isStopped: boolean, count: number): PartState =>
     isWorking ? { state: "working" } : isRead ? (isStopped ? { state: "stopped" } : { state: "built", count }) : { state: ruled.isReady ? "start" : "later" };
-  const ruleState: PartState = ruled.withoutRules ? { state: "out" } : afterQuestions(match.groups.length > 0, match.work !== undefined, match.canGoOn, facts.rules);
+  const ruleState: PartState = ruled.withoutRules ? { state: "out" } : afterQuestions(match.groups.length > 0, match.work !== undefined, match.canGoOn, facts.rules + ruled.review.decisions.toMake);
   const hasRates = scheme.parts.some(({ kind, sectionIds }) => kind === "rating" && sectionIds !== null && sectionIds.length > 0);
+  const hasEndorsements = ruled.review.accepted.endorsements.length > 0 || scheme.parts.some(({ kind, sectionIds }) => kind === "endorsements" && (sectionIds?.length ?? 0) > 0);
   const partStates: Record<SchemePartKind, PartState> = {
-    questions: work !== undefined ? { state: "working" } : plan === undefined ? { state: "start" } : ruled.isReady ? { state: "built", count: openSuggestions(spec) } : { state: "stopped" },
+    questions: work !== undefined ? { state: "working" } : plan === undefined ? { state: "start" } : ruled.isReady && !hasFailed && notRead === 0 ? { state: "built", count: openSuggestions(spec) + spec.notCheckedCounts.decide - (lists.settled.decide ?? 0) } : { state: "stopped" },
     rules: ruleState,
-    endorsements: ruleState.state === "built" ? { state: "built", count: 0 } : ruleState.state === "start" ? { state: "later" } : ruleState,
-    rating: ratings.withoutRatings ? { state: "out" } : !hasRates ? { state: "none" } : afterQuestions(rates.read !== undefined, rates.work !== undefined, rates.canGoOn, facts.rates),
+    endorsements: ruleState.state === "built" ? { state: hasEndorsements ? "built" : "none", count: 0 } : ruleState.state === "start" ? { state: "with-rules" } : ruleState,
+    rating: ratings.withoutRatings ? { state: "out" } : !hasRates ? { state: "none" } : afterQuestions(rates.read !== undefined, rates.work !== undefined, rates.canGoOn, facts.rates + blockingRates(ratings)),
     documents: build === undefined || !ruled.isReady ? { state: "later" } : { state: "built", count: facts.documents },
   };
   const partActions: Record<SchemePartKind, PartActions> = {
@@ -284,7 +291,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   };
   return (
     <div ref={top} className="build-steps">
-      <Status progress={progress} spec={spec} sections={sections} outcome={outcome} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={goToProblem} openDocuments={documentsOpen.decisions.length} onDocuments={() => goTo("[data-documents]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onNotCovered={() => goTo("[data-not-covered]")} onPlan={() => goTo("[data-confirm-plan]")} onCallAgain={() => status.current?.focus()} />
+      <Status progress={progress} spec={spec} sections={sections} outcome={outcome} focus={status} off={off} onStop={then(stopAll)} onGoOn={then(spec.goOn)} onProblem={goToProblem} openDocuments={documentsOpen.decisions.length} onDocuments={() => goTo("[data-documents]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onNotCovered={() => goTo("[data-not-covered]")} onPlan={() => goTo("[data-confirm-plan]")} onCallAgain={() => status.current?.focus()} />
       <SpecReadView source={source} division={division} fold={readFold.fold} />
       <SchemePlanCard plan={scheme} sections={sections} states={partStates} actions={partActions} all={all} off={off || match.work !== undefined || rates.work !== undefined} onAdded={build === undefined ? undefined : () => goTo("[data-suggestions]")} />
       {baseFails.length > 0 && (

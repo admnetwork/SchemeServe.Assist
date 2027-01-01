@@ -9,7 +9,7 @@ const { set } = kennel({ operations: [q("KennelName", "Kennel name")] });
 const some = {} as never;
 const suggestion = (id: string, text: string) => ({ id, text, type: "Number", options: [], table: null }) as unknown as Suggestion;
 const built = { plan: some, build: some, work: undefined, suggest: undefined, stopped: undefined, canGoOn: false };
-const facts = (more: Partial<AllFacts> = {}): AllFacts => ({ spec: built, set, reading: false, isReady: true, rules: { work: undefined, canGoOn: false, groups: [], isOff: false }, rates: { work: undefined, canGoOn: false, read: undefined, isOff: false }, ...more });
+const facts = (more: Partial<AllFacts> = {}): AllFacts => ({ spec: built, failed: undefined, set, reading: false, isReady: true, rules: { work: undefined, canGoOn: false, groups: [], isOff: false }, rates: { work: undefined, canGoOn: false, read: undefined, isOff: false }, ...more });
 const read = { work: undefined, canGoOn: false, groups: [some], isOff: false };
 const step = (more?: Partial<AllFacts>, tried: string[] = []) => nextStep(facts(more), new Set(tried));
 
@@ -28,6 +28,8 @@ describe("the next step of the whole build", () => {
     expect(step({ spec: { ...built, plan: undefined, build: undefined } })).toEqual({ stop: "questions" });
     expect(step({ spec: { ...built, canGoOn: true } })).toEqual({ stop: "questions" });
     expect(step({ isReady: false })).toEqual({ stop: "questions" });
+    expect(step({ failed: "section" })).toEqual({ stop: "questions" });
+    expect(step({ failed: "suggest" })).toEqual({ stop: "questions" });
     expect(step({ rules: { ...read, canGoOn: true } })).toEqual({ stop: "rules" });
     expect(step({ rules: read, rates: { work: undefined, canGoOn: true, read: some, isOff: false } })).toEqual({ stop: "rating" });
   });
