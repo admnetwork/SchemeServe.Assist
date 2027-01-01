@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { flushSync } from "react-dom";
+import { isOpenChoice } from "../../domain/build/rules/decision-questions";
 import { MAX_ROUNDS, isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { HAND_OVER_TEXT } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -256,11 +257,13 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { match } = ruled.review;
   const { reading: rates } = ratings;
   // A new file or another reference scheme is a new build. The sections of a text with no headings change in the plan call, so they are no sign.
+  // The search can start, and it did not. A part that is too large for a call never gets one, so it stops nothing and counts as a point.
+  const isSearched = spec.suggest !== undefined || !spec.canSuggestAgain;
   const hasFailed = work === undefined && blocking.length > 0;
   const owner = useMemo(() => ({ source, reference }), [source, reference]);
   const all = useBuildAll(
     owner,
-    { spec, failed: hasFailed ? "section" : notRead > 0 ? "suggest" : undefined, set: ruled.set, reading, isReady: ruled.isReady, rules: { work: match.work, canGoOn: match.canGoOn, groups: match.groups, isOff: ruled.withoutRules }, rates: { work: rates.work, canGoOn: rates.canGoOn, read: rates.read, isOff: ratings.withoutRatings } },
+    { spec, failed: hasFailed ? "section" : notRead > 0 && spec.canSuggestAgain ? "suggest" : undefined, isSearched, set: ruled.set, reading, isReady: ruled.isReady, rules: { work: match.work, canGoOn: match.canGoOn, groups: match.groups, isOff: ruled.withoutRules }, rates: { work: rates.work, canGoOn: rates.canGoOn, read: rates.read, isOff: ratings.withoutRatings } },
     { makePlan: next(spec.makePlan), confirm, goOn: spec.goOn, runFailed: spec.runFailed, suggestAgain: spec.suggestAgain, accept: spec.accept, startRules: match.start, goOnRules: match.goOn, startRates: rates.start, goOnRates: rates.goOn },
   );
   // The Stop of the status also ends the run. If not, the next step starts immediately.
@@ -276,7 +279,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const hasRates = scheme.parts.some(({ kind, sectionIds }) => kind === "rating" && sectionIds !== null && sectionIds.length > 0);
   const hasEndorsements = ruled.review.accepted.endorsements.length > 0 || scheme.parts.some(({ kind, sectionIds }) => kind === "endorsements" && (sectionIds?.length ?? 0) > 0);
   const partStates: Record<SchemePartKind, PartState> = {
-    questions: work !== undefined ? { state: "working" } : plan === undefined ? { state: "start" } : ruled.isReady && !hasFailed && notRead === 0 ? { state: "built", count: openSuggestions(spec) + spec.notCheckedCounts.decide - (lists.settled.decide ?? 0) } : { state: "stopped" },
+    questions: work !== undefined ? { state: "working" } : plan === undefined ? { state: "start" } : ruled.isReady && !hasFailed && isSearched && (notRead === 0 || !spec.canSuggestAgain) ? { state: "built", count: openSuggestions(spec) + notRead + partReasons.rules.filter(isOpenChoice).length + spec.notCheckedCounts.decide - (lists.settled.decide ?? 0) } : { state: "stopped" },
     rules: ruleState,
     endorsements: ruleState.state === "built" ? { state: hasEndorsements ? "built" : "none", count: 0 } : ruleState.state === "start" ? { state: "with-rules" } : ruleState,
     rating: ratings.withoutRatings ? { state: "out" } : !hasRates ? { state: "none" } : afterQuestions(rates.read !== undefined, rates.work !== undefined, rates.canGoOn, facts.rates + blockingRates(ratings)),

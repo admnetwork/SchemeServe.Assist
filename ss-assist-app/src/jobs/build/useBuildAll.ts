@@ -15,6 +15,8 @@ export type AllFacts = {
   spec: Pick<SpecBuildState, "plan" | "build" | "work" | "suggest" | "canGoOn">;
   // What did not end well in the questions: a section, or the search for missing questions. The rules then miss questions.
   failed: "section" | "suggest" | undefined;
+  // False when the search for missing questions did not start, such as after a failed section that the person then left out.
+  isSearched: boolean;
   // The set of the build with the accepted questions.
   set: QuestionSet;
   // The reading of the file or of the reference scheme.
@@ -25,7 +27,7 @@ export type AllFacts = {
   rates: Pick<RatingReadState, "work" | "canGoOn" | "read"> & { isOff: boolean };
 };
 
-export type NextStep = { do: "pages" | "rules" | "rates" } | { do: "accept"; id: string } | { wait: BuildAllPart } | { stop: BuildAllPart } | { done: true };
+export type NextStep = { do: "pages" | "suggest" | "rules" | "rates" } | { do: "accept"; id: string } | { wait: BuildAllPart } | { stop: BuildAllPart } | { done: true };
 
 // The next suggested question that the run adds. A question that can repeat one of the build stays for the person. tried has the ones that
 // the run added before, so a question that the person took out, or that the set refused, does not come back.
@@ -36,11 +38,12 @@ function nextQuestion({ spec: { suggest }, set }: AllFacts, tried: ReadonlySet<s
 }
 
 export function nextStep(facts: AllFacts, tried: ReadonlySet<string>): NextStep {
-  const { spec, failed, reading, isReady, rules, rates } = facts;
+  const { spec, failed, isSearched, reading, isReady, rules, rates } = facts;
   if (reading || spec.work !== undefined) return { wait: "questions" };
   if (spec.plan === undefined) return { stop: "questions" };
   if (spec.build === undefined) return { do: "pages" };
   if (spec.canGoOn || failed !== undefined || !isReady) return { stop: "questions" };
+  if (!isSearched) return { do: "suggest" };
   if (rules.work !== undefined) return { wait: "rules" };
   const isRead = rules.groups.length > 0;
   // A question after the reading of the rules needs a second reading, so the run adds the questions only before it.
@@ -98,6 +101,7 @@ export function useBuildAll(owner: unknown, facts: AllFacts, actions: Actions): 
         tried.current.ids.add(next.id);
         actions.accept(next.id);
       } else if (next.do === "pages") actions.confirm();
+      else if (next.do === "suggest") actions.suggestAgain();
       else if (next.do === "rules") actions.startRules();
       else actions.startRates();
     }, SETTLE_MS);

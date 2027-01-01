@@ -9,7 +9,7 @@ const { set } = kennel({ operations: [q("KennelName", "Kennel name")] });
 const some = {} as never;
 const suggestion = (id: string, text: string) => ({ id, text, type: "Number", options: [], table: null }) as unknown as Suggestion;
 const built = { plan: some, build: some, work: undefined, suggest: undefined, stopped: undefined, canGoOn: false };
-const facts = (more: Partial<AllFacts> = {}): AllFacts => ({ spec: built, failed: undefined, set, reading: false, isReady: true, rules: { work: undefined, canGoOn: false, groups: [], isOff: false }, rates: { work: undefined, canGoOn: false, read: undefined, isOff: false }, ...more });
+const facts = (more: Partial<AllFacts> = {}): AllFacts => ({ spec: built, failed: undefined, isSearched: true, set, reading: false, isReady: true, rules: { work: undefined, canGoOn: false, groups: [], isOff: false }, rates: { work: undefined, canGoOn: false, read: undefined, isOff: false }, ...more });
 const read = { work: undefined, canGoOn: false, groups: [some], isOff: false };
 const step = (more?: Partial<AllFacts>, tried: string[] = []) => nextStep(facts(more), new Set(tried));
 
@@ -32,6 +32,11 @@ describe("the next step of the whole build", () => {
     expect(step({ failed: "suggest" })).toEqual({ stop: "questions" });
     expect(step({ rules: { ...read, canGoOn: true } })).toEqual({ stop: "rules" });
     expect(step({ rules: read, rates: { work: undefined, canGoOn: true, read: some, isOff: false } })).toEqual({ stop: "rating" });
+  });
+
+  it("looks for the missing questions before the rules when that search did not start", () => {
+    expect(step({ isSearched: false })).toEqual({ do: "suggest" });
+    expect(step({ isSearched: false, failed: "section" })).toEqual({ stop: "questions" });
   });
 
   it("waits while a file or the reference scheme loads", () => {

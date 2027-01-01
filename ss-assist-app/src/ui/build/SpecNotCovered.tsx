@@ -14,6 +14,7 @@ export const NOT_COVERED_TEXT = {
   building: "The build is not complete. Assist adds each part that the build does not cover to this list.",
   lead: (count: number, blocks: number) => `${plural(count, "part of the specification is", "parts of the specification are")} not in the build, or not in full.${blocks === 0 ? ` ${count === 1 ? "It does" : "They do"} not block the import.` : ` ${blocks === count ? (count === 1 ? "It blocks" : "They block") : `${blocks} of them ${blocks === 1 ? "blocks" : "block"}`} the import.`}`,
   none: "Assist found no part that the build does not cover. Assist cannot check each sentence, so compare the build with the specification.",
+  noneYet: "Assist did not find a part that is missing, but the sections with no question below need a look. Assist cannot check each sentence, so compare the build with the specification.",
   pill: "Not covered",
   blocks: "Blocks the import",
   page: (page: number) => `Page ${page} of the PDF`,
@@ -64,7 +65,7 @@ export function SpecNotCovered({ items, noPage, unread, isBuilding, sections, on
         {count > 0 && <span className="not-covered__count">{plural(count, "part", "parts")}</span>}
       </h4>
       {isBuilding && <p className="compare__note">{NOT_COVERED_TEXT.building}</p>}
-      {(count > 0 || !isBuilding) && <p className="compare__note">{count === 0 ? NOT_COVERED_TEXT.none : NOT_COVERED_TEXT.lead(count, blocks)}</p>}
+      {(count > 0 || !isBuilding) && <p className="compare__note">{count === 0 ? (noPage.prices > 0 ? NOT_COVERED_TEXT.noneYet : NOT_COVERED_TEXT.none) : NOT_COVERED_TEXT.lead(count, blocks)}</p>}
       {count > 0 && (
         <ul className="not-covered" aria-label={NOT_COVERED_TEXT.title}>
           {unread.map(({ page, detail }) => (

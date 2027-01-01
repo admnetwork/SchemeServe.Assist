@@ -2,7 +2,7 @@
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
-import { fakeFetch } from "../../../test/fake-fetch";
+import { fakeFetch, json } from "../../../test/fake-fetch";
 import { pathModel, RATED_SPEC } from "../../../test/rules-path";
 import { REPLIES, SPEC, modelFailure, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds } from "../../domain/build/built-bundle";
@@ -152,4 +152,30 @@ it("makes no call for the rules that the person left out", async () => {
   await waitFor(() => expect(part(names.rating).getByText(/^Built/)).toBeTruthy());
   expect(api.count("build-rules")).toBe(before);
   expect(part(names.rules).getByText(SCHEME_PLAN_TEXT.states.out)).toBeTruthy();
+});
+
+it("looks for the missing questions before the rules when the person leaves out the section that failed", async () => {
+  const api = await open({ section: ({ section: { title } }) => (title === "3. Heating" ? modelFailure() : sectionReply(REPLIES[title])) });
+  press(SCHEME_PLAN_TEXT.all);
+  await stopped(names.questions);
+  expect(api.bodies("build-suggest")).toEqual([]);
+  const first = screen.queryByRole("button", { name: "Do not build: 3. Heating" });
+  if (first !== null) fireEvent.click(first);
+  const reason = screen.getByLabelText("Reason not to build 3. Heating");
+  fireEvent.change(reason, { target: { value: "Another system asks this." } });
+  fireEvent.click(within(reason.closest("form") ?? reason.closest("li")!).getByRole("button", { name: "Do not build" }));
+  await waitFor(() => expect(part(names.questions).getByText(SCHEME_PLAN_TEXT.states.stopped)).toBeTruthy());
+  press(SCHEME_PLAN_TEXT.rest);
+  await waitFor(() => expect(part(names.rules).getByText(/^Built/)).toBeTruthy());
+  expect(api.bodies("build-suggest").length).toBeGreaterThan(0);
+  const order = api.calls.map(taskOf);
+  expect(order.indexOf("build-suggest")).toBeLessThan(order.indexOf("build-rules"));
+});
+
+it("goes on to the rules when a part is too large for the search of missing questions, and counts it", async () => {
+  const api = await open({ suggest: () => json(413, { error: "too-large", message: "x" }) });
+  press(SCHEME_PLAN_TEXT.all);
+  await waitFor(() => expect(part(names.rules).getByText(/^Built/)).toBeTruthy());
+  expect(api.bodies("build-suggest").length).toBeGreaterThan(0);
+  expect(part(names.questions).getByText(/^Built, \d+ decisions? for you$/)).toBeTruthy();
 });
