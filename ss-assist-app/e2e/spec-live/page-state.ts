@@ -62,6 +62,8 @@ export type PageState = {
   headings: string[];
   // The rows of the result of the import, and the reads that differ.
   results: string[];
+  // The rows of the result that are not done. A state that the script does not know counts as not done.
+  unfinished: string[];
   differs: string[];
   // The decisions of the rating, and the authority level of the covers with no price.
   ratings: PageDecision[];
@@ -308,6 +310,9 @@ export function readPage(): PageState {
     blocks: listed("Reasons that block the import"),
     headings: shown("h1, h2, h3").map((one) => clean(one.textContent)),
     results: listed("Result"),
+    unfinished: shown('[aria-label="Result"] > li')
+      .filter((row) => !["Done", "Not all moved", "Files to upload", "Left out"].includes(clean(row.querySelector(".mapping-pill")?.textContent)))
+      .map((row) => short(row.textContent)),
     differs: shown('table[aria-label="Read-back"] td').filter((cell) => clean(cell.textContent) === "Differs").map((cell) => short(cell.parentElement?.textContent)),
   };
 }

@@ -9,7 +9,7 @@ import { remapRecord } from "../../bundle/remap";
 import { bundleRules } from "../rules/record";
 import { noPriceLine } from "../../../ui/build/rating-editor-words";
 import { RATING_SETTINGS } from "./settings";
-import { chargesThatRefer } from "./absent-charges";
+import { chargesThatRefer, shownBy } from "./absent-charges";
 import { hasCover, unpricedViews } from "./unpriced";
 
 // A loading for more than one cover, when one of these covers has a fault (slice 12 Part B Task 24). The other covers keep the loading. A
@@ -270,6 +270,9 @@ describe("A charge for a time from a date", () => {
   it("gives no rule when a second row can have the charge, or when the row is for the other cases", () => {
     const own = withDates(TRADING);
     const views = [young(own, FACT, "No", (id) => [givenCell(id("- Previous"), "Yes", null, any, { result: "no-change" })]), young(own, FACT, "Three years or more")];
+    // A discount is no charge, and its one row can be for the older firms.
+    const discount = givenItem("Young firms", "loading", [givenCell("unit-1" as never, "Established firms", "5", any, { isDiscount: true })], { covers: ["Stables"], factors: [{ question: null, fact: FACT }] });
+    expect(shownBy(discount, own, new Set())).toBeUndefined();
     expect(views.flatMap(({ noPrice }) => noPrice.filter(({ cover }) => cover === "Young firms"))).toEqual([]);
   });
 

@@ -107,15 +107,17 @@ const stopText = ({ failedStep, steps }: RunReport) => {
   return `The run stopped ${last?.isNotStarted ? "before" : "at"} the step "${failedStep}": ${last?.error}${last?.isNotStarted ? "." : ""}`;
 };
 
+const errorsOf = (steps: RunReport["steps"]) => steps.reduce((sum, { consoleErrors, failedRequests }) => sum + consoleErrors.length + failedRequests.length, 0);
+
 export function reportText(report: RunReport): string {
   const { ok, seconds, model, steps, leftOut, stillOpen } = report;
   const notes = steps.at(-1)?.notes ?? {};
   const cost = `${model.calls} model calls, ${model.saved === 0 ? "" : `${model.saved} of them from the saved replies and ${model.calls - model.saved} from the model, `}${model.promptTokens} tokens in, ${model.completionTokens} tokens out, USD ${model.usd.toFixed(2)}${model.withoutUsage === 0 ? "" : ` (${model.withoutUsage} calls gave no count)`}`;
-  const errors = steps.reduce((sum, { consoleErrors, failedRequests }) => sum + consoleErrors.length + failedRequests.length, 0);
+  const errors = errorsOf(steps);
   return [
     ok ? "The run is complete." : stopText(report),
     `${seconds} seconds, ${cost}`,
-    `Console errors and failed requests: ${errors}`,
+    `Console errors and failed requests: ${errors}. Failed model calls: ${model.failed}`,
     ...steps.map((one) => `  ${one.ok ? "ok" : one.isNotStarted ? NOT_STARTED : "FAILED"}  ${one.step}: ${one.seconds} seconds, ${one.model.calls} calls`),
     ...(stillOpen.length === 0 ? [] : ["What the person still sees as open or missing:", ...stillOpen.map(({ step, place, text }) => `  ${step}, ${place}: ${text}`)]),
     ...(leftOut.length === 0 ? [] : [`Left out: ${leftOut.length} parts of the specification. See overview.txt.`]),
@@ -138,6 +140,7 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
   return `${[
     `The result of the run on ${file}. Nothing compares it with an answer key.`,
     ok ? "The run is complete." : failedStep === null ? "The run is not complete." : stopText(report),
+    `Console errors and failed requests: ${errorsOf(steps)}. Failed model calls: ${report.model.failed}.`,
     ...part("DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE", steps.some(({ notes }) => STAY_OPTIONAL in notes) ? lostDeclines(leftOut) : ["not known, because the run did not complete the hand over"]),
     ...part("ENDORSEMENTS WITH A TEST WORDING", steps.flatMap(({ notes }) => (notes[TEST_WORDINGS] as string[] | undefined) ?? []).map((one) => `${one}: "${TEST_WORDING}"`)),
     "",

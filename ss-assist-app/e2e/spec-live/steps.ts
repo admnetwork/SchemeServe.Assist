@@ -603,6 +603,9 @@ const confirmImport: Step = {
     context.note("published question sets", context.core.published());
     context.note("records", recordCounts(context.core.posts, context.core.documents()));
     for (const { name, text } of context.core.documents()) context.save(`document-${name.replace(/[^\w-]+/g, "-")}.html`, text);
+    // The notes and the files stay, and the run fails. The fake SchemeServe takes each correct write, so these are faults.
+    const faults = [...state.unfinished, ...state.differs.map((text) => `The read-back differs: ${text}`)];
+    if (faults.length > 0) throw new Error(`The import did not write everything. ${faults.join(" | ")}`);
   },
 };
 

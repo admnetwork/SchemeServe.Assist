@@ -54,7 +54,7 @@ const stemsOf = (text: string) => new Set((text.toLowerCase().match(/[a-z]{4,}/g
 function periodOf({ factors, cells }: GivenItem, set: QuestionSet): ChargePeriod | undefined {
   const [factor, ...others] = factors;
   const [cell, ...moreCells] = cells;
-  if (factor === undefined || others.length > 0 || cell?.result !== "number" || moreCells.length > 0 || OTHER_ROW.test(cell.label)) return undefined;
+  if (factor === undefined || others.length > 0 || cell?.result !== "number" || cell.isDiscount || moreCells.length > 0 || OTHER_ROW.test(cell.label)) return undefined;
   const found = [...factor.fact.matchAll(PERIOD)];
   if (found.length !== 1 || NOT_PLAIN.test(factor.fact)) return undefined;
   const dates = set.questionPages.flatMap(({ questions }) => questions).flatMap(({ formName, controlType, text }) => {

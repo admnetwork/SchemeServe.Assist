@@ -118,6 +118,21 @@ function deps(core: ReturnType<typeof specCore>, screen: Screen, more: Partial<R
   return { own, saved, pictures };
 }
 
+it.each([
+  ["/rules/", "Failed", 0],
+  ["/schemes/", "Not run", 0],
+])("fails when SchemeServe refuses a write to %s, and keeps the notes and the files", async (path, state, rules) => {
+  const core = specCore();
+  const refusing: typeof core = { ...core, answer: async (request) => (request.method === "POST" && new URL(request.url).pathname === path ? json(400, { title: "Refused", status: 400 }) : core.answer(request)) };
+  const { own, saved } = deps(refusing, appScreen(refusing));
+  const report = await runSteps(STEPS, own);
+  expect(report).toMatchObject({ ok: false, failedStep: "confirm the import" });
+  expect(report.steps.at(-1)!.error).toMatch(new RegExp(`^The import did not write everything\\. .*${state}`));
+  expect(saved.get("overview.txt")).toContain('The run stopped at the step "confirm the import"');
+  expect(notesOf(report)).toHaveProperty("results");
+  expect(core.posts.filter((post) => post.path === "/rules/")).toHaveLength(rules);
+}, 60_000);
+
 it("goes from the sign-in to the records of the import, and saves each step", async () => {
   const core = specCore();
   const { own, saved, pictures } = deps(core, appScreen(core));
