@@ -258,7 +258,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { reading: rates } = ratings;
   // A new file or another reference scheme is a new build. The sections of a text with no headings change in the plan call, so they are no sign.
   // The search can start, and it did not. A part that is too large for a call never gets one, so it stops nothing and counts as a point.
-  const isSearched = spec.suggest !== undefined || !spec.canSuggestAgain;
+  const isSearched = (spec.suggest?.asked ?? null) !== null || !spec.canSuggestAgain;
   const hasFailed = work === undefined && blocking.length > 0;
   const owner = useMemo(() => ({ source, reference }), [source, reference]);
   const all = useBuildAll(

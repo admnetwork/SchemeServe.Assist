@@ -123,5 +123,8 @@ export function useBuildAll(owner: unknown, facts: AllFacts, actions: Actions): 
   }, []);
   const stop = useCallback(() => setState((old) => ({ ...old, isOn: false })), []);
   const added = acceptedOf(facts.spec.suggest).filter(({ id }) => tried.current.ids.has(id)).length;
-  return { isOn, stoppedAt: state.stoppedAt, added, start, stop };
+  // The person can go on by hand after a stop. The message then goes away.
+  const next = state.stoppedAt === undefined ? undefined : nextStep(facts, tried.current.ids);
+  const stoppedAt = next !== undefined && "stop" in next && next.stop === state.stoppedAt ? state.stoppedAt : undefined;
+  return { isOn, stoppedAt, added, start, stop };
 }
