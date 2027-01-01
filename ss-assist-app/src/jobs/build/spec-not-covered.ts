@@ -1,4 +1,5 @@
 import { notBuilt } from "../../domain/build/rules/not-built";
+import { schemePlan } from "../../domain/build/scheme-plan";
 import type { SectionState } from "../../domain/build/spec-build";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
@@ -24,7 +25,8 @@ export type NotCoveredSection = { sectionId: string; title: string; isOnPage: bo
 
 // The sections on no page with no item in the list: the rules, warnings, and endorsements, which the later steps read, and the sections
 // that probably need no build.
-export type NoPageCounts = { rules: number; noBuild: number };
+// prices: the sections that the rating or the documents read.
+export type NoPageCounts = { rules: number; prices: number; noBuild: number };
 
 const isRunning = (state: SectionState, running: readonly string[]) => running.includes(state.sectionId);
 
@@ -59,16 +61,17 @@ export function faultsOf({ corrections, work }: Pick<SpecBuildState, "correction
 // conditions: the conditions that the replies gave, with their state.
 export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[], conditions: readonly ConditionRecord[]): { sections: NotCoveredSection[]; noPage: NoPageCounts } {
   const { plan, leftOutConditions, leftOutAsks } = spec;
-  if (spec.build === undefined || plan === undefined) return { sections: [], noPage: { rules: 0, noBuild: 0 } };
+  if (spec.build === undefined || plan === undefined) return { sections: [], noPage: { rules: 0, prices: 0, noBuild: 0 } };
   const { running } = sectionMarks(spec);
   const { missing } = faultsOf(spec);
   const states = new Map(sectionsOf(spec).map((state) => [state.sectionId, state]));
   const lostConditions = countBy([...leftOutConditions.map(({ sectionId }) => sectionId), ...conditions.filter(({ state }) => state === "not-built").map(({ sectionId }) => sectionId)]);
   const { parts: ruleParts, noBuild } = notBuilt(sections);
   const ofRules = new Set(ruleParts.flatMap(({ sectionIds }) => sectionIds));
+  const ofPrices = new Set(schemePlan(sections).parts.flatMap(({ kind, sectionIds }) => (kind === "rating" || kind === "documents" ? (sectionIds ?? []) : [])));
   const asks = new Set(leftOutAsks.map(({ sectionId }) => sectionId));
   const noPage = new Set(plan.notUsed.map(({ sectionId }) => sectionId));
-  const isLater = (id: string) => noPage.has(id) && !asks.has(id) && (ofRules.has(id) || noBuild.includes(id));
+  const isLater = (id: string) => noPage.has(id) && !asks.has(id) && (ofRules.has(id) || ofPrices.has(id) || noBuild.includes(id));
   const listed = sections.flatMap(({ id, title }): NotCoveredSection[] => {
     const state = states.get(id);
     if (state === undefined) return !noPage.has(id) || isLater(id) ? [] : [{ sectionId: id, title, isOnPage: false, blocks: false, parts: [{ kind: asks.has(id) ? "asks" : "no-page" }] }];
@@ -78,7 +81,8 @@ export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[
   });
   const later = [...noPage].filter(isLater);
   const rules = later.filter((id) => ofRules.has(id)).length;
-  return { sections: listed, noPage: { rules, noBuild: later.length - rules } };
+  const prices = later.filter((id) => !ofRules.has(id) && ofPrices.has(id)).length;
+  return { sections: listed, noPage: { rules, prices, noBuild: later.length - rules - prices } };
 }
 
 // How many points one section has open. A reason of the person closes them, and the section stays in the list.

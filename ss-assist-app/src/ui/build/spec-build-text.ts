@@ -26,7 +26,7 @@ export const SPEC_BUILD_TEXT = {
   stoppedByFailures: `The build stopped, because ${MAX_FAILED_CALLS} calls in a row failed. The results so far stay.`,
   // A count of 0 has no words, but the built sections always have.
   counts: ({ built, notBuilt, failed, notRun, noPage }: Counts) =>
-    `${[built === 0 ? "No section built" : `${plural(built, "section", "sections")} built`, ...(notBuilt === 0 ? [] : [`${notBuilt} not built`]), ...(failed === 0 ? [] : [`${failed} failed`]), ...(notRun === 0 ? [] : [`${notRun} not started`])].join(", ")}.${noPage === 0 ? "" : ` ${plural(noPage, "section is", "sections are")} on no page.`}`,
+    `${[built === 0 ? "No section built" : `${plural(built, "section", "sections")} built`, ...(notBuilt === 0 ? [] : [`${notBuilt} not built`]), ...(failed === 0 ? [] : [`${failed} failed`]), ...(notRun === 0 ? [] : [`${notRun} not started`])].join(", ")}.${noPage === 0 ? "" : ` ${plural(noPage, "section has", "sections have")} no question.`}`,
   lostParts: (count: number, sections: number) => `${plural(count, "part", "parts")} of ${plural(sections, "section", "sections")} ${count === 1 ? "is" : "are"} not in the build. "What to check" names ${sections === 1 ? "the section" : "the sections"}.`,
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
   ready: "Nothing blocks the import.",

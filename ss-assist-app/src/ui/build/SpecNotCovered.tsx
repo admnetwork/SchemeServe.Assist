@@ -20,8 +20,8 @@ export const NOT_COVERED_TEXT = {
   notRead: (detail: string) => `Assist could not read this page. ${detail}`,
   toSection: (title: string) => `Show the section "${title}"`,
   go: "Show the section",
-  noPage: ({ rules, noBuild }: NoPageCounts) =>
-    [...(rules === 0 ? [] : [`${plural(rules, "section has", "sections have")} rules, warnings, or endorsements. Assist reads them in the steps below, and not in the pages.`]), ...(noBuild === 0 ? [] : [`${plural(noBuild, "more section", "more sections")} probably ${noBuild === 1 ? "needs" : "need"} no build.`])].join(" "),
+  noPage: ({ rules, prices, noBuild }: NoPageCounts) =>
+    [...(rules === 0 ? [] : [`${plural(rules, "section has", "sections have")} rules, warnings, or endorsements. Assist reads them in the steps below, and not in the pages.`]), ...(prices === 0 ? [] : [`${plural(prices, "section is", "sections are")} for the rating or the documents, and not for the pages.`]), ...(noBuild === 0 ? [] : [`${plural(noBuild, "more section", "more sections")} probably ${noBuild === 1 ? "needs" : "need"} no build.`])].join(" "),
 } as const;
 
 function partText(part: MissingPart): string {
@@ -33,7 +33,7 @@ function partText(part: MissingPart): string {
     case "asks":
       return "The plan puts this section on no page, but the section asks for something.";
     case "no-page":
-      return "The plan puts this section on no page. Read it to see if it asks for something.";
+      return "Assist builds no question, price, or document from this section. It still reads it for rules. Read it to see if it asks for something.";
     case "left-out":
       return `You left this section out. Your reason: ${part.reason}`;
     case "not-built":

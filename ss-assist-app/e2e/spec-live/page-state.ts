@@ -265,7 +265,7 @@ export function readPage(): PageState {
     }),
     noPrice: partsOfReferrals.filter((one) => one.tagName !== "FIELDSET").map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`),
     notInRating: shown('[aria-label="Not in the rating"] li').map((one) => [...one.querySelectorAll(":scope > span")].map((part) => clean(part.textContent)).join(" ")),
-    onNoPage: shown('[aria-label="Sections on no page"] > li').map((one) => `${clean(one.querySelector(".build-item__name")?.textContent)}: ${clean(one.querySelector(".build-open")?.textContent).replace(/^Assist says\s*/, "")}`),
+    onNoPage: shown('[aria-label="Sections with no question"] > li').map((one) => `${clean(one.querySelector(".build-item__name")?.textContent)}: ${clean(one.querySelector(".build-open")?.textContent).replace(/^Assist says\s*/, "")}`),
     mappings: shown("li.map-row--unresolved[data-map-key], li.map-row--choice[data-map-key]")
       .filter((row) => row.querySelector("li[data-map-key]") === null)
       .map((row) => ({ name: nameOf(row), radios: [...row.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter(isShown).map((one) => ({ index: allInputs.indexOf(one), name: labelOf(one), isOn: one.checked })), list: listIn(row) })),

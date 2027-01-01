@@ -17,6 +17,7 @@ import { RULES_TEXT } from "./rules-review-text";
 import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "../../jobs/build/spec-read";
 import { PictureList } from "./SpecPictures";
+import { schemePlan } from "../../domain/build/scheme-plan";
 import { SectionText } from "./SpecText";
 import { Card, type CardFold } from "../bundle/Card";
 import type { SpecDivision, SpecSource } from "../../jobs/build/useSpecBuild";
@@ -40,11 +41,11 @@ export const SPEC_PLAN_TEXT = {
   lead: "The model planned these pages from the section titles. Check that each section is on the correct page. The build puts the questions in this order.",
   newPage: "New page",
   oldPage: "A page of the base question set",
-  notUsed: "Sections on no page",
-  notUsedLead: "The pages have questions only. When one of these sections has questions that you need, make the plan again.",
+  notUsed: "Sections with no question",
+  notUsedLead: "The pages have questions only, and Assist found no question, price, or document in these sections. It still reads them for rules. When one of these sections has questions that you need, make the plan again.",
   // After the Confirm, the panel has no button for a new plan. A new load of the file starts again.
-  notUsedLeadBuild: "The pages have questions only. When one of these sections has questions that you need, load the specification again and make a new plan.",
-  notUsedLabel: (count: number) => `the sections on no page (${count})`,
+  notUsedLeadBuild: "The pages have questions only, and Assist found no question, price, or document in these sections. It still reads them for rules. When one of these sections has questions that you need, load the specification again and make a new plan.",
+  notUsedLabel: (count: number) => `the sections with no question (${count})`,
   noBuild: "Sections that probably need no build",
   noBuildLabel: (count: number) => `the sections that probably need no build (${count})`,
   rulesParts: "Parts with rules, warnings, and endorsements",
@@ -220,7 +221,9 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
   const byId = new Map(sections.map((section) => [section.id, section]));
   // Before the build, a part on a page can still build something.
   const hasBuilt = (sectionId: string) => (built === undefined ? !plan.notUsed.some((one) => one.sectionId === sectionId) : built.has(sectionId));
-  const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
+  // The plan of the scheme lists the sections of the rating and the documents (SchemePlanCard.tsx).
+  const ofOthers = useMemo(() => schemePlan(sections).parts.flatMap(({ kind, sectionIds }) => (kind === "rating" || kind === "documents" ? (sectionIds ?? []) : [])), [sections]);
+  const inParts = new Set([...parts.flatMap(({ sectionIds }) => sectionIds), ...ofOthers]);
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
   const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
   const listOf = (label: string, items: SpecPlan["notUsed"]) => (

@@ -645,12 +645,12 @@ describe("the status and the notes of a section", () => {
   it("leaves out each count of 0, and does not call a section on no page not built", async () => {
     await toBuild();
     await finished();
-    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. The build does not cover 2 parts of the specification. Nothing blocks the import. 8 open points wait for you.");
+    expect(status()).toBe("The build ended. 3 sections built. 1 section has no question. The build does not cover 2 parts of the specification. Nothing blocks the import. 8 open points wait for you.");
   });
 
   it("counts the failed sections, and goes to the first one", async () => {
     await toBuild(specAct({ section: failFor("2. Premises") }));
-    await waitFor(() => expect(status()).toMatch(/^The build ended\. 1 section built, 2 failed\. 1 section is on no page\. The build does not cover 3 parts of the specification\. \d problems? blocks? the import\.$/));
+    await waitFor(() => expect(status()).toMatch(/^The build ended\. 1 section built, 2 failed\. 1 section has no question\. The build does not cover 3 parts of the specification\. \d problems? blocks? the import\.$/));
     press(/^Go to the (first )?problem$/);
     expect(document.activeElement?.textContent).toBe("2. Premises");
   });

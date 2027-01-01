@@ -32,7 +32,7 @@ describe.each([
   ["the build after the plan", new Set<string>()],
 ])("the sections on no page, in %s", (_name, built) => {
   const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} asks={[]} built={built} />);
-  const openList = () => fireEvent.click(screen.getByRole("button", { name: /^Open the sections on no page/ }));
+  const openList = () => fireEvent.click(screen.getByRole("button", { name: /^Open the sections with no question/ }));
   const openParts = () => fireEvent.click(screen.getByRole("button", { name: /^Open the parts with rules/ }));
 
   it("come after the parts that the rules part reads, with their counts", () => {
@@ -40,7 +40,7 @@ describe.each([
     openParts();
     expect(itemsOf(SPEC_PLAN_TEXT.rulesParts)).toEqual(["Referral rules: 2 rows", "Decline rules: 1 list item", "Warnings", "Endorsements: 1 row"]);
     // Each closed line has its count.
-    expect(screen.getAllByRole("button", { name: /the parts with rules|the sections/ }).map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/Referral rules: 2 rows, Decline rules: 1 list item, Warnings, Endorsements: 1 row/), "Open the sections on no page (1)", "Open the sections that probably need no build (1)"]);
+    expect(screen.getAllByRole("button", { name: /the parts with rules|the sections/ }).map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/Referral rules: 2 rows, Decline rules: 1 list item, Warnings, Endorsements: 1 row/), "Open the sections with no question (1)", "Open the sections that probably need no build (1)"]);
   });
 
   it("say where Assist reads the parts, and what it does not build", () => {

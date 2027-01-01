@@ -1426,3 +1426,14 @@
 .build-compare .mapping-pill {
   margin-left: 0;
 }
+
+.scheme-plan__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scheme-plan__head .build-item__name {
+  flex: 1 1 160px;
+}

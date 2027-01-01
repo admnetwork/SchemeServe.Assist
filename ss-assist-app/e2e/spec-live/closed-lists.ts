@@ -48,4 +48,4 @@ export async function readOpened(screen: Screen, isWanted: Find): Promise<PageSt
   return state;
 }
 export const isClosedPart: Find = ({ isToggle, isOpen, isPart }) => isToggle && isPart === true && !isOpen;
-export const isClosedNoPage: Find = ({ name, isToggle, isOpen }) => isToggle && !isOpen && name.startsWith("Open the sections on no page");
+export const isClosedNoPage: Find = ({ name, isToggle, isOpen }) => isToggle && !isOpen && name.startsWith("Open the sections with no question");
