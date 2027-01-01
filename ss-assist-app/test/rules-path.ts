@@ -162,26 +162,4 @@ export const pathModel: FetchHandler = (_url, init) => {
   }
 };
 
-// The fake Core with the account id in its reads of a scheme and of a set, as Core gives them. It also holds the live ratings.
-export function pathCore(accountId: number) {
-  const ratings = new Map<number, Row>();
-  const page = (items: object[]) => json(200, { skip: 0, size: 100, totalItemCount: items.length, items });
-  const core = fakeCore((method, path, body) => {
-    if (method === "POST" && path === "/ratings/" && body) {
-      const id = 60_001 + ratings.size;
-      const tables = (body.tables as { rows: unknown[] }[]).map(({ rows }, runIndex) => ({ runIndex, rows }));
-      ratings.set(id, { ...body, tables, ratingId: id, isMainRiskGroup: body.riskGroupId === 0 });
-      return json(200, ratings.get(id));
-    }
-    if (method !== "GET" || !path.startsWith("/ratings/")) return undefined;
-    if (path !== "/ratings/") return ratings.has(Number(path.slice(9))) ? json(200, ratings.get(Number(path.slice(9)))) : json(404, {});
-    const [first] = ratings.values();
-    return page(first === undefined ? [] : [{ schemeId: first.schemeId, recordTypes: { FirstPremium: { main: [...ratings.keys()].map((ratingId) => ({ ratingId })), riskGroups: {} } } }]);
-  });
-  const answer: FetchHandler = async (url, init) => {
-    const { pathname } = new URL(url);
-    const response = await core.fake.fetch(url, init);
-    return (pathname.endsWith("/saved") || (init.method !== "POST" && /^\/schemes\/\d+$/.test(pathname))) && response.ok ? json(200, { ...((await response.json()) as object), masterAccountId: accountId }) : response;
-  };
-  return { ...core, answer };
-}
+export { pathCore } from "./fake-core";

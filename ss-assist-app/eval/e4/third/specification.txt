@@ -1,0 +1,591 @@
+# Makers and Merchants Combined
+
+Underwriting and system guide, version 0.7
+
+Prepared by the commercial team at Ostrander Pike Underwriting Limited, for whoever is setting this up on the system.
+
+Ostrander Pike, Merrowdale, Quillfen and Tessarine are invented firms. Nothing in here belongs to a real scheme, insurer or client.
+
+## Part 1. Background
+
+### 1.1 What this is
+
+Makers and Merchants is a commercial combined package for small manufacturers and wholesalers. Our brokers have been placing this sort of business with us on paper for years, one risk at a time, with an underwriter pricing each on a spreadsheet. We want the ordinary ones to price themselves so that the underwriters can spend their day on the ones that aren't ordinary.
+
+I have tried to put the price of each cover next to the cover itself, because that is how we think about it. Anything that cuts across the covers, such as claims loadings, is in Part 5.
+
+### 1.2 Who carries the risk
+
+| Party | What they do |
+| --- | --- |
+| Ostrander Pike Underwriting Limited | Us. We run the scheme, issue the documents and handle broker queries |
+| Merrowdale Insurance Company Limited | Insurer for everything except legal expenses and cyber |
+| Quillfen Legal Protection Limited | Insurer for legal expenses |
+| Tessarine Specialty Limited | Insurer for cyber |
+
+### 1.3 The sort of firm we want
+
+Typically a workshop or a warehouse on a trading estate, or two or three of them, with up to about sixty people and a turnover somewhere between £150,000 and £5 million. Family firms, mostly. Limited companies, LLPs, partnerships and sole traders are all fine.
+
+We are keen to help people starting out. New ventures are welcome and a firm does not need to have traded before to get a quote, although we do charge a bit more for the first few years (see 5.2).
+
+All premises have to be in England, Scotland or Wales.
+
+### 1.4 Trades
+
+The trade drives most of the price. Each one has a property class (P1 is the lightest, P3 the heaviest) and a liability class (L1 to L3).
+
+| Trade | Property class | Liability class |
+| --- | --- | --- |
+| Precision engineering and machining | P1 | L2 |
+| Light metal fabrication, no casting | P2 | L2 |
+| Electronic assembly | P1 | L1 |
+| Joinery and furniture making | P3 | L2 |
+| Clothing and soft furnishings, making | P2 | L1 |
+| Printing and packaging | P2 | L1 |
+| Food manufacturing | P2 | L3 |
+| Plastic goods, moulding and finishing | P3 | L2 |
+| Wholesale, hardware and tools | P1 | L1 |
+| Wholesale, food and drink | P1 | L2 |
+| Wholesale, toys and giftware | P2 | L3 |
+| Wholesale, textiles and clothing | P2 | L1 |
+| Something else | refer | refer |
+
+Plenty of firms do two things, for example a joiner who also sells ironmongery. If there is a second trade, use the heavier property class of the two and the heavier liability class of the two. They may not come from the same trade.
+
+### 1.5 Length of the policy
+
+Twelve months, always. We don't do short periods. The start date can be today or up to 30 days ahead; we can't hold terms for longer than that and nothing gets backdated.
+
+## Part 2. What we need to know
+
+The broker fills this in on the client's behalf. Please keep the wording plain. Brokers will abandon a form that reads like a treaty.
+
+### 2.1 The firm
+
+1. Full name of the firm, and any trading name.
+2. What kind of firm it is: sole trader, partnership, LLP or limited company.
+3. Company registration number, for LLPs and limited companies only.
+4. Address for letters, with postcode. This is often the accountant's and not one of the premises.
+5. The date the firm started trading.
+6. Main trade, from the list in 1.4.
+7. Does the firm have a second trade? If so, which one, from the same list.
+8. In a sentence or two, what the firm makes or sells. We always want this, whatever trade they pick, because the list only tells you so much.
+9. The date cover should start.
+
+### 2.2 The money side
+
+Turnover for the last completed year is useful for the file but we don't rate on it. We rate on the estimate for the coming twelve months, and we need that in three parts:
+
+- sales in the UK
+- sales to the USA or Canada
+- sales anywhere else
+
+We also ask for the total and it should agree with the three parts.
+
+### 2.3 People
+
+Does the firm employ anyone? That includes labour-only subcontractors, apprentices and family members on the books. If yes:
+
+- the employer reference number (ERN) from HMRC, or tell us they are exempt
+- estimated wages for the coming year, split by the kind of work, using the five kinds in the table at 3.6
+
+Then, for every firm:
+
+- Does anybody work away from the premises, for instance fitting what they have made? If yes, what is the greatest height they work at, in metres, and do they ever use heat (torches, grinders, hot air guns, welding) while they are away?
+
+### 2.4 Products
+
+- Does the firm bring in any goods from outside the UK and the European Economic Area? Whoever imports a product is treated in law as if they had made it, so this matters more than brokers think.
+- Is anything the firm makes or sells meant for use in aircraft, trains, or medical treatment?
+
+### 2.5 Each of the premises
+
+We need a list of premises, at least one and no more than eight on the system. For every one of them, ask all of the following.
+
+| Ask | Kind of answer |
+| --- | --- |
+| Address and postcode | Address |
+| Does the firm own it or rent it? | Own / Rent |
+| Roughly when was it built? | Year |
+| What is it built of? | Solid walls and roof / Metal-clad frame / Combustible elements |
+| What goes on there? | Any of: making, storing, selling, office only |
+| Does another business use part of the building? If yes, what do they do? | Yes or no, then a short description |
+| Intruder alarm | None / Bells only / Signals to a receiving centre |
+| Does a sprinkler system cover the whole building? | Yes or no |
+| How is it heated? | Gas or electric / Oil / Solid fuel or waste wood / No heating |
+| Has the wiring been inspected and passed in the last five years? | Yes or no |
+| Is there any spray painting or lacquering? | Yes or no |
+| If there is, is it all done in a separate extracted booth? | Yes or no |
+| Has the building flooded in the last ten years? | Yes or no |
+| Has the building ever had subsidence, heave or landslip? | Yes or no |
+
+"Solid walls and roof" means brick, stone, block or concrete with slate, tile, concrete or metal over it. "Metal-clad frame" is the usual steel portal frame with non-combustible insulation. "Combustible elements" is anything with timber cladding, polystyrene or polyurethane core panels, or thatch. If the broker doesn't know what the panels are filled with, they should say combustible.
+
+Two questions only matter to certain trades. For joinery and furniture making, whether as the main trade or the second, ask if fixed dust extraction serves every woodworking machine. For food manufacturing, again as either trade, ask if there is any deep-fat frying.
+
+The covers that belong to the building are chosen premises by premises. A firm may well want buildings cover on the unit it owns and none on the one it rents. The covers are in Part 3.
+
+### 2.6 Claims
+
+Has the firm had any claims or losses in the last five years, insured or not? If yes, for each one:
+
+- the date
+- which cover it falls under
+- what happened
+- how much has been paid
+- how much is still outstanding
+- whether it is open or closed
+
+### 2.7 Statements
+
+The broker confirms that each of these is true, or tells us which isn't and why.
+
+1. No owner, partner or director has been bankrupt, or been a director of a company that went into liquidation or administration.
+2. No owner, partner or director has an unspent conviction for anything other than a motoring offence.
+3. No insurer has refused to insure the firm, cancelled its policy or imposed special terms.
+4. The firm has had no prohibition notice from the Health and Safety Executive or the council in the last five years.
+5. The sums insured are the full cost of replacing everything as new.
+
+## Part 3. The covers and what they cost
+
+### 3.1 Which covers go where
+
+| Cover | Taken for | Can they leave it out? |
+| --- | --- | --- |
+| Buildings | each of the premises | Yes |
+| Contents | each of the premises | Yes |
+| Stock | each of the premises | Yes |
+| Business interruption | each of the premises | Yes |
+| Glass and signs | each of the premises | Yes |
+| Spoilage of chilled stock | each of the premises | Yes |
+| Employers liability | the policy | No, if they employ anyone |
+| Public and products liability | the policy | No |
+| Money | the policy | Yes |
+| Goods in transit | the policy | Yes |
+| Legal expenses | the policy | Yes |
+| Cyber | the policy | Yes |
+| Personal accident for owners and directors | the policy | Yes |
+
+We do not offer terrorism. Brokers place that elsewhere.
+
+### 3.2 Buildings
+
+The sum insured is what it would cost to rebuild, including clearing the site and professional fees. It is not the market value.
+
+Annual rate for every £1,000 of the sum insured:
+
+| | Solid walls and roof | Metal-clad frame | Combustible elements |
+| --- | --- | --- | --- |
+| P1 | £0.85 | £1.10 | £1.75 |
+| P2 | £1.15 | £1.45 | £2.30 |
+| P3 | £1.90 | £2.35 | refer |
+
+Subsidence is not in the standard cover. Where the client wants it, add £0.12 for every £1,000. It isn't available on a building that has moved before.
+
+### 3.3 Contents
+
+Contents means machinery, tools, fixtures, office equipment and tenant's improvements. Not stock.
+
+| Property class | Percentage of the sum insured |
+| --- | --- |
+| P1 | 0.28% |
+| P2 | 0.36% |
+| P3 | 0.55% |
+
+The construction of the building makes no difference to the contents or the stock rate.
+
+### 3.4 Stock
+
+Ask for the most the stock will be worth at any time in the year, at cost price. Ask separately for the most that will be kept in the open, as it isn't part of the first figure.
+
+Stock under cover is charged at 0.32% for P1, 0.41% for P2 and 0.62% for P3. If more than a quarter of the stock at the premises is target stock, put another 0.20% on top of that rate, so a P1 wholesaler would pay 0.52%. The broker should tell us yes or no for each of the premises.
+
+Stock in the open costs one and a half times the ordinary rate for the class. The target stock addition does not apply to it.
+
+### 3.5 Business interruption
+
+Cover is on gross profit. We need the annual gross profit that depends on those premises and how long the client wants to be covered for.
+
+The rate comes from the contents rate for the class. You take that percentage, adjust it by the factor below for the period chosen, and charge it on the annual gross profit. The sum insured in the calculation is always the annual figure, even for the longer periods.
+
+| Period | Factor |
+| --- | --- |
+| 12 months | 80% |
+| 18 months | 100% |
+| 24 months | 115% |
+| 36 months | 130% |
+
+Business interruption can only be bought where the same premises have contents or stock cover with us.
+
+### 3.6 Employers liability
+
+The limit is £10,000,000 for any one event and there is no choice about it. The premium is a percentage of the wages for the year:
+
+| Kind of work | Percentage of wages |
+| --- | --- |
+| Clerical, sales and management | 0.09% |
+| Warehouse staff and drivers | 0.70% |
+| Making things, hand tools and light machines | 0.65% |
+| Making things, woodworking machines or power presses | 1.35% |
+| Fitting and installing away from the premises | 1.90% |
+
+Someone who does two kinds of work goes in the dearer line. Payments to labour-only subcontractors count as wages.
+
+The least we charge for this cover is £185.
+
+### 3.7 Public and products liability
+
+Charged on the estimated turnover for the coming year. The first million is dearer than the rest.
+
+| Liability class | For every £1,000 of the first £1,000,000 | For every £1,000 above that |
+| --- | --- | --- |
+| L1 | £0.70 | £0.45 |
+| L2 | £1.15 | £0.75 |
+| L3 | £1.80 | £1.20 |
+
+Those rates are for a limit of £1,000,000. For £2,000,000 multiply the answer by 1.15, and for £5,000,000 by 1.40. A £10,000,000 limit can be asked for but it has to be referred, we have no rate for it.
+
+Sales outside the UK are already in the turnover. On top, charge an extra £0.30 for every £1,000 sold outside the UK, not counting the USA and Canada, which we deal with separately. The limit factor doesn't touch this extra.
+
+If the firm imports from outside the UK and the European Economic Area, add 20% to the whole of this cover.
+
+The least we charge is £160.
+
+### 3.8 Money
+
+Cash and similar, at the premises, in transit to the bank or at a director's home. A £2,500 limit is thrown in free with every policy that has contents cover somewhere. If they want more:
+
+| Limit | Premium for the year |
+| --- | --- |
+| £2,500 | nil |
+| £5,000 | £38 |
+| £10,000 | £72 |
+
+We need to know which limit, and whether cash left overnight goes in a locked safe.
+
+### 3.9 Goods in transit
+
+Two parts, and the client can have either or both.
+
+In the firm's own vehicles, there is a set amount for each vehicle, which depends on the most that will be carried in one vehicle:
+
+| Limit for each vehicle | Premium for each vehicle |
+| --- | --- |
+| £5,000 | £45 |
+| £10,000 | £70 |
+| £25,000 | £130 |
+
+By carrier or by post, take the total value the firm expects to send in the year and charge 0.06% of it.
+
+So we need the number of vehicles, the limit, and the value of sendings for the year.
+
+### 3.10 Legal expenses
+
+Employment disputes, tax enquiries, contract disputes, that sort of thing. The limit is £100,000 for any one claim. The price goes by the total estimated turnover:
+
+| Turnover | Premium |
+| --- | --- |
+| Up to £500,000 | £62 |
+| £500,001 to £2,000,000 | £96 |
+| £2,000,001 to £5,000,000 | £148 |
+
+Above £5,000,000 Quillfen want to see it themselves.
+
+### 3.11 Cyber
+
+Covers the cost of putting systems right, lost income while they are down, and claims by people whose data has got out. Tessarine have given us this grid:
+
+| Limit | Turnover up to £1,000,000 | Turnover £1,000,001 to £5,000,000 |
+| --- | --- | --- |
+| £50,000 | £165 | £230 |
+| £100,000 | £240 | £345 |
+| £250,000 | £395 | £580 |
+
+Over £5,000,000 it is Tessarine's decision.
+
+They will only take a firm that uses two-step sign-in for all remote access and email, and that keeps a backup somewhere separate from its main network. Ask both. If either answer is no, the rest of the quote can go ahead but without cyber.
+
+### 3.12 Glass and signs
+
+A flat £24 for each of the premises where it is wanted. The limit is £2,500. This price never moves, whatever the loadings and discounts are doing.
+
+### 3.13 Spoilage of chilled stock
+
+For firms with cold rooms or refrigerated display. It pays for stock that is spoiled because a unit fails or the power goes off. The client chooses a limit of £5,000 or £10,000 at each of the premises, and we need the age in years of the oldest unit. Not available where the oldest unit is more than ten years old.
+
+### 3.14 Personal accident for owners and directors
+
+A lump sum of £50,000 on death or permanent disablement and £250 a week for up to 104 weeks if they can't work. We need to know how many people are to be covered, and the broker has to confirm that every one of them is between 18 and 70 when cover starts.
+
+## Part 4. Excesses and limits
+
+### 4.1 Excesses
+
+The client pays the first part of each claim.
+
+| Cover | Excess |
+| --- | --- |
+| Buildings, contents and stock | £250, or the higher figure they have chosen |
+| Subsidence | £1,000 |
+| Business interruption | none |
+| Glass and signs | £100 |
+| Money | £100 |
+| Goods in transit | £250 |
+| Public liability, damage to property only | £250 |
+| Employers liability | none |
+| Cyber | £1,000 |
+
+The client may choose £250, £500 or £1,000 on buildings, contents and stock.
+
+### 4.2 The most we can do
+
+These are the ceilings in our agreement with Merrowdale. Where an underwriter may go higher, Part 7 says so.
+
+| Item | Ceiling |
+| --- | --- |
+| Buildings, any one of the premises | £2,500,000 |
+| Buildings, contents and stock together, any one of the premises | £5,000,000 |
+| Employers liability | £10,000,000 |
+| Public and products liability | £5,000,000 |
+| Money | £10,000 |
+| Goods in transit, any one vehicle | £20,000 |
+| Glass and signs, any one of the premises | £2,500 |
+
+## Part 5. Moving the price up and down
+
+### 5.1 For each of the premises
+
+These act on the buildings, contents, stock and business interruption premiums for the premises in question, and nowhere else.
+
+| What we find | Change |
+| --- | --- |
+| Built before 1920 | add 10% |
+| No intruder alarm | add 15% |
+| Alarm signals to a receiving centre | take off 5% |
+| Heated by solid fuel or waste wood | add 12.5% |
+| Sprinklers throughout | take off 15% |
+
+Add these up first and apply the total once. A 1905 mill with no alarm is plus 25%, not 10% and then 15%.
+
+### 5.2 For the whole policy
+
+Claims in the last five years. No claims at all earns 10% off. One claim, no change. Two claims, add 15%. This works on buildings, contents, stock, business interruption, employers liability and public and products liability.
+
+Chosen excess. £500 takes 5% off and £1,000 takes 8% off the buildings, contents, stock and business interruption premiums. The ordinary £250 changes nothing.
+
+Young firms. If the firm has been trading for less than three years on the day cover starts, add 10% to employers liability and to public and products liability.
+
+None of these touch money, goods in transit, glass and signs, legal expenses or cyber.
+
+### 5.3 The order to do it in
+
+1. Work out each cover at the rates in Part 3.
+2. Apply the change for the premises, from 5.1.
+3. Apply the claims change, then the excess discount, then the young firm loading, each one to the figure the last one left you with.
+4. Round each cover to the nearest penny, taking all the premises together.
+5. Check the least we charge for employers liability and for public and products liability.
+6. Add the covers up and check the smallest premium in 5.4.
+
+### 5.4 Smallest premium
+
+We can't look after a policy for less than £650. That is before tax and before our fee, and it doesn't count legal expenses or cyber because that money isn't ours. If the Merrowdale covers come to less, bring them up to £650 and then add the other two.
+
+### 5.5 Our fee
+
+£45 for a new policy, £30 at renewal, and £25 each time a policy is changed. The fee is charged by us under a separate agreement with the client. It isn't part of the premium, there is no tax on it and we don't pay commission on it.
+
+### 5.6 Tax
+
+Insurance Premium Tax at 12% on the whole premium, legal expenses and cyber included.
+
+### 5.7 Commission
+
+| Covers | Paid to us by the insurer | Of which we pass to the broker |
+| --- | --- | --- |
+| All the Merrowdale covers | 32.5% | 22.5% |
+| Legal expenses | 40% | 15% |
+| Cyber | 25% | 15% |
+
+Commission comes out of the premium before tax. It doesn't get added on.
+
+## Part 6. After the policy starts
+
+### 6.1 Changes during the year
+
+The broker enters the change and the date it takes effect. The system works out the new annual premium with the rates that applied when the policy started, takes away the old annual premium, and charges or gives back the difference for the days left out of 365. Count the day of the change as a day left. Tax goes on the result in the usual way, and then our £25 fee.
+
+- If the extra premium comes out at less than £20 before tax, charge £20.
+- If there is money to give back and it is less than £20 before tax, we keep it.
+- Legal expenses and cyber can be added during the year at the pro rata price. They can't be taken off until renewal.
+- The claims discount is fixed at the start. A claim during the year doesn't change it until renewal.
+
+We need the reason for the change from the broker in a few words.
+
+### 6.2 Cancelling
+
+Inside the first 14 days the client gets everything back except our fee, as long as there has been no claim. After that they get back the unused days less 10% of what is being returned. If there has been a claim this year nothing is returned.
+
+### 6.3 Renewal
+
+Start looking at renewals 45 days before they fall due.
+
+- Put buildings and contents sums insured up by 4%, and round up to the next £1,000. The broker can change them after that. Stock and gross profit stay as they are until the broker tells us otherwise.
+- Ask for the actual turnover and the actual wages for the year just ending, as well as fresh estimates. If either actual is more than 10% above last year's estimate, rework employers liability and public and products liability on the actual figures and charge the difference. If the actuals are lower we don't refund.
+- Use the rates in force on the renewal date, and read the claims again.
+- The fee is £30.
+
+A renewal goes out automatically if nothing in Part 7 or Part 8 applies.
+
+## Part 7. When an underwriter must look
+
+### 7.1 Who can agree what
+
+| Level | Who | What they can agree |
+| --- | --- | --- |
+| 1 | Scheme underwriter | Anything marked 1 |
+| 2 | Head of commercial | Anything marked 1 or 2 |
+| 3 | Merrowdale | Anything marked 3 |
+
+### 7.2 Things to refer
+
+A referred case still gets a price if we have the rates for it. The broker sees that it's with us but not the price, and can't go on cover until it is agreed.
+
+| What sets it off | Level |
+| --- | --- |
+| Trade is "Something else", main or second | 2 |
+| Buildings sum insured over £2,500,000 at any of the premises | 2 |
+| Buildings, contents and stock together over £5,000,000 at any of the premises | 3 |
+| Property class P3 with combustible elements in the building, where buildings cover is wanted | 3 |
+| £10,000,000 public and products liability limit | 3 |
+| Any sales to the USA or Canada | 3 |
+| Turnover over £7,500,000 | 2 |
+| Three or more claims in five years | 1 |
+| Claims in five years adding up to more than £25,000, paid and outstanding together | 2 |
+| Spray painting that isn't all in a booth | 1 |
+| Work away from the premises above 10 metres | 2 |
+| Any of the premises within 200 metres of a river, canal or the sea | 1 |
+| Statement 3 isn't true (refused, cancelled or special terms) | 1 |
+| A change that puts the total sums insured up by more than 30% | 1 |
+| Renewal premium more than 20% higher than last year | 1 |
+
+### 7.3 Others I haven't given a level
+
+These need a look too, but I would like to talk through with Merrowdale who should sign them off.
+
+- The building has flooded in the last ten years.
+- The building has had subsidence, heave or landslip.
+- Heat is used away from the premises.
+- More than £50,000 of stock kept in the open at any one place.
+- Statement 4 isn't true (prohibition notice).
+
+Turnover above £5,000,000 where legal expenses or cyber is wanted goes to Quillfen or Tessarine, not to us. The rest of the policy needn't wait for them.
+
+## Part 8. Not for us
+
+Stop the quote and tell the broker politely that it's outside the scheme if any of these is true.
+
+- The firm has been trading for less than 12 months when cover starts.
+- Statement 1 isn't true (bankruptcy or insolvency).
+- Statement 2 isn't true (convictions).
+- Turnover is more than £15,000,000.
+- Joinery or furniture making without fixed dust extraction on every woodworking machine.
+- Food manufacturing with any deep-fat frying.
+- Products for aircraft, trains or medical treatment.
+- Any of the premises outside England, Scotland and Wales.
+
+If a case is both a referral and one of these, this list wins.
+
+## Part 9. Gentle reminders
+
+None of these stops the quote. They are just messages to the broker while they fill in the form.
+
+| When | Say something like |
+| --- | --- |
+| Business interruption for 12 months only | Most firms take longer than a year to recover from a serious fire. Have you talked to your client about 24 months? |
+| They rent the premises and want buildings cover | Please check the lease. The landlord may already insure the building. |
+| Employees but no ERN and not exempt | We need the ERN before we can issue the certificate. |
+| The three parts of the turnover don't add up to the total | The turnover split doesn't match the total. Please check it. |
+| Cyber wanted without two-step sign-in or without a separate backup | We can't include cyber for this client. The rest of the quote isn't affected. |
+| Statement 5 isn't true (full value) | If the sums insured are too low, any claim may be reduced. |
+
+## Part 10. Endorsements
+
+### 10.1 What triggers them
+
+| Ref | Title | Goes on when |
+| --- | --- | --- |
+| MM01 | Intruder alarm | Any of the premises has an alarm, of either kind |
+| MM02 | Solid fuel and waste wood heating | Any of the premises is heated that way |
+| MM03 | Spray painting | There is any spray painting or lacquering |
+| MM04 | Stock off the floor | Stock cover is taken at any of the premises |
+| MM05 | Use of heat away from the premises | Heat is used away from the premises |
+| MM06 | Vehicles left overnight | Own-vehicle goods in transit with a limit above £5,000 |
+| MM07 | Wiring inspection | Wiring has not been inspected and passed in the last five years |
+| MM08 | Money in the safe | Money limit is above £2,500 |
+| MM09 | North America excluded | Every policy, unless Merrowdale have agreed the sales |
+| MM10 | Subsidence excluded | Buildings cover is taken without the subsidence option |
+| MM11 | Flood excluded | Put on by the underwriter by hand. Never automatic |
+
+### 10.2 The wordings
+
+MM01 Intruder alarm. We will not pay for theft from the premises when they are closed unless the intruder alarm is switched on, in working order and maintained under a contract with a recognised installer. You must tell us at once if the police or the receiving centre withdraw their response.
+
+MM02 Solid fuel and waste wood heating. You must clear ash into a lidded metal bin every day, keep fuel and other combustible material at least two metres from the heater, and have the flue swept at least twice a year. Keep a record of each sweep.
+
+MM03 Spray painting. All spraying must take place in the booth with the extraction running. Filters must be changed at the intervals the maker recommends. No more than 50 litres of flammable liquid may be kept in the workshop, and only in a closed metal cabinet.
+
+MM04 Stock off the floor. We will not pay for water damage to stock that is stored less than 150 millimetres above the floor.
+
+MM05 Use of heat away from the premises. Before heat is used you must clear combustible material from the area or cover it, and have a suitable extinguisher within reach. Someone must check the area when the work ends and again 60 minutes later.
+
+MM06 Vehicles left overnight. We will not pay for theft from a vehicle left unattended between 9pm and 6am unless it is locked with its alarm on and is in a locked building or a secure yard.
+
+MM07 Wiring inspection. You must have the fixed wiring at the premises inspected by a qualified electrician within 60 days of the start of this policy and put right anything the report classes as dangerous. If you do not, we will not pay for fire damage caused by the wiring.
+
+MM08 Money in the safe. Outside business hours we will not pay more than £500 for money that is not in a locked safe. The keys or code must not be left on the premises.
+
+MM09 North America excluded. We will not pay for any claim that arises from products sold in or exported to the United States of America or Canada, or for any claim brought in the courts of either country.
+
+MM10 Subsidence excluded. We will not pay for damage caused by subsidence, heave or landslip at the premises shown in the schedule.
+
+MM11 Flood excluded. We will not pay for damage caused by flood at the premises named by the underwriter in the schedule.
+
+## Part 11. Paperwork
+
+### 11.1 What goes out and when
+
+| Document | Quote | New policy | Change | Renewal invitation | Renewal | Cancellation |
+| --- | --- | --- | --- | --- | --- | --- |
+| Quotation letter | Yes | | | | | |
+| Presentation of the risk | Yes | Yes | Yes | Yes | Yes | |
+| Policy schedule | | Yes | Yes | | Yes | |
+| Employers liability certificate | | Yes | | | Yes | |
+| Renewal invitation | | | | Yes | | |
+| Invoice or credit note | | Yes | Yes | | Yes | Yes |
+| Policy booklet | | Yes | | | Yes | |
+| Cancellation letter | | | | | | Yes |
+
+The employers liability certificate only goes out if that cover is on the policy. The policy booklet is a fixed PDF which Merrowdale will supply.
+
+### 11.2 Presentation of the risk
+
+This plays back every question and answer, grouped the way we ask them, with a block for each of the premises and a line for each claim. The five statements go at the end in full, with any the broker said weren't true and the explanation.
+
+### 11.3 Policy schedule
+
+Show the policy number, the name of the firm and its trade, the dates, and then for each of the premises the address, the covers taken, the sums insured, and the subsidence option. After that the policy covers with their limits, the excesses from 4.1, the endorsements in full, and the premium for each cover with the tax and our fee on separate lines. Covers that were not taken should say "Not insured". We get a lot of complaints when they are simply missing.
+
+### 11.4 Certificate
+
+Name of the firm, the ERN, the dates and the £10,000,000 limit. One page.
+
+### 11.5 Monthly return to Merrowdale
+
+A spreadsheet by the fifth working day of the month listing each new policy, change, renewal and cancellation from the month before. Columns: policy number, firm, trade, postcode of each of the premises, type of transaction, start and end dates, each Merrowdale cover's sum insured or limit and its premium, tax, commission, and the net amount due.
+
+## Part 12. Bits still to sort out
+
+- Merrowdale are happy in principle with spoilage and personal accident but we haven't had their figures.
+- Authority levels for the list in 7.3.
+- We might add a ninth and later premises by schedule. For now anything over eight comes to us by email and stays off the system.

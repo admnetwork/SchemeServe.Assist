@@ -1,7 +1,7 @@
 import { createApiClient } from "../src/client/api";
 import { openCookieSession } from "../src/client/cookie-session";
 import type { Session } from "../src/client/session";
-import { fakeAccessToken, fakeFetch, json } from "./fake-fetch";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "./fake-fetch";
 import { COLUMNS, OFFSET } from "./import-plan";
 
 // A fake Core for the import tests. It holds the target of test/import-plan.ts, stores each write, and gives each new record
@@ -25,7 +25,8 @@ export function guid(n: number): string {
 const TYPE_EXTENSION: Record<string, string> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
-export function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession() }: { now?: () => number; session?: Session } = {}) {
+// onUnknown gets each request with a route that the fake does not have. A record that is not there is a 404 and no unknown route.
+export function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession(), onUnknown = () => {} }: { now?: () => number; session?: Session; onUnknown?: (method: string, path: string) => void } = {}) {
   const insurers = new Map<number, Row>([
     [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
     [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
@@ -36,6 +37,7 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     [99 + OFFSET, { dataLookupId: 99 + OFFSET, displayName: "Synth Other", columns: COLUMNS, rows: [] }],
   ]);
   const endorsements = new Map<number, Row>();
+  const ratings = new Map<number, Row>();
   // The rules, as Core reads them again: each condition and action with its own id and its type name.
   const rules = new Map<number, Row>();
   // Changes the rule that Core stores, to test the read-back.
@@ -71,6 +73,10 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     const method = init.method ?? "GET";
     const raw = init.body instanceof Blob ? init.body : undefined;
     const body = init.body === undefined ? undefined : raw ? { fileName: new Headers(init.headers).get("file-name"), size: raw.size } : (JSON.parse(String(init.body)) as Row);
+    const unknown = () => {
+      onUnknown(method, pathname);
+      return json(404, {});
+    };
     const failed = fail(method, pathname, body);
     if (method === "POST" && body) posts.push({ path: pathname, body, at: now() });
     if (failed) return failed;
@@ -143,13 +149,21 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     if (method === "POST") {
       const id = next++;
       if (!body) return json(400, {});
+      // A new rating takes the place of the newest live rating of its scheme, insurer, and risk group (RatingsApi/BLL/RatingsService.cs:31-60).
+      if (pathname === "/ratings/") {
+        const old = [...ratings.values()].filter((one) => ["schemeId", "insurerId", "riskGroupId"].every((name) => one[name] === body[name])).at(-1);
+        if (old) ratings.delete(old.ratingId as number);
+        const tables = ((body.tables as Row[] | undefined) ?? []).map((table, runIndex) => ({ ...table, runIndex }));
+        ratings.set(id, { ...body, tables, ratingId: id, isMainRiskGroup: body.riskGroupId === 0 });
+        return json(200, ratings.get(id));
+      }
       if (pathname === "/insurers/") insurers.set(id, { ...body, insurerId: id });
       else if (pathname === "/schemes/") schemes.set(id, { ...body, schemeId: id, accountId: 4471 });
       else if (pathname === "/datalookups/") lookups.set(id, { ...body, dataLookupId: id });
       else if (pathname === "/endorsements/") endorsements.set(id, { ...body, endorsementLibId: id });
       else if (pathname === "/documenttemplates/") templates.set(id, { ...body, documentTemplateId: id, fileExtension: TYPE_EXTENSION[String(body.type)], history: 0, masterAccountId: 4471 });
       else if (pathname === "/rules/") rules.set(id, ruleRecord(body, id));
-      else return json(404, {});
+      else return unknown();
       const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements, "/documenttemplates/": templates, "/rules/": rules }[pathname];
       return json(200, store?.get(id));
     }
@@ -157,6 +171,20 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     if ((match = /^\/schemes\/(\d+)$/.exec(pathname))) return one(schemes, match[1]);
     if ((match = /^\/endorsements\/(\d+)$/.exec(pathname))) return one(endorsements, match[1]);
     if ((match = /^\/rules\/(\d+)$/.exec(pathname))) return one(rules, match[1]);
+    if ((match = /^\/ratings\/(\d+)$/.exec(pathname))) return one(ratings, match[1]);
+    // GET /ratings?schemes={id}: one item for the scheme, with its ratings by record type (src/domain/bundle/rating-lookups.ts).
+    if (pathname === "/ratings/") {
+      const schemeId = Number(searchParams.get("schemes"));
+      const own = [...ratings.values()].filter((item) => item.schemeId === schemeId);
+      const recordTypes: Record<string, { main: Row[]; riskGroups: Record<string, Row[]> }> = {};
+      for (const { ratingId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate } of own) {
+        // The body has "First Premium", and the list has the name of the type with no space.
+        const ofType = (recordTypes[String(recordType).replaceAll(" ", "")] ??= { main: [], riskGroups: {} });
+        const list = riskGroupId ? (ofType.riskGroups[String(riskGroupId)] ??= []) : ofType.main;
+        list.push({ ratingId, insurerId, effectiveFromDate, effectiveToDate });
+      }
+      return page(own.length === 0 ? [] : [{ schemeId, recordTypes }]);
+    }
     // GET /rules?Schemes={id}: every rule of the scheme in one bare list (src/client/rules.ts).
     if (pathname === "/rules/") return json(200, [...rules.values()].filter((item) => item.schemeId === Number(searchParams.get("Schemes"))));
     if ((match = /^\/documenttemplates\/(\d+)$/.exec(pathname))) {
@@ -189,8 +217,19 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
       const scheme = Number(searchParams.get("Schemes"));
       return page([...endorsements.values()].filter((item) => item.schemeId === scheme));
     }
-    return json(404, {});
+    return unknown();
   });
   const api = createApiClient(session, { fetch: fake.fetch });
-  return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
+  return { api, fake, posts, insurers, schemes, lookups, endorsements, ratings, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
+}
+
+// The fake Core with the account id in its reads of a scheme and of a set, as Core gives them.
+export function pathCore(accountId: number, options: Parameters<typeof fakeCore>[1] = {}) {
+  const core = fakeCore(undefined, options);
+  const answer: FetchHandler = async (url, init) => {
+    const { pathname } = new URL(url);
+    const response = await core.fake.fetch(url, init);
+    return (pathname.endsWith("/saved") || (init.method !== "POST" && /^\/schemes\/\d+$/.test(pathname))) && response.ok ? json(200, { ...((await response.json()) as object), masterAccountId: accountId }) : response;
+  };
+  return { ...core, answer };
 }
