@@ -29,40 +29,47 @@ const oneLine = (text: string) => text.split("\n").map((line) => line.replace(/^
 const isAny = ({ answers, from, to }: GivenMatch) => answers === null && from === null && to === null;
 
 // One smallest premium for one cover, with no condition. SchemeServe gives the premium of a cover for the policy, and not for each property.
-function smallestOf({ target, cover, cells, appliesTo }: GivenItem): NotBuilt["shownBy"] {
+function smallestOf({ target, cover, cells, factors, appliesTo }: GivenItem): NotBuilt["shownBy"] {
   const [cell, ...others] = cells;
   const amount = Number(cell?.value ?? NaN);
-  if (target !== "cover" || cover === null || appliesTo !== "new-business" || cell === undefined || others.length > 0 || cell.result !== "number" || !cell.when.every(isAny) || !(amount > 0)) return undefined;
+  if (target !== "cover" || cover === null || appliesTo === "adjustment" || factors.length > 0 || cell === undefined || others.length > 0 || cell.result !== "number" || !(amount > 0)) return undefined;
   return { chosenBy: [], minimum: { cover, amount: String(amount) } };
 }
 
 const NUMBERS: Readonly<Record<string, string>> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", twelve: "12" };
 const PERIOD = new RegExp(`\\b(?:less|fewer) than (?:the )?(\\d{1,2}|${Object.keys(NUMBERS).join("|")}) (?:full |complete )?(years?|months?)\\b`, "gi");
-const NOT_PERIOD = /\b(?:not|never|more than|at least|over|between|no less|no fewer)\b/i;
-// Words that each date question of a firm can have.
-const PLAIN = new Set(["date", "dates", "firm", "firms", "business", "policy", "cover", "start", "starts", "started", "year", "years", "month", "months", "less", "fewer", "than", "whether", "been", "does", "have", "with", "from", "when", "what", "which", "that", "this", "your", "client", "last", "first"]);
+// A second condition, a word that turns the text round, or another limit. The rule could then refer other cases than the text.
+const NOT_PLAIN = /\b(?:and|or|nor|but|if|unless|except|no|not|never|none|without|cannot|more|over|least|most|between)\b|n't\b|[,;]/i;
+// A row for the other cases, such as "three years or more".
+const OTHER_ROW = /\b(?:no|not|more|over|least|above|longer|older)\b/i;
+// The date at which a thing starts. A date of birth, or the date of the last survey, is no such date.
+const STARTS = /\b(?:start(?:s|ed|ing)?|beg[aiu]n|commenced?|commencement|established|founded|incorporated|opened)\b/i;
+const NO_START = /\b(?:birth|born|dob|last|latest|next|end(?:s|ed)?|expir\w*|finish\w*)\b/i;
+// Words that say nothing about which date it is.
+const PLAIN = new Set(["date", "dates", "firm", "firms", "company", "companies", "business", "businesses", "proposer", "proposers", "proprietor", "proprietors", "applicant", "insured", "policyholder", "client", "clients", "owner", "owners", "director", "directors", "person", "people", "policy", "cover", "covers", "start", "starts", "started", "starting", "began", "begin", "year", "years", "month", "months", "less", "fewer", "than", "whether", "been", "does", "have", "with", "from", "when", "what", "which", "that", "this", "your", "first"]);
 const stemsOf = (text: string) => new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((word) => !PLAIN.has(word)).map((word) => word.replace(/(?:ing|ed|es|s)$/, "")));
 
 // A charge for a time from a date, such as "trading for less than three years". The rating of Assist cannot use a date, and a rule can. The
-// date question is the one that the model names, or the only one that shares the most words with the text. A doubt gives no rule.
+// date question is the one that the model names, or the only start date that shares the most words with the text. A doubt gives no rule.
 function periodOf({ factors, cells }: GivenItem, set: QuestionSet): ChargePeriod | undefined {
   const [factor, ...others] = factors;
-  const priced = cells.filter(({ result }) => result === "number");
-  if (factor === undefined || others.length > 0 || priced.length !== 1 || cells.some(({ result }) => result !== "number" && result !== "no-change")) return undefined;
+  const [cell, ...moreCells] = cells;
+  if (factor === undefined || others.length > 0 || cell?.result !== "number" || moreCells.length > 0 || OTHER_ROW.test(cell.label)) return undefined;
   const found = [...factor.fact.matchAll(PERIOD)];
-  if (found.length !== 1 || NOT_PERIOD.test(factor.fact)) return undefined;
+  if (found.length !== 1 || NOT_PLAIN.test(factor.fact)) return undefined;
   const dates = set.questionPages.flatMap(({ questions }) => questions).flatMap(({ formName, controlType, text }) => {
     const type = parseControlType(controlType);
-    return formName !== null && isDateType(type) && type !== "InceptionDate" ? [{ name: formName, words: stemsOf(`${wordsOfName(formName)} ${text ?? ""}`) }] : [];
+    const words = `${wordsOfName(formName ?? "")} ${text ?? ""}`;
+    return formName !== null && isDateType(type) && type !== "InceptionDate" ? [{ name: formName, text: text?.trim() || wordsOfName(formName), words: stemsOf(words), isStart: STARTS.test(words) && !NO_START.test(words) }] : [];
   });
   const fact = stemsOf(factor.fact);
-  const scores = dates.map(({ name, words }) => ({ name, score: [...fact].filter((word) => words.has(word)).length }));
+  const scores = dates.filter(({ isStart }) => isStart).map((date) => ({ date, score: [...fact].filter((word) => date.words.has(word)).length }));
   const best = Math.max(0, ...scores.map(({ score }) => score));
   const near = scores.filter(({ score }) => score > 0 && score === best);
-  const name = factor.question === null ? (near.length === 1 ? near[0]!.name : undefined) : dates.find((one) => one.name === factor.question)?.name;
-  if (name === undefined) return undefined;
+  const date = factor.question === null ? (near.length === 1 ? near[0]!.date : undefined) : dates.find(({ name }) => name === factor.question);
+  if (date === undefined) return undefined;
   const [, count, unit] = found[0]!;
-  return { question: name, measure: /^year/i.test(unit!) ? "years-since" : "months-since", count: NUMBERS[count!.toLowerCase()] ?? count!, measuredAt: /\btoday\b|\bday of the quote\b/i.test(factor.fact) ? "today" : "start" };
+  return { question: date.name, text: date.text, measure: /^year/i.test(unit!) ? "years-since" : "months-since", count: NUMBERS[count!.toLowerCase()] ?? count!, measuredAt: /\btoday\b|\bday of the quote\b/i.test(factor.fact) ? "today" : "start" };
 }
 
 // What shows that a case has the charge: the answers of its rows with a number or a referral, or its amount question. bases: the questions that
@@ -117,7 +124,7 @@ export function chargeNames(spec: RatingSpec, known: readonly string[]): Map<Not
 
 // The charges that refer the case that has them (Nic, 2026-12-31). The person can price a case without the charge, as for a cover with no price.
 // groups: the risk groups of the covers in the prepared set. A smallest premium needs the group of its cover.
-export function chargesThatRefer(names: ReadonlyMap<NotBuilt, string>, covers: RatingSpec["covers"] = [], groups: readonly Pick<PreparedGroup, "cover" | "id">[] = []): UnpricedCover[] {
+export function chargesThatRefer(names: ReadonlyMap<NotBuilt, string>, { covers, notBuilt = [] }: Pick<RatingSpec, "covers" | "notBuilt"> = { covers: [] }, groups: readonly Pick<PreparedGroup, "cover" | "id">[] = []): UnpricedCover[] {
   const found = new Map<string, UnpricedCover>();
   for (const [{ shownBy: shown }, name] of names) {
     if (shown === undefined) continue;
@@ -130,7 +137,11 @@ export function chargesThatRefer(names: ReadonlyMap<NotBuilt, string>, covers: R
     // A cover with parts has its premium in them.
     const inCover = covers.filter((one) => nameKey(one.partOf ?? one.name) === nameKey(minimum.cover)).map((one) => one.name);
     const its = groups.filter(({ cover }) => inCover.includes(cover)).map(({ cover, id }) => ({ cover, id }));
-    if (its.length > 0 && its.length === inCover.length) found.set(name, { name, ...own, minimum: { ...minimum, groups: its } });
+    if (its.length > 0 && its.length === inCover.length) {
+      // A renewal can have its own amount. The item for it is no charge of a new policy.
+      const atRenewal = notBuilt.find(({ isOtherType, shownBy: other }) => isOtherType && other?.minimum !== undefined && nameKey(other.minimum.cover) === nameKey(minimum.cover))?.shownBy?.minimum?.amount;
+      found.set(name, { name, ...own, minimum: { ...minimum, groups: its, ...(atRenewal === undefined ? {} : { renewalAmount: atRenewal }) } });
+    }
   }
   return [...found.values()];
 }
@@ -157,9 +168,11 @@ export function absentCharges(spec: RatingSpec, names: ReadonlyMap<NotBuilt, str
     if (own.length === 0) return [];
     const quote = source.trim() === "" ? "" : ` The specification says: "${oneLine(source)}".`;
     const text = `Assist cannot put it in the rating. ${reason}${/[.?!"]$/.test(reason) ? "" : "."}${quote} The price of ${coverNames(own)} does not have it.`;
-    const state = shown === undefined ? undefined : views.find(({ cover }) => cover === label)?.state;
+    const view = shown === undefined ? undefined : views.find(({ cover }) => cover === label);
+    const state = view?.state;
     const also = shown?.unseen === undefined ? "" : unseenText(shown.unseen);
-    const words = shown?.minimum === undefined ? REFERS : { ...REFERS, ...REFERS_MINIMUM };
+    const base = shown?.minimum === undefined ? REFERS : { ...REFERS, ...REFERS_MINIMUM };
+    const words = view?.about === undefined ? base : { ...base, refers: `${base.refers} ${view.about}` };
     const refers = words[state === undefined ? "none" : state === "without" || state === "no-rule" ? state : "refers"] + (state === "without" || state === "no-rule" ? "" : also);
     // The person made the choice of "without", so it opens no question again. The other changes do.
     const agreed = state === undefined ? text : `${text} ${state === "no-rule" ? words["no-rule"] : `${words.refers}${also}`}`;

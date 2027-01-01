@@ -151,7 +151,7 @@ export const noPriceLine = (view: NoPriceView): string => {
   if (view.isMinimum && view.state === "without") return "A case can get a lower premium for this cover, and no rule refers it.";
   switch (view.state) {
     case "refers":
-      return `${view.always ? "Each case of this scheme" : "A case with this cover or charge"} refers to an underwriter with the authority level ${view.level}.`;
+      return `${view.always ? "Each case of this scheme" : "A case with this cover or charge"} refers to an underwriter with the authority level ${view.level}.${view.about === undefined ? "" : ` ${view.about}`}`;
     case "refers-already":
       return `A rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers a case with this cover or charge.`;
     case "without":

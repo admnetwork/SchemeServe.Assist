@@ -60,8 +60,13 @@ function conditionOf(test: RuleTest, set: QuestionSet) {
   const { measure, question, column } = test;
   const { operator, testValue } = dateTest(test);
   const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === question);
+  // Almost each formula of a real scheme gives true or false (docs/core-contract-questions.md), so this one has the limit in it.
+  if (measure === "premium") {
+    const sign = { Greater_Than: ">", Less_Than: "<" }[operator as string];
+    if (sign === undefined) throw new Error(`Assist has no formula for the operator ${operator}.`);
+    return { conditionTypeId: typeOf("condition-type", "Formula"), conditionTypeName: "Formula", operator: "Equal_To" as RuleOperator, testValue: "True", parameters: [["FormulaOne", `(${question})${sign}${testValue}`]] as Parameters };
+  }
   const [name, parameters] = ((): [string, Parameters] => {
-    if (measure === "premium") return ["Formula", [["FormulaOne", question]]];
     if (measure === "row-count") return ["Table Row Count", [["QuestionName", question]]];
     if (column === null) return ["Get Answer", [["QuestionName", question]]];
     if (isOnRow(test)) return [parseControlType(table?.controlType ?? null) === "MultiPage" ? "Get Multipage Child (by name)" : "Get Table Column (by name)", [["QuestionName", question], ["ColumnName", column]]];

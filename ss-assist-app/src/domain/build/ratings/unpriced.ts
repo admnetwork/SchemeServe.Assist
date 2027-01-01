@@ -13,10 +13,10 @@ import { ratedQuestions } from "./questions";
 
 // texts: the words of the specification for a price that each case must have (no-base-price.ts).
 // amount: the money question of the cover. Its case refers only when the amount is not 0.
-// minimum: the smallest premium of a cover. Its case is one with a lower premium. groups: the risk groups of the cover in the prepared set. A cover with parts has one for each part.
+// minimum: the smallest premium of a cover. Its case is one with a lower premium. groups: the risk groups of the cover in the prepared set. A cover with parts has one for each part. renewalAmount: absent when a renewal has the same amount.
 // period: a charge for a time from a date, such as a firm that started less than three years before the start of the policy.
-export type SmallestPremium = { cover: string; amount: string; groups?: readonly Pick<PreparedGroup, "cover" | "id">[] };
-export type ChargePeriod = { question: QuestionName; measure: "years-since" | "months-since"; count: string; measuredAt: "start" | "today" };
+export type SmallestPremium = { cover: string; amount: string; renewalAmount?: string; groups?: readonly Pick<PreparedGroup, "cover" | "id">[] };
+export type ChargePeriod = { question: QuestionName; text: string; measure: "years-since" | "months-since"; count: string; measuredAt: "start" | "today" };
 export type UnpricedCover = NoPriceCover & { amount?: QuestionName; texts?: ChargeText[]; minimum?: SmallestPremium; period?: ChargePeriod };
 
 // The one money question of the cover. When another cover has it too, 0 does not say that the client does not want this cover.
@@ -43,15 +43,18 @@ export const minimumText = ({ cover, amount }: SmallestPremium) => `The premium 
 function minimumView(name: string, minimum: SmallestPremium & Required<Pick<SmallestPremium, "groups">>, input: Omit<NoPriceInput, "covers">): NoPriceView {
   const subject = { measure: "premium" as const, question: netFormula(minimum.groups.map(({ id }) => id)), column: null };
   const reason = `${minimumText(minimum)} An underwriter must set it.`;
-  const view = testedView(name, [[{ ...subject, operator: "Greater_Than", testValue: "0" }, { ...subject, operator: "Less_Than", testValue: minimum.amount }]], input, reason);
+  const testsOf = (amount: string): CheckedResult["rules"] => [[{ ...subject, operator: "Greater_Than", testValue: "0" }, { ...subject, operator: "Less_Than", testValue: amount }]];
+  const atRenewal = { ...minimum, amount: minimum.renewalAmount ?? minimum.amount };
+  const view = testedView(name, testsOf(minimum.amount), input, reason);
   if (view.state !== "refers") return { ...view, isMinimum: true };
   const { result } = view.source;
-  return { ...view, isMinimum: true, source: { ...view.source, recordType: "First Premium" }, more: [{ result: { ...result, reason: `Renewal: ${reason}` }, reference: null, recordType: "Renewal" }] };
+  return { ...view, isMinimum: true, source: { ...view.source, recordType: "First Premium" }, more: [{ result: { ...result, rules: testsOf(atRenewal.amount), reason: `Renewal: ${minimumText(atRenewal)} An underwriter must set it.` }, reference: null, recordType: "Renewal" }] };
 }
 
-function periodView(name: string, { question, measure, count, measuredAt }: ChargePeriod, input: Omit<NoPriceInput, "covers">): NoPriceView {
+function periodView(name: string, { question, text, measure, count, measuredAt }: ChargePeriod, input: Omit<NoPriceInput, "covers">): NoPriceView {
   const checked = checkResult({ unitId: `no-price:${name}`, kind: "refer", anyOf: [[{ question, measure, test: "less-than", answers: [count], measuredAt }]], reason: noPriceText(name), authorityLevel: null, endorsement: null, untested: null, untestedKinds: [] }, { set: input.set, endorsements: [] });
-  return checked.ok ? testedView(name, checked.result.rules, input) : { cover: name, chosenBy: [], state: "no-rule", reason: checked.faults.map(({ text }) => text).join(" ") };
+  const about = `The rule tests the question "${text.replace(/[.:?]+$/, "")}": the date is less than ${count} ${measure === "years-since" ? "years" : "months"} before ${measuredAt === "today" ? "the day of the quote" : "the start of the policy"}.`;
+  return checked.ok ? { ...testedView(name, checked.result.rules, input), about } : { cover: name, chosenBy: [], state: "no-rule", reason: checked.faults.map(({ text }) => text).join(" ") };
 }
 
 const amountView = ({ name, amount }: UnpricedCover & { amount: QuestionName }, input: Omit<NoPriceInput, "covers">): NoPriceView => testedView(name, amountTests(amount, input.set), input);

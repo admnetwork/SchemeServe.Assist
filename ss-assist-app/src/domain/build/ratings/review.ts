@@ -324,7 +324,7 @@ export function reviewRating({ read: source, set, edits, settings, cases: given,
   const known = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
   const noBase = [...known, ...chargesWithNoPrice(spec, set, known)];
   const names = chargeNames(spec, [...noBase, ...spec.covers].map(({ name }) => name));
-  const charges = chargesThatRefer(names, spec.covers, prepared?.groups);
+  const charges = chargesThatRefer(names, spec, prepared?.groups);
   const unpriced = [...noBase, ...charges];
   const noPrice = unpricedViews(unpriced, { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   // A cover of the rating has its own text from its cells.
