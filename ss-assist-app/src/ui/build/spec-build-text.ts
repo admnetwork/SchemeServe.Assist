@@ -7,7 +7,7 @@ import { CORRECTION_TEXT } from "./SpecCorrection";
 
 export const SPEC_BUILD_TEXT = {
   statusLabel: "State of the build",
-  noPlan: "No plan yet. Load a reference scheme first if you want one, then make the page plan.",
+  noPlan: "No plan yet. Load a reference scheme first if you want one, then build.",
   dividing: "The model finds the sections of the specification.",
   // Before the plan, for a specification with no heading.
   listing: (done: number, of: number, atWork = "") => `Assist lists the questions in the text of each section, for the page plan: ${plural(done, "section", "sections")} of ${of} complete${atWork}.`,

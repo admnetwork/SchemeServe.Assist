@@ -266,13 +266,13 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // A step that reads the questions can start only when no other step runs.
   const afterQuestions = (isRead: boolean, isWorking: boolean, isStopped: boolean, count: number): PartState =>
     isWorking ? { state: "working" } : isRead ? (isStopped ? { state: "stopped" } : { state: "built", count }) : { state: ruled.isReady ? "start" : "later" };
-  const ruleState: PartState = ruled.withoutRules ? { state: "none" } : afterQuestions(match.groups.length > 0, match.work !== undefined, match.canGoOn, facts.rules);
+  const ruleState: PartState = ruled.withoutRules ? { state: "out" } : afterQuestions(match.groups.length > 0, match.work !== undefined, match.canGoOn, facts.rules);
   const hasRates = scheme.parts.some(({ kind, sectionIds }) => kind === "rating" && sectionIds !== null && sectionIds.length > 0);
   const partStates: Record<SchemePartKind, PartState> = {
     questions: work !== undefined ? { state: "working" } : plan === undefined ? { state: "start" } : ruled.isReady ? { state: "built", count: openSuggestions(spec) } : { state: "stopped" },
     rules: ruleState,
     endorsements: ruleState.state === "built" ? { state: "built", count: 0 } : ruleState.state === "start" ? { state: "later" } : ruleState,
-    rating: ratings.withoutRatings || !hasRates ? { state: "none" } : afterQuestions(rates.read !== undefined, rates.work !== undefined, rates.canGoOn, facts.rates),
+    rating: ratings.withoutRatings ? { state: "out" } : !hasRates ? { state: "none" } : afterQuestions(rates.read !== undefined, rates.work !== undefined, rates.canGoOn, facts.rates),
     documents: build === undefined || !ruled.isReady ? { state: "later" } : { state: "built", count: facts.documents },
   };
   const partActions: Record<SchemePartKind, PartActions> = {
@@ -325,7 +325,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
               )}
               <p className="compare__note">{needsSections ? SPEC_PLAN_TEXT.makeNoteDivide : SPEC_PLAN_TEXT.makeNote}</p>
               <div className="export-row">
-                <button type="button" className={plan === undefined ? "primary-button primary-button--small" : "small-button"} disabled={off} onClick={next(spec.makePlan)}>
+                <button type="button" className="small-button" disabled={off} onClick={next(spec.makePlan)}>
                   {plan === undefined && planProblems.length === 0 ? SPEC_PLAN_TEXT.make : SPEC_PLAN_TEXT.again}
                 </button>
                 {reading && <span className="mapping-row__source">{HAND_OVER_TEXT.reading}</span>}

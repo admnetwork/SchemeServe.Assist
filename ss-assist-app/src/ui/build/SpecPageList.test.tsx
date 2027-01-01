@@ -152,7 +152,7 @@ it("gives Context the sections with their state, and opens the text of a section
   cleanup();
   render(<SpecInContext context={context} />);
   expect(screen.getByRole("region", { name: "Text of 1. Proposer" }).textContent).toBe(context.sections[0]!.text);
-  expect(screen.getByRole("button", { name: /^4\. Notes for the team/ }).textContent).toContain("On no page");
+  expect(screen.getByRole("button", { name: /^4\. Notes for the team/ }).textContent).toContain("No question");
 });
 
 it("keeps the content of 40 closed pages out of the page", async () => {

@@ -68,6 +68,6 @@ it("stops at the questions when the plan fails, and makes no later call", async 
   const api = await open({ plan: () => modelFailure() });
   press(SCHEME_PLAN_TEXT.all);
   await waitFor(() => expect(card().getByRole("status").textContent).toBe(SCHEME_PLAN_TEXT.stoppedAt(names.questions)));
-  expect(api.bodies("build-section")).toEqual([]);
+  expect(api.bodies("build-page")).toEqual([]);
   expect(api.bodies("build-rules")).toEqual([]);
 });

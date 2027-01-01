@@ -9,8 +9,9 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 // The plan of the whole scheme (slice 11): each part that Assist builds, its sections, and its state. It shows before the first model call, and
 // it stays at the top of the build. The person builds everything, or one part at a time.
 
+// - none: the specification has nothing for the part. out: the person chose the import without the part.
 // - later: the part needs the questions of the build first. open: the part is built, and count decisions wait for the person.
-export type PartState = { state: "start" | "later" | "working" | "stopped" | "none" } | { state: "built"; count: number };
+export type PartState = { state: "start" | "later" | "working" | "stopped" | "none" | "out" } | { state: "built"; count: number };
 // go is absent when the page has no place for the part yet. build is absent when the part does not start by itself.
 export type PartActions = { build?: () => void; go?: () => void };
 
@@ -28,7 +29,7 @@ export const SCHEME_PLAN_TEXT = {
   names: { questions: "Questions", rules: "Rules and warnings", endorsements: "Endorsements", rating: "Rating", documents: "Documents" } satisfies Record<SchemePartKind, string>,
   build: (name: string) => `Build: ${name}`,
   go: (name: string) => `Go to: ${name}`,
-  states: { start: "Ready to build", later: "After the questions", working: "Assist works on it", stopped: "Not complete", none: "Nothing found" },
+  states: { start: "Ready to build", later: "After the questions", working: "Assist works on it", stopped: "Not complete", none: "Nothing found", out: "Not in the import" },
   built: (count: number) => (count === 0 ? "Built" : `Built, ${plural(count, "decision", "decisions")} for you`),
   sections: (name: string, count: number) => `the sections for ${name} (${count})`,
   documents: { statement: "Statement of Fact", schedule: "Policy Schedule" },
@@ -68,7 +69,7 @@ export function SchemePlanCard({ plan, sections, states, actions, all, off, onAd
     </ul>
   );
   const isStarted = states.questions.state !== "start";
-  const isLeft = Object.values(states).some(({ state }) => state !== "built" && state !== "none");
+  const isLeft = Object.values(states).some(({ state }) => !["built", "none", "out"].includes(state));
   const isPlanned = plan.parts.some(({ kind, sectionIds }) => kind === "questions" && sectionIds !== null);
   return (
     <section className="export-card" aria-labelledby={id} data-scheme-plan="">

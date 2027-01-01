@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { schemePlan, type SchemePartKind } from "../../domain/build/scheme-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { SpecContext } from "../../jobs/build/spec-context";
 import { Chevron } from "../icons";
@@ -13,7 +14,9 @@ export const SPEC_TEXT = {
   list: "Sections of the specification in Context",
   states: { done: "Built", part: "Built in part", out: "Not built", running: "In progress", waiting: "Waiting", failed: "Failed" },
   notStarted: "Not started",
-  onNoPage: "On no page",
+  // A section with no question of its own. The word says which part of the scheme it is for.
+  partOf: { questions: "", rules: "For the rules", endorsements: "For the endorsements", rating: "For the rating", documents: "For the documents" } satisfies Record<SchemePartKind, string>,
+  noQuestion: "No question",
   textOf: (title: string) => `Text of ${title}`,
 } as const;
 
@@ -57,9 +60,11 @@ export function SpecInContext({ context: { source, sections, states, isBuilding,
   const row = useRef<HTMLLIElement>(null);
   // jsdom has no scrollIntoView. The focus stays on the button of the person.
   useEffect(() => row.current?.scrollIntoView?.({ block: "nearest" }), [open]);
+  const parts = useMemo(() => schemePlan(sections).parts, [sections]);
+  const partOf = (id: string) => parts.find(({ sectionIds }) => sectionIds?.includes(id) ?? false)?.kind;
   const stateText = (id: string) => {
     const state = states.get(id);
-    return state === undefined ? (states.size === 0 ? "" : SPEC_TEXT.onNoPage) : state === "waiting" && !isBuilding ? SPEC_TEXT.notStarted : SPEC_TEXT.states[state];
+    return state === undefined ? (states.size === 0 ? "" : SPEC_TEXT.partOf[partOf(id) ?? "questions"] || SPEC_TEXT.noQuestion) : state === "waiting" && !isBuilding ? SPEC_TEXT.notStarted : SPEC_TEXT.states[state];
   };
   return (
     <SpecPicturesProvider pictures={source.read.pictures}>

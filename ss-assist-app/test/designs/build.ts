@@ -1,5 +1,6 @@
 import { fireEvent } from "@testing-library/dom";
 import { json, type FetchHandler } from "../fake-fetch";
+import E4_SPEC from "../../eval/e4/specification.txt?raw";
 import { addColumns, addPage, addQuestion, addTable, planReply, questionsReply, sectionReply, startsReply, type ActBody, type SectionReplyJson } from "../spec-build";
 import type { BoardState } from "./board";
 import { press, proposal, tick } from "./steps";
@@ -107,6 +108,8 @@ const compareOne = async () => {
 
 export const BUILD_BOARDS: Record<string, BoardState> = {
   A03Drop: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act() }, steps: [open] },
+  // The plan of the whole scheme, before the first model call.
+  A03Scheme: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act() }, steps: [open, dropOf(E4_SPEC)] },
   A03Plan: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act() }, steps: [open, drop, plan] },
   A03: { ...board, answers: { "POST /apps/assist/api/act": act({ hold: ["6. Claims history", "7. Declarations"] }) }, steps: [open, drop, plan, build(/6 of 7/)] },
   A03Failed: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act({ fail: ["5. Employers' liability"] }) }, steps: [open, drop, plan, build(/The build ended|not complete/)] },

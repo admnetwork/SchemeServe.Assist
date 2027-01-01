@@ -1427,13 +1427,29 @@
   margin-left: 0;
 }
 
-.scheme-plan__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.scheme-plan__part {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
 }
 
-.scheme-plan__head .build-item__name {
-  flex: 1 1 160px;
+.scheme-plan__part > .small-button {
+  align-self: flex-start;
+}
+
+.scheme-plan__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(150px, auto);
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.scheme-plan__head .small-button {
+  justify-self: end;
+}
+
+@container (max-width: 420px) {
+  .scheme-plan__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
