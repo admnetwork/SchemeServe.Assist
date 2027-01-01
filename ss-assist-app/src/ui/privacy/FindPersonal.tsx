@@ -8,10 +8,15 @@ import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
 import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { BUILD_TEXT } from "../../jobs/build/build-words";
+import { EnvTag } from "../EnvTag";
+import { JobIcon } from "../icons";
 import { FILE_VIEWER_TEXT, ViewButton, type UseEdits } from "../parts/FileViewer";
 import { dropQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
+import { PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -24,8 +29,9 @@ import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type Pers
 // model, and starts the search. The result never says that Assist found each value, because code cannot prove that.
 
 const TEXT = {
+  drop: "Drop a document here",
   lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document. Then it makes a clean copy with made-up values, and you review it.",
-  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
+  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose or drop it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
   canMiss: "Assist reads no images. Assist can miss a value. Read the document yourself before you share it.",
@@ -74,6 +80,16 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   // True after the download of the clean copy, until the person changes a decision.
   const [isDownloaded, setIsDownloaded] = useState(false);
   const leaving = useLeave();
+  const [firstOnly, setFirstOnly] = useState(false);
+  // One document at a time, as with the file button.
+  const takeFiles = (files: FileList | null) => {
+    const file = files?.[0];
+    if (isReading || file === undefined) return;
+    setFirstOnly(files!.length > 1);
+    void useFile(file);
+  };
+  const { over, zone } = useDropZone(takeFiles);
+  const input = useRef<HTMLInputElement>(null);
   const hasList = run !== null && (run.status === "working" || run.parts.some(({ state }) => state === "answered"));
   // Before a search, a file is quick to add again. A text of the person is not.
   // Edits of the file viewer count as a text that the person typed (slice 19 Task 26).
@@ -95,58 +111,84 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);
   return (
-    <section className="export-card" aria-labelledby={`${id}-title`} data-clarity-mask="true">
-      <h2 id={`${id}-title`} className="export-card__title">
-        Sanitise data
-      </h2>
-      <p>{TEXT.lead}</p>
+    <article className="proposal export-panel personal" data-clarity-mask="true">
+      <PanelHeader>
+        <h1 id={`${id}-title`} className="proposal__title" tabIndex={-1}>
+          Sanitise data
+        </h1>
+        <EnvTag environment={session.identity.environment} />
+      </PanelHeader>
+      <p className="compare__lead">{TEXT.lead}</p>
       {document === null ? (
         <>
-          <label htmlFor={`${id}-file`}>Document file</label>
-          <input
-            id={`${id}-file`}
-            type="file"
-            accept={`.txt,.md,.pdf,.docx,text/plain,text/markdown,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}`}
-            aria-describedby={`${id}-kinds`}
-            disabled={isReading}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void useFile(file);
-              event.target.value = "";
-            }}
-          />
-          <p id={`${id}-kinds`} className="synthetic__hint">{TEXT.kinds}</p>
-          <label htmlFor={`${id}-text`}>Text of the document</label>
-          <textarea id={`${id}-text`} className="synthetic__text" rows={8} value={pasted} disabled={isReading} onChange={(event) => setPasted(event.target.value)} />
-          <div className="export-row">
-            <button
-              type="button"
-              className="small-button"
-              disabled={isReading || pasted.trim() === ""}
-              onClick={() => {
-                usePasted(pasted);
-                setPasted("");
+          <div
+            role="group"
+            aria-label="Document drop"
+            className={["submission-drop__zone import-drop", over && "submission-drop__zone--over", refusal !== null && "submission-drop__zone--refused"].filter(Boolean).join(" ")}
+            {...zone}
+          >
+            <span className="import-drop__icon">
+              <JobIcon name="page" size={32} />
+            </span>
+            <span className="submission-drop__title">{TEXT.drop}</span>
+            <div className="submission-drop__buttons">
+              <button type="button" className="small-button import-drop__button" disabled={isReading} aria-describedby={`${id}-kinds`} onClick={() => input.current?.click()}>
+                Choose a file
+              </button>
+            </div>
+            <label htmlFor={`${id}-file`} className="visually-hidden">
+              Document file
+            </label>
+            <input
+              id={`${id}-file`}
+              ref={input}
+              type="file"
+              accept={`.txt,.md,.pdf,.docx,text/plain,text/markdown,${CONVERT_MIME.pdf},${CONVERT_MIME.docx}`}
+              aria-describedby={`${id}-kinds`}
+              disabled={isReading}
+              hidden
+              onChange={(event) => {
+                takeFiles(event.target.files);
+                event.target.value = "";
               }}
-            >
-              Use this text
-            </button>
+            />
+            <p id={`${id}-kinds`} className="submission-drop__small">{TEXT.kinds}</p>
+            {isReading && <WorkingLine text="Assist is reading the file" />}
+            {refusal !== null && (
+              <p role="alert" className="error">
+                {refusalText(refusal)}
+              </p>
+            )}
           </div>
-          {isReading && <WorkingLine text="Assist is reading the file" />}
-          {refusal !== null && (
-            <p role="alert" className="error">
-              {refusalText(refusal)}
-            </p>
-          )}
+          <section className="export-card" aria-labelledby={`${id}-title`}>
+            <label htmlFor={`${id}-text`}>Text of the document</label>
+            <textarea id={`${id}-text`} className="synthetic__text" rows={8} value={pasted} disabled={isReading} onChange={(event) => setPasted(event.target.value)} />
+            <div className="export-row">
+              <button
+                type="button"
+                className="primary-button primary-button--small"
+                disabled={isReading || pasted.trim() === ""}
+                onClick={() => {
+                  setFirstOnly(false);
+                  usePasted(pasted);
+                  setPasted("");
+                }}
+              >
+                Use this text
+              </button>
+            </div>
+          </section>
         </>
       ) : (
-        <>
+        <section className="export-card" aria-labelledby={`${id}-title`}>
+          {firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
           <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={askRemove} edits={edits} line={line} />
           {/* The decisions are about one text, so an edited text starts with none. */}
           <Found key={document.text} document={document} run={run} line={line} onDownloaded={setIsDownloaded} />
-        </>
+        </section>
       )}
       <LeaveBox leaving={leaving} />
-    </section>
+    </article>
   );
 }
 
@@ -183,7 +225,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, edit
       <div className="export-row" onFocus={() => (hasFocus.current = true)} onBlur={() => (hasFocus.current = false)}>
         {/* The button stays in its place during the run, and "Stop" is another button. So two presses never do the opposite. */}
         {(isOpen || isWorking) && (
-          <button key="send" type="button" className="small-button" aria-disabled={isWorking} onClick={guarded(() => !isWorking && onFind())}>
+          <button key="send" type="button" className="primary-button primary-button--small" aria-disabled={isWorking} onClick={guarded(() => !isWorking && onFind())}>
             {run === null || (isWorking && !run.isAgain) ? "Send the original text and find" : SEND_AGAIN}
           </button>
         )}

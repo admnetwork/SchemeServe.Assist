@@ -90,6 +90,48 @@ describe("before the press", () => {
   });
 });
 
+describe("the drop area", () => {
+  const zone = () => panel().getByRole("group", { name: "Document drop" });
+
+  it("takes a file that the person drops, with the rules of the file button", async () => {
+    const api = server(() => list());
+    await open(api);
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("quote.json", "{}")] } });
+    expect((await panel().findByRole("alert")).textContent).toMatch(/cannot read this kind of file/);
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("proposal.md", TEXT)] } });
+    expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
+    expect(acts(api)).toHaveLength(0);
+  });
+
+  it("takes only the first of two files, and says so", async () => {
+    await open(server(() => list()));
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("proposal.md", TEXT), file("other.md", "Another text.")] } });
+    expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
+    expect(panel().getByText("Assist read only the first file.")).toBeTruthy();
+  });
+
+  it("does nothing for a drop during the read of another file", async () => {
+    await open(server(() => list()));
+    const held = deferred<string>();
+    const first = file("first.md", TEXT);
+    first.text = () => held.promise;
+    first.arrayBuffer = async () => new TextEncoder().encode(await held.promise).buffer as ArrayBuffer;
+    fireEvent.drop(zone(), { dataTransfer: { files: [first] } });
+    expect(await panel().findByText(/Assist is reading the file/)).toBeTruthy();
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("second.md", "Another text."), file("third.md", "A text.")] } });
+    await act(async () => held.resolve(TEXT));
+    expect(await panel().findByText(/^first\.md/)).toBeTruthy();
+    expect(panel().queryByText("Assist read only the first file.")).toBeNull();
+  });
+
+  it("does nothing for a drop with no file", async () => {
+    await open(server(() => list()));
+    fireEvent.drop(zone(), { dataTransfer: { files: [] } });
+    expect(panel().queryByRole("alert")).toBeNull();
+    expect(zone()).toBeTruthy();
+  });
+});
+
 // Slice 19 Task 26: "Use edits" of the file viewer.
 describe("the edited text of the document", () => {
   it("asks before Remove and before a leave drop used edits, also with no list", async () => {
@@ -318,7 +360,7 @@ describe("images and short lists", () => {
     await open(server(() => list()));
     const input = panel().getByLabelText("Document file");
     const notice = document.getElementById(input.getAttribute("aria-describedby")!)!;
-    expect(notice.textContent).toMatch(/A DOCX file goes to the Assist Worker when you choose it/);
+    expect(notice.textContent).toMatch(/A DOCX file goes to the Assist Worker when you choose or drop it/);
     expect(notice.textContent).toMatch(/Assist reads no images/);
   });
 

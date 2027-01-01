@@ -6,16 +6,20 @@ import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type No
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
+import { closeNoteQuestion } from "../../jobs/leave";
+import { noteMicrophoneOffReason } from "../../jobs/off";
 import { numberText } from "../../jobs/case/find-format";
+import { Banner, type BannerKind } from "../parts/Banner";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
+import { LeaveBox } from "../parts/LeaveBox";
 import { useGrow } from "../useGrow";
-import { MicrophoneButton, MicrophoneLine } from "../voice/Microphone";
+import { MicrophoneButton, MicrophoneLine, MicrophoneOff } from "../voice/Microphone";
 import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "../../jobs/notes/save-note";
+import { SAVE_NOTE_TEXT, saveNote, type NotesFile, type SaveNoteResult } from "../../jobs/notes/save-note";
 import type { Editing, Notes } from "./useNotes";
 import { useUnloadAsk } from "./useUnloadAsk";
 
@@ -28,8 +32,8 @@ const NEAR_LIMIT = NOTE_LIMIT - 1000;
 
 export type NoteVoice = {
   asSpoken: boolean;
-  // Why the microphone cannot start, such as a recording of the message box.
-  off?: string;
+  // The message box records, so the microphone cannot start.
+  messageRecords?: boolean;
   names?: () => readonly string[];
   onRecording: (isOn: boolean) => void;
   // Tests give a double.
@@ -64,8 +68,11 @@ const isTextField = (element: Element | null) => element instanceof HTMLTextArea
 
 const othersOf = (notes: readonly Note[], item: NoteItem) => notes.filter((note) => foldKey(itemKey(note.item)) !== foldKey(itemKey(item)));
 
+// The colour of the result (slice 19 Task 21). Green is only for a save that the read-back proves.
+const SAVE_KIND: Readonly<Record<SaveNoteResult["state"], BannerKind>> = { saved: "all-done", "not-saved": "stop", conflict: "warning", differs: "warning", unknown: "unknown-outcome" };
+
 // offersLoad: the save sent nothing or SchemeServe refused it. The message can ask for a load.
-type Outcome = { message: string; warning: string | null; offersLoad?: boolean };
+type Outcome = { kind: BannerKind; message: string; warning: string | null; offersLoad?: boolean };
 
 // A table that Assist tried to save. isLost: it can have the only copy of the note of another person, so it stays until the
 // person closes the editor.
@@ -133,10 +140,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     return () => void (hold.current = null);
   }, [hold]);
   useEffect(() => {
-    if (!asks) return;
-    // The chat asked, and the person can be in the message box. Enter or Space there must not press a button.
     if (asksForDraft) top.current?.scrollIntoView?.({ block: "start" });
-    else keep.current?.focus();
   }, [asks, asksForDraft]);
 
   // The button of the save or of the load is off or gone then, so the browser puts the focus on the page.
@@ -149,6 +153,11 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
   }, [work]);
   useUnloadAsk(canLose);
+  // A load can prove the save while the question is open. Nothing is lost then, so the question goes.
+  const { stay } = notes;
+  useEffect(() => {
+    if (asks && !canLose) stay();
+  }, [asks, canLose, stay]);
 
   const items: SchemeItems | undefined = notes.scheme?.items.schemeId === schemeId ? notes.scheme.items : undefined;
   const { load } = notes;
@@ -186,7 +195,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     const note: Note = { item, name: shortItemName(name), text: draft, author, savedAt: savedAtText(new Date()) };
     try {
       const result = await saveNote({ api: notes.api, items, opened: base, note });
-      setOutcome({ message: result.message, warning: result.warning, offersLoad: result.state === "not-saved" });
+      setOutcome({ kind: SAVE_KIND[result.state], message: result.message, warning: result.warning, offersLoad: result.state === "not-saved" });
       const differed = result.state === "differs";
       const file = "file" in result ? result.file : null;
       if (file) setFiles((before) => [...before, { file, isLost: differed, isDownloaded: false }]);
@@ -198,7 +207,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       } else if (result.state === "conflict") setConflict({ current: result.current });
       else if (result.state !== "not-saved") setMustLoad(true);
     } catch {
-      setOutcome({ message: SAVE_NOTE_TEXT.readBackFailed, warning: null });
+      setOutcome({ kind: "unknown-outcome", message: SAVE_NOTE_TEXT.readBackFailed, warning: null });
       setMustLoad(true);
     } finally {
       hasResult.current = true;
@@ -214,7 +223,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     setWork(null);
     // Another load replaced this one, or the load failed. The person can load again.
     if (result === null || items === undefined) return;
-    if (!result.ok) return setOutcome({ message: result.message, warning: null });
+    if (!result.ok) return setOutcome({ kind: "stop", message: result.message, warning: null });
     const current = noteOf(result.notes, item, items) ?? null;
     const hadSave = mustLoad;
     setMustLoad(false);
@@ -222,7 +231,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     const hasMine = hadSave && current !== null && boxText(current) === text;
     const isAsSent = hadSave && wanted !== null && sameNotes(result.notes, wanted);
     const isOtherLost = hadSave && wanted !== null && !sameNotes(othersOf(result.notes, item), othersOf(wanted, item));
-    const say = (message: string) => setOutcome({ message: isOtherLost ? `${message}\n${NOTE_TEXT.lost}` : message, warning: result.warning });
+    const say = (message: string, kind: BannerKind = "warning") => setOutcome({ kind, message: isOtherLost ? `${message}\n${NOTE_TEXT.lost}` : message, warning: result.warning });
     // The last file is the table of this save.
     if (isAsSent) setFiles((before) => before.slice(0, -1));
     else if (hadSave && wanted !== null && (differed || hasMine || isOtherLost)) {
@@ -231,7 +240,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (hasMine) {
       setBase(current);
       setIsFromChat(false);
-      say(isAsSent ? NOTE_TEXT.wasSaved : NOTE_TEXT.mine);
+      if (isAsSent) say(NOTE_TEXT.wasSaved, "all-done");
+      else say(NOTE_TEXT.mine);
     } else if (sameNotes(current === null ? [] : [current], base === null ? [] : [base])) {
       if (hadSave) say(NOTE_TEXT.notSaved);
       else if (outcome !== null) say(NOTE_TEXT.loaded);
@@ -260,9 +270,10 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     setFiles((before) => before.map((entry) => (entry === chosen ? { ...entry, isDownloaded: true } : entry)));
   };
   const isSaving = work === "save";
-  const leaveText = hasFile ? (hasText ? NOTE_TEXT.leaveBoth : NOTE_TEXT.leaveFile) : NOTE_TEXT.leave;
+  const question = asks ? closeNoteQuestion({ hasText, hasFile }) : undefined;
   const isNear = draft.length > NEAR_LIMIT;
-  const off = voice?.off ?? (work === null ? undefined : NOTE_TEXT.saving);
+  const messageRecords = voice?.messageRecords === true;
+  const off = noteMicrophoneOffReason({ messageRecords, noteWorks: work === null ? undefined : isSaving ? "save" : "load" });
   return (
     <section ref={top} className="note-editor" aria-label={`Note on ${itemText(item)}`} data-clarity-mask="true">
       <div className="note-editor__head">
@@ -275,17 +286,24 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       </div>
       <p className="note-text__meta">{name}</p>
       <p className="note-text__meta">{NOTE_TEXT.why}</p>
-      {asks && (
-        <div role="group" aria-label={NOTE_TEXT.ask} className="import-close">
-          <h3 className="export-card__label">{NOTE_TEXT.ask}</h3>
-          {(hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
-          {hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
+      {/* The person pressed Close or another note. The shared box asks (slice 19 Task 21). */}
+      <LeaveBox leaving={{ question: asksForDraft ? undefined : question, stay: notes.stay, leave: notes.leave, close: notes.stay }} />
+      {/* The chat asked, and the person can be in the message box. Enter or Space there must not press a button, so this question
+          takes no focus and stays in the page. */}
+      {asksForDraft && question && (
+        <div role="group" aria-label={question.title} className="import-close">
+          <h3 className="export-card__label">{question.title}</h3>
+          {question.lines.map((line) => (
+            <p key={line} className="compare__note">
+              {line}
+            </p>
+          ))}
           <div className="export-row">
-            <button type="button" className="small-button" onClick={notes.leave}>
-              {leaveText}
+            <button ref={keep} type="button" className="primary-button primary-button--small" onClick={notes.stay}>
+              {question.stay}
             </button>
-            <button ref={keep} type="button" className="small-button" onClick={notes.stay}>
-              {NOTE_TEXT.keep}
+            <button type="button" className="small-button" onClick={notes.leave}>
+              {question.leave}
             </button>
           </div>
         </div>
@@ -321,11 +339,13 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
           {`${numberText(draft.length)} of ${numberText(NOTE_LIMIT)} characters`}
         </p>
       )}
+      {/* While the note saves, the box of Confirm shows the same words. */}
+      {voice && <MicrophoneOff dictation={dictation} off={off} isHidden={!messageRecords} />}
       {voice && <MicrophoneLine dictation={dictation} input={input} asSpoken={voice.asSpoken} note="" />}
       {/* The status element stays in the page, so a screen reader announces each result. */}
       <div ref={result} role="status" tabIndex={-1} className="note-editor__result">
-        {outcome && <p className="note-message">{outcome.message}</p>}
-        {outcome?.warning && <p className="note-message">{outcome.warning}</p>}
+        {outcome && <Banner kind={outcome.kind} message={outcome.message} isLive={false} />}
+        {outcome?.warning && <Banner kind="warning" message={outcome.warning} isLive={false} />}
       </div>
       {conflict !== null && (
         <div className="export-row">

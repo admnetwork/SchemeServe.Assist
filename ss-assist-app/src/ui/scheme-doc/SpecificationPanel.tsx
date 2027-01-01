@@ -7,9 +7,13 @@ import { plainOf, type MarkdownBlock } from "../../domain/office/markdown";
 import { BUILD_TEXT, buildVersion } from "../../domain/scheme-doc/build-layout";
 import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
+import { readSchemeAgainQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import { EnvTag } from "../EnvTag";
+import { Chevron } from "../icons";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { ViewButton } from "../parts/FileViewer";
+import { LeaveBox } from "../parts/LeaveBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -19,7 +23,7 @@ import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
 import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { BuildList } from "./BuildList";
-import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
+import { goToOpen, hasInsurerDecisions, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
 import "./specification.css";
 import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
 import { useSpecification } from "./useSpecification";
@@ -52,10 +56,6 @@ export const SPEC_TEXT = {
   view: { md: "View Markdown", docx: "View DOCX" },
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
-  // Before a new read, when the summary has edits or runs.
-  ask: (count: number) => `A new read drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
-  askRun: "The summary runs now. A new read stops it and drops the answers that came.",
-  askRead: "Read again and drop the summary",
   askKeep: "Keep the summary",
   noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `${author === "" ? "" : `, by ${author}`}, ${date}, in “${section}”`,
   // left is the number of the items of the section that do not show. The rows of the last item can also be left.
@@ -119,10 +119,6 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const isEmpty = build?.questions === 0;
   const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
   const isWriting = summary.run?.status === "working";
-  const losesWork = edits > 0 || isWriting;
-  const [asks, setAsks] = useState(false);
-  // The question goes away with its reason, and it comes back only after a press.
-  if (asks && !losesWork) setAsks(false);
   // A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out gives other facts, so it drops the summary.
   const [pending, setPending] = useState<{ make: () => void; asker: Asker; losesDecisions: boolean; losesSummary: boolean }>();
   const answer = (change?: () => void) => {
@@ -162,15 +158,26 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     if (place) setGoal({ ...place, isItem: kind !== "note" });
   };
   const readScheme = () => {
-    // The button goes away with its question.
-    if (asks) focusTitle(heading.current);
-    setAsks(false);
     setPending(undefined);
     setDropped(false);
     // The next document does not have the places of this one.
     setGoal(undefined);
     void read();
   };
+  const leaving = useLeave();
+  const offNow = useRef(off);
+  offNow.current = off;
+  // A download has the summary with its edits. No download has the decisions for one insurer.
+  const isDownloaded = !isWriting && !isUnsent(summary.summary, insurerFile?.document ?? build?.document);
+  const readQuestion = readSchemeAgainQuestion({ summary: hasSummary && !isDownloaded ? { edits, running: isWriting } : undefined, decisions: hasInsurerDecisions(version.choices) });
+  const askRead = () =>
+    leaving.ask(internal && readQuestion, () => {
+      // Other work can start while the question is open.
+      if (offNow.current !== undefined) return;
+      // "Read again" is off during the read, so it cannot keep the focus.
+      if (internal && readQuestion) focusTitle(heading.current);
+      readScheme();
+    });
   const isReading = state.status === "reading";
   useUnsent((!isEmpty && isUnsent(summary.summary, insurerFile?.document ?? build?.document)) || isWriting, onUnsent);
   useEffect(() => focusTitle(heading.current), []);
@@ -214,13 +221,14 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         </h1>
         <EnvTag environment={session.identity.environment} />
       </PanelHeader>
+      <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(heading.current)} />
       {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">
-        Version: {VERSION_TEXT[scheme.version]}. Reader: {isBuild ? BUILD_TEXT.reader : version.isInsurer ? `${version.own?.version.insurer.name ?? INSURER_TEXT.readers.insurer}.` : INTERNAL_TEXT}
+        Version: {VERSION_TEXT[scheme.version]}. Reader: {isBuild ? BUILD_TEXT.reader : `${version.isInsurer ? (version.own?.version.insurer.name ?? INSURER_TEXT.readers.insurer) : INSURER_TEXT.readers.internal}.`}
       </p>
       <div className="export-row">
-        <button type="button" className="small-button" data-control="read" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
+        <button type="button" className={state.status === "ready" ? "small-button" : "primary-button primary-button--small"} data-control="read" disabled={readOff} aria-disabled={readOff} onClick={askRead}>
           {state.status === "ready" ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -229,26 +237,6 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           </button>
         )}
       </div>
-      {asks && losesWork && !isReading && (
-        <div role="alert" className="spec__ask">
-          <p>{[isWriting && SPEC_TEXT.askRun, edits > 0 && SPEC_TEXT.ask(edits)].filter(Boolean).join(" ")}</p>
-          <div className="export-row">
-            <button type="button" className="small-button" disabled={readOff} onClick={readScheme}>
-              {SPEC_TEXT.askRead}
-            </button>
-            <button
-              type="button"
-              className="small-button"
-              onClick={() => {
-                setAsks(false);
-                focusBack("read");
-              }}
-            >
-              {SPEC_TEXT.askKeep}
-            </button>
-          </div>
-        </div>
-      )}
       {off && <p className="compare__note">{SPEC_TEXT.off[off]}</p>}
       {isReading && <WorkingLine text={state.progress ? `${SPEC_TEXT.reading} ${state.progress.done} of ${state.progress.total} reads are done.` : SPEC_TEXT.reading} startedAt={state.startedAt} />}
       {isReading && state.wait !== undefined && <p className="compare__note">{state.wait}</p>}
@@ -286,12 +274,13 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
             </div>
           )}
           <div className={insurerFile === undefined ? "spec__send" : "spec__send spec__send--stays"}>
+            {!isBuild && !version.isInsurer && <p className="export-panel__flag export-panel__flag--warning">{INTERNAL_TEXT}</p>}
             <div className="export-row">
               {(["md", "docx"] as const).map((extension) => (
                 <button
                   key={extension}
                   type="button"
-                  className="small-button"
+                  className={extension === "docx" ? "primary-button primary-button--small" : "small-button"}
                   disabled={isWriting || waits || isEmpty}
                   // A button that is off loses the focus. So this one stays on while Assist makes the file, and a press then does nothing.
                   aria-disabled={file.kind === "making" || undefined}
@@ -341,11 +330,20 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
 
 const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps", "build", "build-limits"]);
 
-function Document({ document: { sections, notes, forInsurer, layers }, goal, onGo, buildList }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void; buildList?: ReactNode }) {
+function Document({ document: { sections, notes, forInsurer, layers: ofBuild }, goal, onGo, buildList }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void; buildList?: ReactNode }) {
+  const layers = ofBuild ?? forInsurer?.layers ?? LAYER_TEXT;
   return (
     <>
+      {/* Each part has the name of its mark only. */}
+      <div className="spec__layers">
+        {[...new Set(sections.map(({ layer }) => layer))].map((layer) => (
+          <p key={layer} className="spec__layer">
+            <span className={`spec__mark spec__mark--${layer}`}>{layers[layer].name}</span> {layers[layer].what}
+          </p>
+        ))}
+      </div>
       {sections.map((section) => (
-        <Section key={section.id} section={section} layers={layers ?? forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined} actions={section.id === "build-limits" ? buildList : undefined}>
+        <Section key={section.id} section={section} mark={layers[section.layer].name} goal={goal?.section === section.id ? goal : undefined} actions={section.id === "build-limits" ? buildList : undefined}>
           {section.id === "note-list" && notes.length > 0 ? <NoteList notes={notes} onGo={onGo} /> : undefined}
         </Section>
       ))}
@@ -368,7 +366,7 @@ const NoteList = ({ notes, onGo }: { notes: readonly NotePlace[]; onGo: (goal: G
 );
 
 // children take the place of the entries. actions stand before them.
-function Section({ section, layers, goal, actions, children }: { section: SpecSection; layers: typeof LAYER_TEXT; goal?: Goal; actions?: ReactNode; children?: ReactNode }) {
+function Section({ section, mark, goal, actions, children }: { section: SpecSection; mark: string; goal?: Goal; actions?: ReactNode; children?: ReactNode }) {
   const { id, title, layer, unit, lead, entries } = section;
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(OPEN_AT_START.has(id));
@@ -407,14 +405,15 @@ function Section({ section, layers, goal, actions, children }: { section: SpecSe
   const itemsIn = (part: readonly SpecEntry[]) => part.reduce((sum, { items }) => sum + items, 0);
   return (
     <section ref={box} className="export-card" aria-label={title}>
-      <h2 className="export-card__title">
-        <button type="button" className="spec__toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => setIsOpen(!isOpen)}>
-          {sectionTitle(section)}
-        </button>
-      </h2>
-      <p className="spec__layer">
-        <span className={`spec__mark spec__mark--${layer}`}>{layers[layer].name}</span> {layers[layer].what}
-      </p>
+      <div className="spec__head">
+        <h2 className="export-card__title">
+          <button type="button" className="spec__toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => setIsOpen(!isOpen)}>
+            <Chevron open={isOpen} />
+            {sectionTitle(section)}
+          </button>
+        </h2>
+        <span className={`spec__mark spec__mark--${layer}`}>{mark}</span>
+      </div>
       {lead !== undefined && <p>{lead}</p>}
       {isOpen && actions}
       {isOpen && children && (

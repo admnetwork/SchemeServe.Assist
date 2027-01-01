@@ -46,7 +46,7 @@ export function BulkResult({ check, data, environment }: { check: BulkControl; d
           {off !== undefined && !running && <p className="synthetic__hint">{off}</p>}
           <div className="export-row">
             {/* The button stays during the run, so that it keeps the focus. A late press on Stop also cannot start a run. */}
-            <button type="button" className="small-button" disabled={off !== undefined && !running} aria-disabled={running || off !== undefined} onClick={() => !running && start()}>
+            <button type="button" className="primary-button primary-button--small" disabled={off !== undefined && !running} aria-disabled={running || off !== undefined} onClick={() => !running && start()}>
               Check {plural(count, "set", "sets")}
             </button>
             {running && (

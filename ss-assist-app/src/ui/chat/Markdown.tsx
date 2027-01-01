@@ -7,7 +7,7 @@ import { cellsOf, columnsOf, growBlocks, plainText, readInline, type Block, type
 // injection boundary", point 4).
 // While the reply comes in, only the last block and the last row change. Each other one keeps its props, so memo keeps
 // its element.
-// MarkdownFile shows a file with the same elements (slice 19 Task 25). It also has real headings, quotes, italic text, and
+// MarkdownFile shows a file with the same elements (slice 19 Task 25). It also has real headings, italic text, and
 // the marks of markdown-inline.ts. isFile is true there. A change for a file must not change a chat reply.
 
 // The text of a chat reply can have the private characters of literalText. The text of a file stays as it is.

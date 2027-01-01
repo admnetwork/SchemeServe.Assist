@@ -584,7 +584,7 @@ export function ProposalView({
             ))}
           </ul>
         )}
-        <IssueList issues={shownIssues} blocked={blocked} questions={proposal.action.questions.length} />
+        <IssueList issues={shownIssues} blocked={blocked} questions={proposal.action.questions.length} asksNotes={needed !== undefined && !progress} waits={!readOnly && !progress && waitReason !== undefined && offReason === waitReason} />
       </Part>
 
       <Part n={3} title="Change" subtitle={result ? "what was signed off" : "the exact thing to sign off"}>
@@ -880,8 +880,25 @@ function LiveChange() {
   );
 }
 
-// blocked is true when any issue blocks sign-off, also an issue that the list does not show.
-function IssueList({ issues, questions, blocked = issues.some((issue) => issue.blocking) }: { issues: Issue[]; questions: number; blocked?: boolean }) {
+type IssueListProps = {
+  issues: Issue[];
+  questions: number;
+  // True when any issue blocks sign-off, also an issue that the list does not show.
+  blocked?: boolean;
+  // The person must decide about the notes. This question is not in the count of questions.
+  asksNotes?: boolean;
+  // Confirm waits for another reason. Part 3 shows it.
+  waits?: boolean;
+};
+
+// The line when no issue blocks sign-off. It must not say that nothing is left while Confirm is off (slice 19 Task 21).
+function openLine({ questions, asksNotes, waits }: Pick<IssueListProps, "questions" | "asksNotes" | "waits">): string {
+  if (asksNotes) return questions === 0 ? "1 question for you: decide about the notes." : `${questions + 1} questions for you. One is the decision about the notes.`;
+  const none = questions === 0 ? "No questions for you. " : "";
+  return `${none}${waits ? "Confirm is off for now. Part 3 says why." : "No issues block sign-off."}`;
+}
+
+function IssueList({ issues, blocked = issues.some((issue) => issue.blocking), ...open }: IssueListProps) {
   return (
     <>
       {issues.length > 0 && (
@@ -891,11 +908,7 @@ function IssueList({ issues, questions, blocked = issues.some((issue) => issue.b
           ))}
         </ul>
       )}
-      {!blocked && (
-        <p className="proposal-part__text">
-          {questions === 0 ? "No questions for you. No issues block sign-off." : "No issues block sign-off."}
-        </p>
-      )}
+      {!blocked && <p className="proposal-part__text">{openLine(open)}</p>}
     </>
   );
 }

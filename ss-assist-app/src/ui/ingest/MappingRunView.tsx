@@ -41,7 +41,7 @@ function RepairedItem({ fact }: { fact: RepairedFact }) {
 }
 
 // The notes that show before the review: pages not covered, facts that code dropped, each with its quote and value, and
-// the count of texts of the model replies whose broken encoding code repaired.
+// the count of texts of the model replies whose wrong characters code corrected.
 export function MappingRunNotes({ run }: { run: MappingResult }) {
   const notes = runNotes(run);
   if (notes === null) return null;

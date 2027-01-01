@@ -3,7 +3,8 @@
 
 /* The lines above the document stand close together, so that the download buttons are in view after a read. */
 .export-panel.spec {
-  gap: 10px;
+  --panel-gap: 10px;
+  gap: var(--panel-gap);
 }
 
 .spec > .compare__lead,
@@ -31,6 +32,9 @@
 }
 
 .spec__toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: none;
@@ -40,14 +44,55 @@
   cursor: pointer;
 }
 
-.spec__toggle::before {
-  content: "+";
-  display: inline-block;
-  width: 1.2em;
+.spec__toggle > .chevron {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 0.3em;
 }
 
-.spec__toggle[aria-expanded="true"]::before {
-  content: "-";
+/* The title of a part, with the name of its mark at the end of the line. */
+.spec__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+/* What each mark means, one time above the parts. */
+.spec__layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* The gap of a card is the space between its parts. */
+.spec .export-card > :where(p, ul, h3) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* A title is nearer to its own part than to the part above. */
+.spec .export-card > h3 {
+  margin-top: 8px;
+}
+
+.spec .export-card > .spec__control,
+.spec .export-card > .spec__choices {
+  margin: 0;
+}
+
+.spec .export-card > div > :where(h3, h4) {
+  margin: 0 0 6px;
+}
+
+.spec .export-card > div > :where(h3, h4):not(:first-child) {
+  margin-top: 18px;
+}
+
+.spec__choices > .compare__note {
+  margin: 4px 0 0;
 }
 
 .spec__layer {
@@ -140,6 +185,12 @@
   display: block;
   width: 100%;
   box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text);
+  resize: vertical;
   font: inherit;
 }
 
@@ -223,7 +274,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The sheet About of the export tables: whole sentences stand in the column Value. */
-.spec__about td:nth-child(3) {
-  min-width: 220px;
+/* The sheet About of the export tables. Each column wraps, so that the last one is in view. */
+.export-table.spec__about :is(th, td) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
 }

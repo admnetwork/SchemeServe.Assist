@@ -78,6 +78,8 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
   const isSigned = review.isSigned(copy.text);
   // The only copy that a button gives to anyone. isSigned is false while a part has no answer (useCleanCopy.ts).
   const usable = isReady && isSigned ? { copy, file } : null;
+  // The search of the open parts comes first, and its button is then the main one.
+  const mainClass = open.parts.length === 0 ? "primary-button primary-button--small" : "small-button";
   const markdown = (date: Date): FileDocument | undefined => (usable === null ? undefined : markdownDocument(cleanFileName(date, "md"), usable.copy.text, "clean-copy"));
   const save = (extension: "md" | "docx") => {
     const date = new Date();
@@ -86,7 +88,7 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
     review.keepDownload(extension === "md" ? downloadFile(made.name, bytesOf(made), made.type) : downloadFile(cleanFileName(date, extension), cleanDocx(usable.file, date), DOCX_MIME));
   };
   return (
-    <section aria-labelledby={`${id}-title`}>
+    <section className="clean-copy" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`} className="export-card__title">
         Clean copy
       </h3>
@@ -115,7 +117,7 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
       </label>
       <div className="export-row">
         {onUse !== undefined && (
-          <button type="button" className="small-button" disabled={usable === null} onClick={() => usable !== null && onUse(usable.copy)}>
+          <button type="button" className={mainClass} disabled={usable === null} onClick={() => usable !== null && onUse(usable.copy)}>
             {CLEAN_TEXT.use}
           </button>
         )}
@@ -123,7 +125,7 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
           Download Markdown
         </button>
         <ViewButton label="View Markdown" file={() => markdown(new Date())} disabled={usable === null} />
-        <button type="button" className="small-button" disabled={usable === null} onClick={() => save("docx")}>
+        <button type="button" className={onUse === undefined ? mainClass : "small-button"} disabled={usable === null} onClick={() => save("docx")}>
           Download DOCX
         </button>
         <ViewButton

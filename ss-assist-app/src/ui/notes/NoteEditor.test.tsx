@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { inBanner } from "../../../test/banner";
 import { boundSession } from "../../../test/bound-session";
 import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
@@ -108,6 +109,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const STAY = "Stay here";
+const question = () => screen.queryByRole("alertdialog");
+
 describe("the notes of the open scheme", () => {
   it("load one time, and each item shows its state", async () => {
     const core = fakeLookups([lookupOf([makeNote(), makeNote({ item: QUESTION, name: "RoofAge" })])]);
@@ -182,7 +186,7 @@ describe("the save of a note", () => {
     expect(writes(core)).toEqual([]);
     expect(confirm().textContent).toBe("Confirm 1 change on dev");
     fireEvent.click(confirm());
-    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved, "all-done"))).toBeTruthy();
     expect(writes(core)).toEqual(["PUT /datalookups/71"]);
     expect(core.lookups[0].rows[0]).toEqual(expect.arrayContaining(["rule:1234", "New text.", "Test Person", "Refer a thatched roof"]));
     expect(confirm().disabled).toBe(true);
@@ -197,7 +201,7 @@ describe("the save of a note", () => {
     await openRule(ADD_RULE);
     type("The first note.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(core.sent.filter((line) => line.startsWith("POST"))).toEqual(["POST /datalookups/"]);
     expect(core.lookups[0].displayName).toBe(NAME);
   });
@@ -209,7 +213,7 @@ describe("the save of a note", () => {
     expect(box().value).toBe("Lower case.");
     type("New.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(core.lookups[0].rows.map(([key]) => key)).toEqual(["question:RoofAge"]);
   });
 
@@ -220,7 +224,7 @@ describe("the save of a note", () => {
     type("My text.");
     core.lookups[0].rows = lookupOf([makeNote({ text: "Their text.", author: "Third Author" })]).rows;
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.conflict);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.conflict, "warning"));
     return core;
   };
 
@@ -232,7 +236,7 @@ describe("the save of a note", () => {
     expect(writes(core)).toEqual([]);
     press("Keep my text");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(core.lookups[0].rows[0]).toContain("My text.");
   });
 
@@ -268,11 +272,15 @@ describe("the save of a note", () => {
     await openRule();
     type("My text.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(new RegExp(SAVE_NOTE_TEXT.readBackFailed.slice(0, 40)));
+    await within(editor()).findByText(inBanner(new RegExp(`^${SAVE_NOTE_TEXT.readBackFailed.slice(0, 40)}`), "unknown-outcome"));
     expect(confirm().disabled).toBe(true);
     reads = true;
     fireEvent.click(within(editor()).getByRole("button", { name: "Load the notes again" }));
-    expect(await within(editor()).findByText(NOTE_TEXT.wasSaved)).toBeTruthy();
+    // Close during the load asks. The load then proves the save, so the question goes.
+    fireEvent.click(screen.getByRole("button", { name: "Close the note" }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(NOTE_TEXT.wasSaved, "all-done"))).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(writes(core)).toHaveLength(1);
     // The editor and the rule.
     expect(screen.getAllByText("My text.", { selector: ".note-text__body" })).toHaveLength(2);
@@ -285,12 +293,12 @@ describe("the save of a note", () => {
     await openRule();
     type("My text.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.unknown);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.unknown));
     fails = false;
     fireEvent.click(within(editor()).getByRole("button", { name: "Load the notes again" }));
-    await within(editor()).findByText(NOTE_TEXT.notSaved);
+    await within(editor()).findByText(inBanner(NOTE_TEXT.notSaved, "warning"));
     fireEvent.click(confirm());
-    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved))).toBeTruthy();
   });
 
   it("gives the whole table as a file after a refusal", async () => {
@@ -302,6 +310,9 @@ describe("the save of a note", () => {
     type("My text.");
     fireEvent.click(confirm());
     expect(await within(editor()).findByText(/Made-up refusal\./)).toBeTruthy();
+    // Slice 19 Task 21: red for a refusal, and one live region only.
+    expect(within(editor()).getByText(/Made-up refusal\./).closest(".banner")?.className).toBe("banner banner--stop");
+    expect(within(editor()).queryByRole("alert")).toBeNull();
     press(DOWNLOAD);
     expect(createObjectURL.mock.calls[0][0].type).toBe("text/csv");
   });
@@ -327,7 +338,7 @@ describe("a save whose table is not the one that Assist sent", () => {
     await openRule();
     type("My text.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(/^SchemeServe does not have the same notes as Assist sent\./);
+    expect((await within(editor()).findByText(/^SchemeServe does not have the same notes as Assist sent\./)).closest(".banner")?.className).toBe("banner banner--warning");
     return core;
   }
 
@@ -340,17 +351,17 @@ describe("a save whose table is not the one that Assist sent", () => {
   it("does not say that the save passed when the note of another person is lost, and keeps the file", async () => {
     const core = await losesTheirs();
     loadNotesAgain();
-    expect(await within(editor()).findByText(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`, { normalizer: (text) => text })).toBeTruthy();
-    expect(within(editor()).queryByText(NOTE_TEXT.wasSaved)).toBeNull();
+    expect(await within(editor()).findByText(inBanner(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`, "warning"))).toBeTruthy();
+    expect(within(editor()).queryByText(inBanner(NOTE_TEXT.wasSaved))).toBeNull();
     // The file stays after a later save that passed, because it is the only copy of the lost note.
     type("My second text.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(core.lookups[0].rows).toHaveLength(1);
     expect(button(DOWNLOAD)).toBeTruthy();
     press("Close the note");
-    expect(within(screen.getByRole("group", { name: NOTE_TEXT.ask })).getByText(NOTE_TEXT.leadFile)).toBeTruthy();
-    press(NOTE_TEXT.keep);
+    expect(question()?.textContent).toMatch(/^You have a file of notes that you did not download\. Leave it\?The file can have the only copy/);
+    press(STAY);
     expect(leavePage()).toBe(true);
     press(DOWNLOAD);
     expect(leavePage()).toBe(false);
@@ -361,9 +372,9 @@ describe("a save whose table is not the one that Assist sent", () => {
   it("goes away with the file when the person says so", async () => {
     await losesTheirs();
     loadNotesAgain();
-    await within(editor()).findByText(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`, { normalizer: (text) => text });
+    await within(editor()).findByText(inBanner(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`));
     press("Close the note");
-    press(NOTE_TEXT.leaveFile);
+    press("Yes, leave it");
     expect(screen.queryByRole("region", { name: /^Note on / })).toBeNull();
   });
 
@@ -371,7 +382,7 @@ describe("a save whose table is not the one that Assist sent", () => {
     const core = await losesTheirs();
     core.lookups[0].rows = lookupOf([makeNote({ text: "My text.", author: "Test Person", savedAt: String(core.lookups[0].rows[0].at(-1)) }), theirs]).rows;
     loadNotesAgain();
-    expect(await within(editor()).findByText(NOTE_TEXT.wasSaved)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(NOTE_TEXT.wasSaved))).toBeTruthy();
     expect(button(DOWNLOAD)).toBeNull();
   });
 
@@ -382,7 +393,7 @@ describe("a save whose table is not the one that Assist sent", () => {
     const core = await losesTheirs();
     core.lookups[0].rows = lookupOf(notes).rows;
     loadNotesAgain();
-    expect(await within(editor()).findByText(`${message}\n${NOTE_TEXT.lost}`, { normalizer: (text) => text })).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(`${message}\n${NOTE_TEXT.lost}`))).toBeTruthy();
     expect(NOTE_TEXT.lost).toContain(DOWNLOAD);
   });
 
@@ -399,11 +410,8 @@ describe("a save whose table is not the one that Assist sent", () => {
   it("asks for the text and for the file before a close", async () => {
     await losesTheirs();
     press("Close the note");
-    const ask = within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
-    expect(ask.getByText(NOTE_TEXT.lead)).toBeTruthy();
-    expect(ask.getByText(NOTE_TEXT.leadFile)).toBeTruthy();
-    expect(ask.queryByRole("button", { name: NOTE_TEXT.leave })).toBeNull();
-    fireEvent.click(ask.getByRole("button", { name: "Yes, throw away my text and the file" }));
+    expect(question()?.textContent).toMatch(/^You have a note that you did not save and a file of notes that you did not download\. Leave them\?/);
+    press("Yes, leave them");
     expect(screen.queryByRole("region", { name: /^Note on / })).toBeNull();
   });
 
@@ -411,7 +419,7 @@ describe("a save whose table is not the one that Assist sent", () => {
     const core = await losesTheirs();
     core.lookups[0].rows = lookupOf([makeNote({ text: "Third text.", author: "Third Author" }), theirs]).rows;
     loadNotesAgain();
-    expect(await within(editor()).findByText(NOTE_TEXT.changed)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(NOTE_TEXT.changed))).toBeTruthy();
     expect(within(editor()).queryByText(new RegExp(NOTE_TEXT.lost.slice(0, 40)))).toBeNull();
     expect(within(editor()).getByText("Third text.")).toBeTruthy();
     expect(confirm().disabled).toBe(true);
@@ -436,10 +444,10 @@ it("does not say that an unclear save passed when only the text of the person is
   await openRule();
   type("My text.");
   fireEvent.click(confirm());
-  await within(editor()).findByText(new RegExp(SAVE_NOTE_TEXT.readBackFailed.slice(0, 40)));
+  await within(editor()).findByText(inBanner(new RegExp(`^${SAVE_NOTE_TEXT.readBackFailed.slice(0, 40)}`), "unknown-outcome"));
   reads = true;
   loadNotesAgain();
-  expect(await within(editor()).findByText(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`, { normalizer: (text) => text })).toBeTruthy();
+  expect(await within(editor()).findByText(inBanner(`${NOTE_TEXT.mine}\n${NOTE_TEXT.lost}`))).toBeTruthy();
   expect(button(DOWNLOAD)).toBeTruthy();
 });
 
@@ -451,13 +459,24 @@ it("offers the load when a save stopped because the lookup has no columns", asyn
   expect(button(NOTE_TEXT.load)).toBeNull();
   core.lookups[0].columns = [];
   fireEvent.click(confirm());
-  await within(editor()).findByText(SAVE_NOTE_TEXT.noTable(NAME, 71));
+  await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.noTable(NAME, 71)));
   core.lookups[0].columns = [...NOTES_COLUMNS];
   loadNotesAgain();
-  expect(await within(editor()).findByText(NOTE_TEXT.loaded)).toBeTruthy();
+  expect(await within(editor()).findByText(inBanner(NOTE_TEXT.loaded))).toBeTruthy();
   expect(button(NOTE_TEXT.load)).toBeNull();
   expect(confirm().disabled).toBe(false);
   expect(writes(core)).toEqual([]);
+});
+
+it("labels the note of the scheme in Context, and shows no label without a note", async () => {
+  const label = () => document.querySelector(".scheme-notes > h3")?.textContent;
+  setup(fakeLookups([lookupOf([makeNote({ item: { kind: "scheme", id: "410" }, text: "Why the scheme." })])]));
+  await screen.findByRole("button", { name: "Open the note on the scheme" });
+  expect(label()).toBe("Note");
+  cleanup();
+  setup(fakeLookups());
+  await screen.findByRole("button", { name: "Add a note to the scheme" });
+  expect(label()).toBeUndefined();
 });
 
 describe("the focus", () => {
@@ -470,11 +489,11 @@ describe("the focus", () => {
     type("New.");
     confirm().focus();
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.unknown);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.unknown));
     expect(document.activeElement).toBe(result());
     fails = false;
     loadNotesAgain();
-    await within(editor()).findByText(NOTE_TEXT.notSaved);
+    await within(editor()).findByText(inBanner(NOTE_TEXT.notSaved));
     expect(document.activeElement).toBe(result());
   });
 
@@ -486,15 +505,15 @@ describe("the focus", () => {
     await openRule();
     type("New.");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.unknown);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.unknown));
     fails = false;
     loadNotesAgain();
     await waitFor(() => expect(slow.isWaiting()).toBe(true));
     press("Close the note");
-    const keep = button(NOTE_TEXT.keep);
+    const keep = screen.getByRole("button", { name: STAY });
     expect(document.activeElement).toBe(keep);
     await slow.go();
-    await within(editor()).findByText(NOTE_TEXT.notSaved);
+    await within(editor()).findByText(inBanner(NOTE_TEXT.notSaved));
     expect(document.activeElement).toBe(keep);
   });
 
@@ -505,7 +524,7 @@ describe("the focus", () => {
     fireEvent.click(confirm());
     const other = screen.getByRole("button", { name: "Add a note to the scheme" });
     other.focus();
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(document.activeElement).toBe(other);
   });
 
@@ -534,7 +553,7 @@ it("saves the time of the Confirm, not the time of the open", async () => {
   type("New.");
   vi.setSystemTime(new Date("2026-12-26T09:30:00Z"));
   fireEvent.click(confirm());
-  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
   expect(core.lookups[0].rows[0].at(-1)).toBe("2026-12-26T09:30Z");
 });
 
@@ -549,7 +568,7 @@ it("sends one save for a double click", async () => {
     target.click();
     target.click();
   });
-  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(writes(core)).toHaveLength(1);
 });
@@ -588,7 +607,7 @@ describe("the notes in memory during a load or a save", () => {
     open(schemeOf());
     await waitFor(() => expect(slow.isWaiting()).toBe(true));
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     await slow.go();
     expect(screen.getAllByText("New text.", { selector: ".note-text__body" })).toHaveLength(2);
     expect(screen.queryByText("Old text.")).toBeNull();
@@ -606,7 +625,7 @@ describe("the notes in memory during a load or a save", () => {
     await screen.findByText("Second scheme.");
     expect(box().value).toBe("New.");
     await slow.go();
-    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved))).toBeTruthy();
     expect(screen.getByText("Second scheme.")).toBeTruthy();
   });
 });
@@ -701,11 +720,17 @@ describe("an open editor", () => {
     fireEvent.click(opener);
     type("New.");
     press("Close the note");
-    const ask = screen.getByRole("group", { name: NOTE_TEXT.ask });
-    fireEvent.click(within(ask).getByRole("button", { name: NOTE_TEXT.keep }));
-    expect(box().value).toBe("New.");
+    // Slice 19 Task 21: the first button of the shared box keeps the text, and so does Escape.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: STAY }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(box());
     press("Close the note");
-    press(NOTE_TEXT.leave);
+    press(STAY);
+    expect(box().value).toBe("New.");
+    expect(document.activeElement).toBe(box());
+    press("Close the note");
+    press("Yes, leave it");
     expect(screen.queryByRole("region", { name: /^Note on / })).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
@@ -717,7 +742,7 @@ describe("an open editor", () => {
     press("Add a note to the page PageRoof");
     expect(screen.getAllByRole("region", { name: /^Note on / })).toHaveLength(1);
     expect(box().value).toBe("New.");
-    press(NOTE_TEXT.leave);
+    press("Yes, leave it");
     expect(editor().getAttribute("aria-label")).toBe("Note on the page PageRoof");
     expect(box().value).toBe("");
     press("Add a note to the scheme");
@@ -736,7 +761,7 @@ describe("an open editor", () => {
     press("Add a note to the scheme");
     expect(editor().getAttribute("aria-label")).toBe("Note on the rule 1234");
     go();
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
   });
 });
 
@@ -747,13 +772,13 @@ describe("the question of a close, and a save", () => {
     await openRule();
     type("New.");
     press("Close the note");
-    expect(screen.getByRole("group", { name: NOTE_TEXT.ask })).toBeTruthy();
+    expect(question()).toBeTruthy();
     fireEvent.click(confirm());
-    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+    expect(question()).toBeNull();
     await waitFor(() => expect(slow.isWaiting()).toBe(true));
     await slow.go();
     expect(await within(editor()).findByText(/Made-up refusal\./)).toBeTruthy();
-    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+    expect(question()).toBeNull();
   });
 
   it("is gone after a save that passed, also when it asked for another item", async () => {
@@ -762,8 +787,8 @@ describe("the question of a close, and a save", () => {
     type("New.");
     press("Add a note to the scheme");
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
-    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
+    expect(question()).toBeNull();
     expect(editor().getAttribute("aria-label")).toBe("Note on the rule 1234");
   });
 
@@ -772,12 +797,12 @@ describe("the question of a close, and a save", () => {
     await openRule();
     type("New.");
     press("Close the note");
-    const [save, leave] = [confirm(), screen.getByRole("button", { name: NOTE_TEXT.leave })];
+    const [save, leave] = [confirm(), screen.getByRole("button", { name: "Yes, leave it" })];
     act(() => {
       save.click();
       leave.click();
     });
-    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved))).toBeTruthy();
   });
 });
 
@@ -788,11 +813,11 @@ it("asks before the page closes only while a text is not saved", async () => {
   type("New.");
   expect(leavePage()).toBe(true);
   fireEvent.click(confirm());
-  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
   expect(leavePage()).toBe(false);
   type("Newer.");
   press("Close the note");
-  press(NOTE_TEXT.leave);
+  press("Yes, leave it");
   expect(leavePage()).toBe(false);
 });
 
@@ -818,7 +843,7 @@ describe("the microphone of a note", () => {
     await waitFor(() => expect(box().value).toBe("Old text. Yes, confirm it."));
     expect(writes(core)).toEqual([]);
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
     // The editor and the rule.
     expect(screen.getAllByText("Old text. Yes, confirm it.", { selector: ".note-text__body" })).toHaveLength(2);
   });
@@ -841,7 +866,7 @@ describe("the microphone of a note", () => {
   });
 
   it("is off while the message box records", async () => {
-    setup(fakeLookups([lookupOf([makeNote()])]), { voice: { asSpoken: false, off: "The other one is on.", browser: fakeMicrophone().browser, onRecording: () => {} } });
+    setup(fakeLookups([lookupOf([makeNote()])]), { voice: { asSpoken: false, messageRecords: true, browser: fakeMicrophone().browser, onRecording: () => {} } });
     await openRule();
     expect((microphone() as HTMLButtonElement).disabled).toBe(true);
   });
@@ -853,7 +878,7 @@ it("masks the editor and each text of a note for Clarity, and puts nothing in br
   await openRule();
   type("New.");
   fireEvent.click(confirm());
-  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  await within(editor()).findByText(inBanner(SAVE_NOTE_TEXT.saved));
   expect(editor().getAttribute("data-clarity-mask")).toBe("true");
   for (const text of ["New.", "Keep me."]) {
     for (const element of screen.getAllByText(text, { selector: ".note-text__body" })) expect(element.closest('[data-clarity-mask="true"]')).toBeTruthy();

@@ -7,7 +7,7 @@ import { fakeMicrophone, recordedIn, type FakeMicrophone } from "../../../test/f
 import { openCookieSession } from "../../client/cookie-session";
 import { JOB_HEADER } from "../../domain/usage/job-context";
 import { MAX_AUDIO_BYTES, readTranscribeRequest, type TranscribeRequestBody } from "../../domain/voice/transcribe";
-import { MicrophoneButton, MicrophoneLine } from "./Microphone";
+import { MicrophoneButton, MicrophoneLine, MicrophoneOff } from "./Microphone";
 import { useDictation, VOICE_TEXT } from "./useDictation";
 
 // The microphone with a fake recorder (slice 13 Task 25). The clock is a fake clock. Every text is made up.
@@ -42,6 +42,7 @@ function start({ replies = [], mic = fakeMicrophone(), draft = "", ...rest }: Se
       <form onSubmit={sent}>
         <textarea ref={input} aria-label="Box" value={value} onChange={(event) => setValue(event.target.value)} />
         <MicrophoneButton dictation={dictation} input={input} off={rest.off} asSpoken={rest.asSpoken} />
+        <MicrophoneOff dictation={dictation} off={rest.off} />
         <MicrophoneLine dictation={dictation} input={input} asSpoken={rest.asSpoken} note={NOTE} />
         <i>{dictation.busy ? "busy" : "free"}</i>
       </form>
@@ -55,6 +56,11 @@ const box = () => screen.getByLabelText("Box") as HTMLTextAreaElement;
 const microphone = () => screen.getByRole("button", { name: /^(Start|Stop) the microphone$/ });
 const isStop = () => microphone().getAttribute("aria-label") === "Stop the microphone";
 const press = (name: string) => act(() => void fireEvent.click(screen.getByRole("button", { name })));
+// Presses the button, and says yes to its question.
+function throwAway(name: string): void {
+  act(() => void fireEvent.click(screen.getByRole("button", { name })));
+  act(() => void fireEvent.click(screen.getByRole("button", { name: "Yes, throw it away" })));
+}
 const pressMicrophone = () => act(() => void fireEvent.click(microphone()));
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const status = () => screen.getByRole("status").textContent;
@@ -273,7 +279,7 @@ describe("a part with no text or a failure", () => {
   it("says to speak louder only when no other line gives the reason", async () => {
     start({ replies: [() => Promise.reject(new TypeError("offline")), () => heard("", 5000, 4000)] });
     await talk(2000);
-    await press("Throw away part 1");
+    throwAway("Throw away part 1");
     expect(alerts()).toBe("");
     await talk(2000);
     expect(alerts()).toBe("Part 1 gave no text. If you spoke then, say it again.");
@@ -351,7 +357,7 @@ describe("a part with no text or a failure", () => {
     start({ replies: [() => Promise.reject(new TypeError("offline")), () => heard("Second.")] });
     await talk(33_000);
     expect(alerts()).toContain(VOICE_TEXT.failed.unreachable);
-    await press("Throw away part 1");
+    throwAway("Throw away part 1");
     expect(box().value).toBe("Second.");
     expect(screen.getByText("free")).toBeTruthy();
   });
@@ -360,7 +366,7 @@ describe("a part with no text or a failure", () => {
     const no = () => json(503, { error: "unavailable" });
     start({ replies: [no, no, () => heard("the limit is five."), () => heard("Check the limit")] });
     await talk(60_000);
-    await press("Throw away part 2");
+    throwAway("Throw away part 2");
     await press("Try again, part 1");
     await pass(100);
     expect(box().value).toBe("Check the limit the limit is five.");
@@ -397,14 +403,14 @@ describe("the microphone goes off", () => {
   it.each([
     ["another item", (page: ReturnType<typeof start>) => page.open(66)],
     ["the end of the page", (page: ReturnType<typeof start>) => page.view.unmount()],
-    ["a page that the browser hides", () => void window.dispatchEvent(new Event("pagehide"))],
-    ["Throw away", () => void fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }))],
+    ["a page that the browser hides", () => act(() => void window.dispatchEvent(new Event("pagehide")))],
+    ["Throw away", () => throwAway("Throw away the recording")],
   ])("with %s, and no audio stays", async (_, end) => {
     const page = start({ replies: [() => new Promise(() => {})] });
     await pressMicrophone();
     await pass(33_000);
     expect(page.bodies).toHaveLength(1);
-    act(() => end(page));
+    end(page);
     expect(page.mic.isOn()).toBe(false);
     expect(page.signals[0]?.aborted).toBe(true);
     await pass(5000);
@@ -599,7 +605,7 @@ describe("the line below the box", () => {
     await pressMicrophone();
     await pass(1000);
     act(() => screen.getByRole("button", { name: "Throw away the recording" }).focus());
-    await press("Throw away the recording");
+    throwAway("Throw away the recording");
     expect(document.activeElement).toBe(box());
     expect(status()).toBe(VOICE_TEXT.status.nothing);
     act(() => leave());
@@ -614,5 +620,73 @@ describe("the line below the box", () => {
     fireEvent.pointerDown(document.body);
     act(() => box().focus());
     expect(alerts()).toBe(VOICE_TEXT.access.none);
+  });
+});
+
+// Slice 19 Task 21.
+describe("the question of Throw away", () => {
+  const question = () => screen.queryByRole("alertdialog");
+
+  it("keeps the recording with Escape and with the first button, and the focus goes back", async () => {
+    const { mic } = start({ replies: [() => heard("The roof is flat.")] });
+    await pressMicrophone();
+    await pass(2000);
+    const button = screen.getByRole("button", { name: "Throw away the recording" });
+    act(() => button.focus());
+    await press("Throw away the recording");
+    expect(document.activeElement?.textContent).toBe("Stay here");
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    expect(question()).toBeNull();
+    // Escape also stops a recording, but not from the question.
+    expect(mic.isOn()).toBe(true);
+    expect(document.activeElement).toBe(button);
+    await press("Throw away the recording");
+    await press("Stay here");
+    expect(mic.isOn()).toBe(true);
+    await pressMicrophone();
+    await pass(100);
+    expect(box().value).toBe("The roof is flat.");
+  });
+
+  it("does not come while the browser asks for the microphone, because there is no speech yet", async () => {
+    const mic = fakeMicrophone();
+    mic.browser.getStream = () => new Promise(() => {});
+    start({ mic });
+    await pressMicrophone();
+    await press("Throw away the recording");
+    expect(question()).toBeNull();
+    expect(isStop()).toBe(false);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("goes away when the text comes, because nothing is lost then", async () => {
+    let give = (_reply: Response) => {};
+    start({ replies: [() => new Promise<Response>((resolve) => void (give = resolve))] });
+    await talk(2000);
+    act(() => screen.getByRole("button", { name: "Throw away the recording" }).focus());
+    await press("Throw away the recording");
+    expect(question()).toBeTruthy();
+    give(heard("The roof is flat."));
+    await pass(100);
+    expect(question()).toBeNull();
+    expect(box().value).toBe("The roof is flat.");
+    // Enter in the box would send a text that the person did not read.
+    expect(document.activeElement).not.toBe(box());
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
+  });
+
+  it("comes for a part that can go again, and not for one that cannot", async () => {
+    start({ replies: [() => json(503, {}), () => json(413, { error: "too_large" })] });
+    await talk(2000);
+    await press("Throw away part 1");
+    expect(question()?.textContent).toContain("part 1");
+    await press("Stay here");
+    expect(screen.getByRole("button", { name: "Try again, part 1" })).toBeTruthy();
+    await press("Try again, part 1");
+    await pass(100);
+    expect(alerts()).toContain(VOICE_TEXT.failed.too_large);
+    await press("Throw away part 1");
+    expect(question()).toBeNull();
+    expect(alerts()).toBe("");
   });
 });

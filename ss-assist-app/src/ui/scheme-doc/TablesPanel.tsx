@@ -8,16 +8,19 @@ import { notShown, xlsxTexts } from "../../domain/scheme-doc/other-insurer-check
 import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEETS, tablesVersion, tableTexts, tablesXlsx, type SchemeTables, type TableSheet } from "../../domain/scheme-doc/tables";
 import { fileDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
+import { readSchemeAgainQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
 import { ViewButton } from "../parts/FileViewer";
+import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
-import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
+import { goToOpen, hasInsurerDecisions, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
 import "./specification.css";
 import { SPEC_TEXT } from "./SpecificationPanel";
 import { SPEC_ERROR, useSpecification, type FileState } from "./useSpecification";
@@ -127,6 +130,19 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
     clearFile();
     setPicked((old) => TABLE_SHEETS.filter((one) => (one === sheet ? !old.includes(one) : old.includes(one))));
   };
+  const leaving = useLeave();
+  const offNow = useRef(off);
+  offNow.current = off;
+  const question = document && readSchemeAgainQuestion({ decisions: hasInsurerDecisions(version.choices) });
+  const askRead = () =>
+    leaving.ask(question, () => {
+      // Other work can start while the question is open.
+      if (offNow.current !== undefined) return;
+      // "Read again" is off during the read, so it cannot keep the focus.
+      if (question) focusTitle(heading.current);
+      setPending(undefined);
+      void read();
+    });
   const readOff = off !== undefined || isReading;
   const waits = (insurerFile?.waits.length ?? 0) > 0;
   const isEmpty = picked.length === 0;
@@ -138,12 +154,13 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
         </h1>
         <EnvTag environment={session.identity.environment} />
       </PanelHeader>
+      <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(heading.current)} />
       <p className="compare__lead">{TABLES_TEXT.which}</p>
-      {document === undefined && <p>{TABLES_TEXT.lead}</p>}
+      {document === undefined && <p className="compare__lead">{TABLES_TEXT.lead}</p>}
       <p className="export-panel__flag">{TABLES_TEXT.readOnly}</p>
       <p className="compare__note">Version: {VERSION_TEXT[scheme.version]}.</p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (setPending(undefined), void read())}>
+        <button type="button" className={document === undefined ? "primary-button primary-button--small" : "small-button"} disabled={readOff} aria-disabled={readOff} onClick={askRead}>
           {document !== undefined ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -196,10 +213,11 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
             </div>
           )}
           <div className={insurerFile === undefined ? "spec__send" : "spec__send spec__send--stays"}>
+            {!version.isInsurer && <p className="export-panel__flag export-panel__flag--warning">{TABLES_TEXT.internal}</p>}
             <div className="export-row">
               <button
                 type="button"
-                className="small-button"
+                className="primary-button primary-button--small"
                 disabled={waits || isEmpty}
                 // A button that is off loses the focus. So it stays on while Assist makes the file, and a press then does nothing.
                 aria-disabled={file.kind === "making" || undefined}
@@ -210,7 +228,6 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
               </button>
               <ViewButton label={TABLES_TEXT.view} file={view} disabled={waits || isEmpty} describedBy={isEmpty ? `${id}-pick` : waits ? `${id}-waits` : undefined} />
             </div>
-            {!version.isInsurer && <p className="spec__warning">{TABLES_TEXT.internal}</p>}
             {isEmpty && (
               <p id={`${id}-pick`} className="spec__warning">
                 {TABLES_TEXT.pickOne}

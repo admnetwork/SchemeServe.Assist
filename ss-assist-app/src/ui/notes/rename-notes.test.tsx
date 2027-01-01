@@ -228,8 +228,12 @@ describe("a problem of a note", () => {
     expect(line.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     press(proposal(), MOVE_NOTES_TEXT.goTo);
     expect(document.activeElement).toBe(screen.getByRole("group", { name: MOVE_NOTES_TEXT.decisionTitle }));
+    // Slice 19 Task 21: the line of the action counts the decision.
+    expect(within(action).getByText("1 question for you: decide about the notes.")).toBeTruthy();
+    expect(within(action).queryByText(/No questions for you|No issues block sign-off/)).toBeNull();
     // The line goes when the person decided.
     fireEvent.click(leave());
+    expect(within(action).getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
     expect(proposal().queryByText(MOVE_NOTES_TEXT.needed)).toBeNull();
   });
 

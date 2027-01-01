@@ -28,7 +28,8 @@ No row removes a function.
 | Scheme edit | 8 | 3 | 4 | 15 |
 | Problems of the recordings | 17 | 0 | 4 | 21 |
 | Problems of the submission recordings | 7 | 0 | 2 | 9 |
-| Total | 132 | 28 | 21 | 181 |
+| Panels with no artboard | 32 | 3 | 3 | 38 |
+| Total | 164 | 31 | 24 | 219 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -429,6 +430,51 @@ One recorded problem is fixed. A question for a date or a number offered only a 
 Commit `59b8751d` ignores the old list for these types. Unit tests prove it, but it has no test in the UI on the real scheme.
 
 One reported problem was not as described. The check does run again after each change: the count of invalid answers went down after a correction. P22 is the true cause.
+
+## Panels with no artboard
+
+Nic approved this list on 2026-12-31: 32 rows to fix, 3 to keep, and 3 for V2. The last column has the board of `pnpm designs` that shows the row. "code" means that no picture shows it. Each fix uses the shared parts, and no row makes a new layout.
+
+| # | Panel | What a user sees now | Change | Decision | Size | Board |
+|---|---|---|---|---|---|---|
+| P1 | Specification, tables | The bold line "This panel only reads" covers the second line of the introduction. | Set the shared space between the two lines. | fix | S | SpecStart, TablesRead |
+| P2 | All five | A button that is off looks almost like a button that is on. In dark, the picture shows no clear difference. | Give the small button the grey "off" look of the Send button. | fix | S | PersonalListDark, SpecWriting |
+| P3 | Notes | A refused save, a conflict, and a good save all show as the same plain text. | Use the shared banner: red for refused, amber for a conflict or a difference, green for saved. | fix | S | NoteRefused, NoteConflict, NoteDiffers, NoteSaved |
+| P4 | Notes | The proposal says "No questions for you. No issues block sign-off." The same page needs a decision about the notes, and `Confirm` is off. | Count the decision as a question in that line. | fix | S | NotesDecide |
+| P5 | Chat | Before the choice about personal data, Send is off. The page shows no reason beside it. | Show the existing reason text below the message box. | fix | S | ChatFirst |
+| P6 | Chat | A failed reply and a cut reply show as small grey text. They look like a normal note. | Use the amber box that the microphone errors have. | fix | S | ChatFailed, ChatDeepEnds |
+| P7 | Answer sets, personal data | The large text box is wider than its card and crosses the right border. | Keep the box inside the card. | fix | S | SetsForm, PersonalEmpty |
+| P8 | Personal data | The frame of each "New text" field runs below the "Your decision" column, so its right side is not in view. | Make the columns fit, or make the "Places" column narrower. | fix | S | PersonalList |
+| P9 | Tables | The "Details" column of "About this file" is cut at the right edge. No sign shows that the table scrolls. | Let the text wrap in the card width. | fix | S | TablesRead |
+| P10 | Specification, tables, answer sets, personal data | The main action of each step is a small white button, the same as each other button. The export panel has a purple main button. | Use the shared main button for one action in each step, such as "Read the scheme" and "Make". | fix | M | SpecStart, SetsForm, PersonalText |
+| P11 | Personal data | The panel has no title bar and no environment tag. Its title is inside the card. | Use the shared panel header. | fix | S | PersonalEmpty |
+| P12 | Personal data | The file button is the plain button of the browser. "Add a submission" has a drop area. | Use the shared drop area. | fix | M | PersonalEmpty |
+| P13 | Specification | "Do not send it to an insurer or a broker" is small grey text. The tables panel shows the same warning in amber. | Show it as the shared amber line in both panels, above the downloads. | fix | S | SpecRead, TablesRead |
+| P14 | Microphone | With "Hide personal data" on, the audio still goes to the model as spoken. This text is small, grey, and last on the page. | Put the text directly below the recording line, in amber. | fix | S | VoiceOn |
+| P15 | Specification, notes | The question before a loss has two other forms: plain amber text, and a box in the page. Answer sets and personal data use the shared dialog. | Use the shared dialog, with "Stay here" as the main button. | fix | M | SpecReadAgain, NoteLeave, SetsAgain |
+| P16 | Answer sets | "Read again" is as wide as the panel, with its text at the left. | Give it the normal button width. | fix | S | SetsForm |
+| P17 | Answer sets, personal data | Help text stops at about half of the card. One text has 13 short lines. | Remove the narrow width limit. | fix | S | PersonalList, SetsMade |
+| P18 | Specification, tables, answer sets, personal data | The space between texts is uneven. Some gaps are large, and some titles touch the box above. | Use the shared card spacing. | fix | M | SpecRead, SpecInsurer, PersonalList |
+| P19 | Specification | The box to edit a sentence has the plain square frame of the browser. | Use the shared text field. | fix | S | SpecReadAgain |
+| P20 | Specification | The parts open with "+" and "-". The other panels have an arrow. | Use the shared arrow. | fix | S | SpecRead |
+| P21 | Specification | Each closed part repeats the same sentence about its source. | Say it one time above the parts. Keep the "Facts" label on each part. | fix | S | SpecRead |
+| P22 | Chat | In a narrow window, the last reply shows table marks such as "--- \| ---". | Remove the marks from that one line. | fix | S | ChatReplyNarrow |
+| P23 | Chat | A quote in a reply shows its ">" mark as text. | Show it as a quote, as the file viewer does. | fix | S | ChatReply |
+| P24 | Chat | "Send again" and "Try in Fast" push Send to a second row. | Put the button below the error text. | fix | S | ChatFailed, ChatDeepEnds |
+| P25 | Notes | In Context, the note on the scheme has no label. It looks like text of the scheme. | Add the label "Note" above it. | fix | S | NotesList |
+| P26 | Notes | Two parts with a `Confirm` button show at the same time: one for the note, and one for the proposal with 0 changes. | Hide the empty one while a note is open. | V2 | M | NoteEdited |
+| P27 | Specification, tables, answer sets, personal data | Context has only a "Not read" box and takes about a third of the work area. | Decide in V2 if these panels need Context. | V2 | L | SpecRead, SetsMade |
+| P28 | Chat | The report form is long. In a normal window, the person must scroll to see all of it. | Decide its place in V2. | V2 | M | ChatReport, ChatReportNarrow |
+| P29 | Specification, tables | For one insurer, the page has a long list of what stays out before the download. | Keep it. The person must read it before the file goes out. | keep | S | SpecInsurer, TablesInsurer |
+| P30 | Chat | A line for each read opens to show what the model sent and got. | Keep it. | keep | S | ChatTools |
+| P31 | Answer sets, personal data | The shared dialog asks before the work goes. | Keep it. It is the pattern for row 15. | keep | S | SetsAgain, PersonalRemove |
+| P32 | Chat | One click on "New conversation" clears the conversation. | Ask first. | fix | S | code |
+| P33 | Microphone | One click on "Throw away" drops the recording. | Ask first. | fix | S | code |
+| P34 | Tables | "Read again" drops the decisions for one insurer. Only a grey note says it. | Ask first. | fix | S | code |
+| P35 | Specification | "Read again" drops a finished summary with no edits. | Ask first. | fix | S | code |
+| P36 | Notes | "Throw away the file" closes the file at once, also when the person did not download it. | Ask first when the person did not download it. | fix | S | code |
+| P37 | Answer sets | "Make" is off while SchemeServe tests the sets, with no reason beside it. | Add the reason. | fix | S | code |
+| P38 | Microphone | Only a screen reader gets the reason why it is off. | Show the reason, as in P5. | fix | S | code |
 
 ## Values for the match
 

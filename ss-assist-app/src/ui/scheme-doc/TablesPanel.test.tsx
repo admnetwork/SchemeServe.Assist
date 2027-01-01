@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewWords } from "../../../test/file-viewer";
+import { leaveWork } from "../../../test/leave-work";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -311,11 +312,41 @@ describe("the read", () => {
     choose(INSURER_TEXT.values.no);
     tick();
     expect(screen.getByText(TABLES_TEXT.againNote).textContent).toContain("All insurers");
+    // Slice 19: the decisions are work of the person, so the read asks first.
+    const again = screen.getByRole("button", { name: SPEC_TEXT.again });
+    again.focus();
     press(SPEC_TEXT.again);
+    expect(screen.getByRole("alertdialog").textContent).toContain("You have decisions for one insurer. Read the scheme again?");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(again);
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(true);
+    press(SPEC_TEXT.again);
+    leaveWork();
     await screen.findByRole("button", { name: TABLES_TEXT.download }, { timeout: 5_000 });
     expect((screen.getByRole("radio", { name: TABLES_TEXT.readers.internal }) as HTMLInputElement).checked).toBe(true);
     choose(TABLES_TEXT.readers.insurer);
     expect((screen.getByLabelText(INSURER_TEXT.insurer) as HTMLSelectElement).value).toBe("");
+  });
+
+  it("does not start when other work started before the answer Yes", async () => {
+    const api = server();
+    const { again } = await open(api);
+    choose(TABLES_TEXT.readers.insurer);
+    fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(MUTUAL.insurerId) } });
+    choose(INSURER_TEXT.values.no);
+    press(SPEC_TEXT.again);
+    const before = api.calls.length;
+    again({ off: "export" });
+    leaveWork();
+    expect(api.calls).toHaveLength(before);
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("asks nothing when the person made no decision", async () => {
+    await openFor();
+    press(SPEC_TEXT.again);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await screen.findByRole("button", { name: TABLES_TEXT.download }, { timeout: 5_000 });
   });
 
   it("leaves the line on the three panels in view, and marks the file for all insurers beside the button", async () => {

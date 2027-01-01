@@ -32,6 +32,7 @@ import { leaveActions } from "../jobs/workspace/leave-actions";
 import type { Leave, PanelName } from "../jobs/workspace/leave-to";
 import { caseOpener } from "../jobs/workspace/open-case-by-id";
 import { isSuperUser } from "../jobs/workspace/page";
+import { chatOffReason } from "../jobs/off";
 import { pageOff } from "../jobs/workspace/page-off";
 import { panelOpeners } from "../jobs/workspace/panel-openers";
 import { submissionEdits } from "../jobs/workspace/submission-edits";
@@ -75,7 +76,6 @@ import { FindCase, FindContext } from "./case/FindCase";
 import { StatusNotes } from "./case/StatusNotes";
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
-import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import { usePageChat } from "./chat/usePageChat";
@@ -291,6 +291,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     showPanel,
   });
   const { chat, sources } = pageChat;
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+  const offerOff = chatSettings.data === undefined;
   const { voice, noteVoice } = usePageVoice({ session, fetch, loop, scheme, chatOn, settings: chatSettings, whyNot: chat.whyNot, notedQuestion: notes.editing?.item.kind === "question" ? notes.editing.item.id : undefined });
   const composerBusy =
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
@@ -342,7 +344,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     rulesRead: rules.data !== undefined,
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
-    chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
+    chatNote: chatOffReason(chatSettings),
     senders: { schemeEdit: async (text) => askLeaveTo({ to: "edit", text }), rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
@@ -785,9 +787,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
               width={width}
               storage={storage}
               conversation={
-                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} offer={chatOn && chat.offer ? { ...chat.offer, isOff: composerBusy || offerOff, input: messageBox } : undefined} />
               }
-              composer={<Composer voice={voice} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && pageChat.newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: pageChat.sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback: pageChat.feedback, report: pageChat.report } : undefined} />}
+              composer={<Composer box={messageBox} voice={voice} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && pageChat.newConversation, offerOff, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: pageChat.sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback: pageChat.feedback, report: pageChat.report } : undefined} />}
               lastReply={lastReply}
               messageCount={1 + loop.messages.length}
               context={context === undefined ? undefined : (
@@ -804,7 +806,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
                     <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={pageChat.writing ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
                   )}
                   {resumePanel}
-                  <NotesFilePanel files={notesFiles} />
+                  <NotesFilePanel files={notesFiles} onEmpty={focusNow} />
                   {buildOpen && !readOnly && (
                     <div hidden={!buildShown}>
                       <BuildPanel isKept={build.isBuildKept} handOver={build.handOverActions(importOff)} jobs={build.buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={build.setActivity} onContext={build.setBuildContext} />

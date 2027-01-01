@@ -221,6 +221,19 @@ describe("ProposalView", () => {
     expect(action.getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
   });
 
+  // Slice 19 Task 21.
+  it("does not say that nothing blocks sign-off while Confirm waits for another reason", () => {
+    const base = makeProposal();
+    const proposal = makeProposal({ change: { ...base.change, steps: [makeStep()] } });
+    const line = "No questions for you. Confirm is off for now. Part 3 says why.";
+    const view = render(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} onConfirm={() => {}} waitReason="A made-up reason." />);
+    expect(within(part("Action")).getByText(line)).toBeTruthy();
+    expect(within(part("Action")).queryByText(/No issues block sign-off/)).toBeNull();
+    expect(within(part("Change")).getByText("A made-up reason.")).toBeTruthy();
+    view.rerender(<ProposalView proposal={proposal} number={1} session={session} readOnly={false} onConfirm={() => {}} />);
+    expect(within(part("Action")).getByText("No questions for you. No issues block sign-off.")).toBeTruthy();
+  });
+
   it("blocks sign-off for a failed fail check when the action has no issue for it", () => {
     const base = makeProposal();
     const results = runChecks(checkInput(), [

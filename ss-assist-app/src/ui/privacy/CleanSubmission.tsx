@@ -39,7 +39,7 @@ export function CleanSubmission({ submission, session, fetch, onSessionEnded, on
   const pages = unreadPagesText(submission);
   if (document === null) return null;
   return (
-    <section aria-label="Clean copy of the submission" data-clarity-mask="true">
+    <section className="clean-copy" aria-label="Clean copy of the submission" data-clarity-mask="true">
       <p>{CLEAN_TEXT.lead}</p>
       <p>{CLEAN_TEXT.after}</p>
       {pages !== undefined && <p className="compare__note">{CLEAN_TEXT.pages(pages)}</p>}

@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode, type RefObject } from "react";
 import { itemWords, upperFirst } from "../../domain/scheme-doc/document";
 import type { InsurerName, LeftItem, LeftReason } from "../../domain/scheme-doc/insurer";
 import { decisionOf, LEAVE, type Match } from "../../domain/scheme-doc/other-insurer-check";
+import { Chevron } from "../icons";
 import { plural } from "../text";
 import { AskSlot, type Guard } from "./ask-first";
 import { ShowAll, useShowAll } from "./show-all";
@@ -156,12 +157,15 @@ function RatingLines({ ratings: { all, without }, insurers }: { ratings: NonNull
 // The words that are not the same for the document and for the Excel file (TablesPanel.tsx).
 export type ChoiceTexts<R extends Reader = Reader> = Readonly<{ who: string; readers: Record<R, string>; before: string; lead: string; drops: string; valuesNote: string }>;
 
+// True after an answer, a picked note, or a decision for one insurer. Another insurer and a new read drop them.
+export const hasInsurerDecisions = ({ ratingValues, notes, decisions, looked }: InsurerState["choices"]): boolean => ratingValues !== undefined || notes.size > 0 || decisions.size > 0 || looked !== undefined;
+
 // readers has the choices of this panel, because a reader of one panel can have no meaning in the other.
 // guard asks the person first when the change drops a summary with edits. alters is false for a change that keeps the facts.
 export function InsurerChoices<R extends Reader>({ state: { choices, change, insurers, isInsurer, own }, guard, readers, texts }: { state: InsurerState; guard: Guard; readers: readonly R[]; texts: ChoiceTexts<R> }) {
   const id = useId();
-  const { reader, insurerId, ratingValues, notes, decisions, looked } = choices;
-  const hasDecisions = ratingValues !== undefined || notes.size > 0 || decisions.size > 0 || looked !== undefined;
+  const { reader, insurerId, ratingValues, notes } = choices;
+  const hasDecisions = hasInsurerDecisions(choices);
   const list = own?.version.notes ?? [];
   return (
     <section className="export-card" aria-label={texts.who}>
@@ -377,6 +381,7 @@ function WordList({ word, of, see, normal, isOpen }: WordToSee) {
       {normal.length > 0 && (
         <>
           <button type="button" className="spec__toggle" aria-expanded={isNormalOpen} aria-controls={isNormalOpen ? bodyId : undefined} onClick={() => setIsNormalOpen(!isNormalOpen)}>
+            <Chevron open={isNormalOpen} />
             {INSURER_TEXT.normalUse(countOf(normal))}
           </button>
           {isNormalOpen && (

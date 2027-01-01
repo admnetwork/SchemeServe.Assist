@@ -1,7 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
+import { closeNotesFileQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { LeaveBox } from "../parts/LeaveBox";
 import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
 import type { NotesFile } from "../../jobs/notes/save-note";
@@ -36,14 +39,38 @@ export function useNotesFiles() {
   };
 }
 
-export function NotesFilePanel({ files }: { files: ReturnType<typeof useNotesFiles> }) {
+// onEmpty runs after the person closed the last file, because the focus has no place in this panel then.
+export function NotesFilePanel({ files, onEmpty }: { files: ReturnType<typeof useNotesFiles>; onEmpty: () => void }) {
   const { list } = files;
+  // A file that the person did not download can have the only copy of a note, so its close asks first (slice 19 Task 21).
+  const leaving = useLeave();
+  const sections = useRef(new Map<number, HTMLElement>());
+  const closedAt = useRef<number>();
+  useEffect(() => {
+    const at = closedAt.current;
+    if (at === undefined) return;
+    closedAt.current = undefined;
+    const next = list[Math.min(at, list.length - 1)];
+    if (next) sections.current.get(next.id)?.focus();
+    else onEmpty();
+  }, [list, onEmpty]);
+  const close = (id: number, index: number) => {
+    closedAt.current = index;
+    files.close(id);
+  };
   return (
     <>
-      {list.map(({ id, schemeId, file }, index) => {
+      {list.map(({ id, schemeId, file, isDownloaded }, index) => {
         const title = MOVE_NOTES_TEXT.fileTitle(schemeId, index + 1, list.length);
         return (
-          <section key={id} aria-label={title} className="import-close" data-clarity-mask="true">
+          <section
+            key={id}
+            ref={(element) => void (element ? sections.current.set(id, element) : sections.current.delete(id))}
+            tabIndex={-1}
+            aria-label={title}
+            className="import-close"
+            data-clarity-mask="true"
+          >
             <h3 className="export-card__label">{title}</h3>
             <p className="compare__note">{MOVE_NOTES_TEXT.fileUse}</p>
             <div className="export-row">
@@ -51,13 +78,14 @@ export function NotesFilePanel({ files }: { files: ReturnType<typeof useNotesFil
                 {NOTE_TEXT.download}
               </button>
               <ViewButton label={FILE_VIEWER_TEXT.view} file={() => fileDocument({ name: file.name, type: file.type, content: file.bytes, place: "notes-file" })} />
-              <button type="button" className="small-button" onClick={() => files.close(id)}>
+              <button type="button" className="small-button" onClick={() => leaving.ask(isDownloaded ? undefined : closeNotesFileQuestion(), () => close(id, index))}>
                 {MOVE_NOTES_TEXT.fileClose}
               </button>
             </div>
           </section>
         );
       })}
+      <LeaveBox leaving={leaving} />
     </>
   );
 }

@@ -455,9 +455,17 @@ button.top-bar__product:focus-visible {
   font-weight: 700;
 }
 
-.small-button:disabled {
+/* A button that is off has the grey look of Send. One that says so with aria-disabled keeps the focus. */
+.small-button:is(:disabled, [aria-disabled="true"]) {
   color: var(--muted);
-  cursor: default;
+  cursor: not-allowed;
+}
+
+/* The picked one of a group keeps its mark, also when it is off. */
+.small-button:is(:disabled, [aria-disabled="true"]):not([aria-current="true"], [aria-pressed="true"]) {
+  border-color: var(--off-border);
+  background: var(--blocked-surface);
+  color: var(--off-text);
 }
 
 /* A button with an icon only, such as those of the message box. */
@@ -724,14 +732,14 @@ select.input {
   cursor: pointer;
 }
 
-.primary-button:hover:not(:disabled) {
+.primary-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-hover);
 }
 
-.primary-button:disabled {
-  border-color: var(--blocked-border);
+.primary-button:is(:disabled, [aria-disabled="true"]) {
+  border-color: var(--off-border);
   background: var(--blocked-surface);
-  color: var(--muted);
+  color: var(--off-text);
   cursor: not-allowed;
 }
 
