@@ -373,7 +373,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       ask: (row, question) => askFor([row], question, () => addQuestion(row.id, question.id)),
       write: (own, question, onEnd) => {
         const text = question.question.trim();
-        askFirst(own, near({ text, table: question.table, options: question.options }), text, () => {
+        askFirst(own, near({ text, table: question.table, type: question.controlType, options: question.options }), text, () => {
           const result = writeQuestion(own.map((row) => row.id), question);
           if ("why" in result) return onEnd(result);
           readWith(own, { id: result.id, text, rules: [] }, () => undefined);

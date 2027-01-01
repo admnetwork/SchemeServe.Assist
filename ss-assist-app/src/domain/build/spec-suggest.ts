@@ -1,5 +1,5 @@
 import { RESERVED_PAGE_IDS, isSelect, takesAnswer, type NewQuestion } from "../change/one-change";
-import { isMultiRow } from "../question-set/control-types";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { changesOf, type Change } from "./spec-changes";
@@ -196,11 +196,13 @@ export type CheckedSuggestions = { suggestions: Suggestion[]; dropped: DroppedSu
 // place is the form name of the table, or null for a question of the policy.
 type Asked = { name: string; text: string; place: string | null; isTable: boolean; isYesNo: boolean; answers: string[] };
 
+const isYesNo = ({ controlType }: Question | TableColumn) => ["YesNo", "YesNoDropDown"].includes(parseControlType(controlType) ?? "");
+
 function askedIn(set: QuestionSet): Asked[] {
   return set.questionPages.flatMap((page) => page.questions).filter(isAnswered).flatMap((question) => {
     const name = question.formName ?? "";
     const answers = ({ options }: Question | TableColumn) => answersOf((options ?? []).flatMap(({ value }) => value ?? []));
-    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType), isYesNo: question.controlType === "YesNo", answers: answers(question) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false, isYesNo: column.controlType === "YesNo", answers: answers(column) }))];
+    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType), isYesNo: isYesNo(question), answers: answers(question) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false, isYesNo: isYesNo(column), answers: answers(column) }))];
   });
 }
 
@@ -225,11 +227,12 @@ function hasSameAnswers(a: readonly string[], b: readonly string[]): boolean {
   const [short, long] = [a, b].map((list) => new Set(list.map(optionKey))).sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
   return short.size >= MIN_SAME_ANSWERS && long.size - short.size <= 1 && [...short].every((answer) => long.has(answer));
 }
-// True when Yes or No cannot be the answer: a number, a date, a postcode, or a list with other answers. So "Liability required?" never gives the
-// fact of "Which liability limit is required?", although the words are near.
+// True when Yes or No cannot give the answer: a number, a date, a postcode, or a list of amounts. So "Liability required?" never gives the fact
+// of "Which liability limit is required?", although the words are near. Another list can ask for the same fact: "Occupied" and "Unoccupied", or
+// limits with "No cover".
 const VALUE_TYPES = new Set(["Number", "Money", "Percentage", "DatePicker", "Postcode"]);
-const needsValue = ({ type = "", options = [] }: Partial<Pick<Suggestion, "type" | "options">>) =>
-  VALUE_TYPES.has(type) || (type === "DropDown" && options.length > 0 && !options.some((option) => /^(yes|no)\b/i.test(option.trim())));
+const needsValue = ({ type, options }: Pick<Suggestion, "type" | "options">) =>
+  VALUE_TYPES.has(type) || (type === "DropDown" && options.filter((option) => /\d/.test(option)).length >= 2 && options.every((option) => /\d|^\s*other\b/i.test(option)));
 const hasSameWord = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((word) => b.has(word));
 
 // Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
@@ -240,7 +243,7 @@ export function likeFinder(set: QuestionSet): (suggestion: Compared, own?: strin
   return (suggestion, own) => find(suggestion, own)?.text ?? null;
 }
 
-type Compared = Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options" | "type">>;
+type Compared = Pick<Suggestion, "text" | "table" | "type"> & Partial<Pick<Suggestion, "options">>;
 export type NearQuestion = { name: string; text: string };
 // The same, with the name of the question in the set.
 export function nearFinder(set: QuestionSet): (suggestion: Compared, own?: string) => NearQuestion | null {

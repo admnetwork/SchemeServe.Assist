@@ -405,7 +405,7 @@ describe("likeFinder", () => {
     const like = likeFinder(set);
     const before = reads;
     expect(before).toBeGreaterThan(0);
-    const found = Array.from({ length: 20 }, (_, index) => like({ table: null, text: `Has the kennel item${index} a door?` }));
+    const found = Array.from({ length: 20 }, (_, index) => like({ table: null, type: "YesNo", text: `Has the kennel item${index} a door?` }));
     expect(found).not.toContain(null);
     expect(reads).toBe(before);
   });
@@ -414,7 +414,7 @@ describe("likeFinder", () => {
   it("finds a question with the same answers and one equal word, also when one list has one more answer", () => {
     const { set } = kennel({ operations: [q("Bed", "How large a bed must the kennel give to each dog?", "DropDown", list("Small", "Medium", "Large"))] });
     const like = likeFinder(set);
-    const bed = (...options: string[]) => ({ table: null, text: "Which bed does the owner take?", options });
+    const bed = (...options: string[]) => ({ table: null, type: "DropDown", text: "Which bed does the owner take?", options });
     expect(like(bed("Small", "Medium", "Large", "Other"))).toBe("How large a bed must the kennel give to each dog?");
     expect(like(bed("Small", "Medium"))).toBeNull();
     expect(like(bed("Small", "Medium", "Straw", "Wool"))).toBeNull();
@@ -430,7 +430,25 @@ describe("likeFinder", () => {
     expect(like(limit("DropDown", "GBP 2,000,000", "GBP 5,000,000"))).toBeNull();
     expect(["Number", "Money", "Percentage", "DatePicker", "Postcode"].map((type) => like(limit(type)))).toEqual([null, null, null, null, null]);
     // The answer can be Yes or No here, so the person compares the two.
-    expect([like(limit("YesNo")), like(limit("Text")), like(limit("DropDown", "Yes", "No", "Not known")), like(limit("DropDown", "No cover", "GBP 2,000,000"))]).toEqual(Array(4).fill("Kennel liability required?"));
+    expect(like(limit("DropDown", "GBP 2,000,000", "GBP 5,000,000", "Other"))).toBeNull();
+    const same = [limit("YesNo"), limit("Text"), limit("DropDown", "Yes", "No", "Not known"), limit("DropDown", "No cover", "GBP 2,000,000", "GBP 5,000,000"), limit("DropDown", "None", "GBP 2,000,000", "GBP 5,000,000")];
+    expect(same.map((one) => like(one))).toEqual(same.map(() => "Kennel liability required?"));
+  });
+
+  it("compares a Yes/No question with a list of two states, because the two can ask for one fact", () => {
+    const { set } = kennel({ operations: [q("Occupied", "Is the kennel occupied?", "YesNo")] });
+    expect(likeFinder(set)({ table: null, text: "Is the kennel occupied or unoccupied?", type: "DropDown", options: ["Occupied", "Unoccupied"] })).toBe("Is the kennel occupied?");
+  });
+
+  it.each(["YesNo", "YesNoDropDown", "yesno"])("knows the Yes/No control %s, also in a column", (controlType) => {
+    const { set } = kennel({ operations: [q("Liability", "Kennel liability required?", "YesNo"), addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Breed"), item("Cover", { text: "Dog liability required?" })] })] });
+    for (const question of questionsOf(set)) {
+      if (question.formName === "Liability") question.controlType = controlType;
+      for (const column of question.columns) if (column.formName === "Cover") column.controlType = controlType;
+    }
+    const like = likeFinder(set);
+    const limit = (text: string, table: string | null) => like({ table, text, type: "Money", options: [] });
+    expect([limit("Which kennel liability limit is required?", null), limit("Which dog liability limit is required?", "Dogs")]).toEqual([null, null]);
   });
 
   it("finds the other question with a limit, when a Yes/No question is near too", () => {
