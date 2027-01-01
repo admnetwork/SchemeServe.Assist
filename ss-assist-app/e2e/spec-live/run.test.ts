@@ -366,7 +366,8 @@ it("keeps a rule that another text does not agree with, and names the two texts 
   document.body.innerHTML = "";
   expect(readPage().oppositeCheck).toBeNull();
   const notes = { "check of the rules against the whole specification": "Assist compared each decline and each referral with the whole specification.", choices: [{ kind: "item", decision: "D", choice: "The rules are right: A", disagrees: true, entries }] };
-  const report = { file: "F", ok: true, failedStep: null, builtInPage: [], leftOut: [], stillOpen: [], steps: [{ step: "make the choices", ok: true, notes }] } as unknown as Parameters<typeof overviewText>[0];
+  const report = { file: "F", ok: true, failedStep: null, builtInPage: [], leftOut: [], stillOpen: [], model: { failed: 1 }, steps: [{ step: "make the choices", ok: true, notes, consoleErrors: ["E"], failedRequests: [] }] } as unknown as Parameters<typeof overviewText>[0];
+  expect(overviewText(report, [], [])).toContain("Console errors and failed requests: 1. Failed model calls: 1.");
   expect(overviewText(report, [], [])).toMatch(/RULES THAT ANOTHER TEXT OF THE SPECIFICATION DOES NOT AGREE WITH\n  Assist compared each decline .+\n  The rules are right\n    Rule: .+“No boat over 20 years”.*\n    Another text .+“We take boats of any age”.+\n    The other text also gives a rule/);
 });
 

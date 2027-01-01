@@ -56,7 +56,7 @@ describe("A rate for each kind, with an amount for each kind", () => {
     // 10,000 x 0.5% + 5,000 x 1.2% = 110. With the loading: 121. With group lessons only: 50.
     expect(netsOf(found)).toEqual(["110.00", "121.00", "50.00"]);
     const reasons = found.open.filter(({ blocks }) => blocks).map(({ reason }) => reason);
-    expect(reasons).toContainEqual(expect.stringMatching(/£40\."\. The price of Lessons does not have it\.$/));
+    expect(reasons).toContainEqual(expect.stringMatching(/£40\."\. The price of Lessons does not have it\. A case with a lower premium for this cover refers to an underwriter\.$/));
     expect(found.open.filter(({ reason }) => reason.includes("the same choice"))).toEqual([]);
   });
 

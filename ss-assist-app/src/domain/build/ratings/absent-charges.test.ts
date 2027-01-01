@@ -7,7 +7,6 @@ import type { GivenCover, GivenItem, GivenMatch } from "./reply";
 import { noPriceReferrals } from "../rules/no-price-rules";
 import { remapRecord } from "../../bundle/remap";
 import { bundleRules } from "../rules/record";
-import { noPriceLine } from "../../../ui/build/rating-editor-words";
 import { RATING_SETTINGS } from "./settings";
 import { chargesThatRefer, shownBy } from "./absent-charges";
 import { hasCover, unpricedViews } from "./unpriced";
@@ -264,7 +263,7 @@ describe("A charge for a time from a date", () => {
     const review = young(withDates(SURVEY, TRADING), FACT);
     const words = 'The rule tests the question "The date the firm started trading": the date is less than 3 years before the start of the policy.';
     expect(absent(review).find(({ label }) => label === "Young firms")?.reason).toContain(words);
-    expect(noPriceLine(review.noPrice.find(({ cover }) => cover === "Young firms")!)).toContain(words);
+    expect(review.noPrice.find(({ cover }) => cover === "Young firms")!.about).toBe(words);
   });
 
   it("gives no rule when a second row can have the charge, or when the row is for the other cases", () => {
