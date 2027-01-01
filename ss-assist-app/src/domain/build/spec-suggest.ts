@@ -194,13 +194,13 @@ export type SuggestionNote = { name: string; text: string; note: string };
 export type CheckedSuggestions = { suggestions: Suggestion[]; dropped: DroppedSuggestion[]; notes: SuggestionNote[]; droppedNotes: number };
 
 // place is the form name of the table, or null for a question of the policy.
-type Asked = { name: string; text: string; place: string | null; isTable: boolean; answers: string[] };
+type Asked = { name: string; text: string; place: string | null; isTable: boolean; isYesNo: boolean; answers: string[] };
 
 function askedIn(set: QuestionSet): Asked[] {
   return set.questionPages.flatMap((page) => page.questions).filter(isAnswered).flatMap((question) => {
     const name = question.formName ?? "";
     const answers = ({ options }: Question | TableColumn) => answersOf((options ?? []).flatMap(({ value }) => value ?? []));
-    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType), answers: answers(question) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false, answers: answers(column) }))];
+    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType), isYesNo: question.controlType === "YesNo", answers: answers(question) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false, isYesNo: column.controlType === "YesNo", answers: answers(column) }))];
   });
 }
 
@@ -225,6 +225,11 @@ function hasSameAnswers(a: readonly string[], b: readonly string[]): boolean {
   const [short, long] = [a, b].map((list) => new Set(list.map(optionKey))).sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
   return short.size >= MIN_SAME_ANSWERS && long.size - short.size <= 1 && [...short].every((answer) => long.has(answer));
 }
+// True when Yes or No cannot be the answer: a number, a date, a postcode, or a list with other answers. So "Liability required?" never gives the
+// fact of "Which liability limit is required?", although the words are near.
+const VALUE_TYPES = new Set(["Number", "Money", "Percentage", "DatePicker", "Postcode"]);
+const needsValue = ({ type = "", options = [] }: Partial<Pick<Suggestion, "type" | "options">>) =>
+  VALUE_TYPES.has(type) || (type === "DropDown" && options.length > 0 && !options.some((option) => /^(yes|no)\b/i.test(option.trim())));
 const hasSameWord = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((word) => b.has(word));
 
 // Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
@@ -235,7 +240,7 @@ export function likeFinder(set: QuestionSet): (suggestion: Compared, own?: strin
   return (suggestion, own) => find(suggestion, own)?.text ?? null;
 }
 
-type Compared = Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options">>;
+type Compared = Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options" | "type">>;
 export type NearQuestion = { name: string; text: string };
 // The same, with the name of the question in the set.
 export function nearFinder(set: QuestionSet): (suggestion: Compared, own?: string) => NearQuestion | null {
@@ -249,10 +254,11 @@ export function nearFinder(set: QuestionSet): (suggestion: Compared, own?: strin
       else list.push(index);
     }
   }
-  return ({ text: words, table, options = [] }, own) => {
+  return ({ text: words, table, options = [], type }, own) => {
+    const isValue = needsValue({ type, options });
     const [content, count] = [contentWords(words), countWords(words)];
     const found = new Set([...content, ...count].flatMap((word) => byWord.get(word) ?? []));
-    const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name }) => name !== own && name !== table);
+    const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name, isYesNo }) => name !== own && name !== table && !(isYesNo && isValue));
     // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
     const near = others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)) ?? others.find((other) => hasSameWord(other.content, content) && hasSameAnswers(other.answers, options));
     return near === undefined ? null : { name: near.name, text: near.text };

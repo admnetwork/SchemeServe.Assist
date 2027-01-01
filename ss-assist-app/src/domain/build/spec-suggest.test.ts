@@ -423,6 +423,21 @@ describe("likeFinder", () => {
     expect(likeFinder(kennel({ operations: [q("Bed", "Is there a bed for each guest dog at night?", "DropDown", list("Yes", "No"))] }).set)(bed("Yes", "No"))).toBeNull();
   });
 
+  it("does not say that a Yes/No question gives a limit, a number, or a date", () => {
+    const { set } = kennel({ operations: [q("Liability", "Kennel liability required?", "YesNo")] });
+    const like = likeFinder(set);
+    const limit = (type: string, ...options: string[]) => ({ table: null, text: "Which kennel liability limit is required?", type, options });
+    expect(like(limit("DropDown", "GBP 2,000,000", "GBP 5,000,000"))).toBeNull();
+    expect(["Number", "Money", "Percentage", "DatePicker", "Postcode"].map((type) => like(limit(type)))).toEqual([null, null, null, null, null]);
+    // The answer can be Yes or No here, so the person compares the two.
+    expect([like(limit("YesNo")), like(limit("Text")), like(limit("DropDown", "Yes", "No", "Not known")), like(limit("DropDown", "No cover", "GBP 2,000,000"))]).toEqual(Array(4).fill("Kennel liability required?"));
+  });
+
+  it("finds the other question with a limit, when a Yes/No question is near too", () => {
+    const { set } = kennel({ operations: [q("Liability", "Kennel liability required?", "YesNo"), q("Limit", "Kennel liability limit", "DropDown", list("GBP 2,000,000", "GBP 5,000,000"))] });
+    expect(likeFinder(set)({ table: null, text: "Kennel liability limit required", type: "Money", options: [] })).toBe("Kennel liability limit");
+  });
+
   it("names two suggestions with the same answers as near", () => {
     const one = (question: string, quote: string, ...options: string[]) => ({ ...BITE, question, quote, controlType: "DropDown", options, table: null, page: "PageKennel" });
     const quotes = SECTIONS.flatMap(({ text }) => text.split(/[.\n]/)).map((words) => words.trim()).filter((words) => words.split(" ").length > 3);
