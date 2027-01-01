@@ -270,7 +270,7 @@ Status: done. `rating-post-step.ts` posts each First Premium rating that the rul
 **Files likely touched:** `src/domain/change/rating-names.ts`, `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportPanel.tsx`, tests.
 **Estimated scope:** M.
 
-Status: built. The code commits are `bb853206`, `912e78b7`, and `0c192b1f`, with the RED commits before them. The plan records no check on dev.
+Status: built, on `main`. Nobody checked its criteria one by one. The code commits are `bb853206`, `912e78b7`, and `0c192b1f`, with the RED commits before them. The plan records no check on dev.
 
 #### Task 10c: Try the post of a rating with an empty item
 
@@ -285,7 +285,7 @@ Status: built. The code commits are `bb853206`, `912e78b7`, and `0c192b1f`, with
 **Dependencies:** Task 10b.
 **Estimated scope:** S.
 
-Status: built. The code commit is `408cab08`, with the RED commit `ca5fe28d`. The plan records no check on dev.
+Status: done, on `main`. The code commit is `408cab08`, with the RED commit `ca5fe28d`. The plan records no check on dev.
 
 #### Task 10d: Strip historic tables and change GetCover before the post
 
@@ -384,6 +384,8 @@ Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads 
 
 #### Task 11: Rates in the bundle
 
+Status: not started.
+
 **Description:** Add the bundle kind `rates` and the unit kind `rate`. A new client call reads `GET /rates` for the scheme. A new pure module makes one record for each rate, with slots for the scheme, the insurer, the agent, and the risk group. It names each rate by the question of the exported set that has its question name id. First find how the set read gives the question name id. If the set does not give it, stop and report. A cut by risk group or by insurer filters the rates. See the spec, "Part A: rates in the bundle", Export.
 
 **Acceptance criteria:**
@@ -398,6 +400,8 @@ Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads 
 
 #### Task 12: The rates in the import plan
 
+Status: not started.
+
 **Description:** Map each rate to the target scheme, insurer, agent, and rate name. A risk group rate name takes the target risk group id. Add a `rates` step after `publish`. In existing mode, read the target rates in the plan. Show each rate with its target value, or "after Publish" for a new scheme, and its value from the bundle. A rate with no change is not listed as a change. See the spec, "Part A: rates in the bundle", Import, steps 1 to 3.
 
 **Acceptance criteria:**
@@ -411,6 +415,8 @@ Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads 
 **Estimated scope:** M.
 
 #### Task 13: The rate write
+
+Status: not started.
 
 **Description:** After Publish, the `rates` step reads the target rates and matches each one by insurer and rate name. For an AdmSuperUser, it writes each changed rate with `PATCH /rates/{id}`, or `POST /rates` for a missing row, and reads it back. For an Administrator, it makes no rate write. It gives a list of the values for each insurer and risk group, in the order of the Rates & Fees panel. Find how the UI knows the access group of the person. If it does not know it, stop and report. See the spec, "Part A: rates in the bundle", Import, steps 2, 4, and 5.
 
@@ -464,7 +470,7 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 **Files likely touched:** `src/domain/build/ratings/items.ts`, `src/domain/build/ratings/check-items.ts` (new), tests.
 **Estimated scope:** M.
 
-Status: built (2026-12-31). The loadings of section 6.7 are in the fixture too, because T1, T4, and T8 need them.
+Status: done (2026-12-31), on `main`. The loadings of section 6.7 are in the fixture too, because T1, T4, and T8 need them.
 
 #### Task 16: Risk groups and charges in the built set
 
@@ -480,7 +486,7 @@ Status: built (2026-12-31). The loadings of section 6.7 are in the fixture too, 
 **Files likely touched:** `src/domain/build/ratings/prepare-set.ts` (new), `src/domain/build/spec-assemble.ts`, tests.
 **Estimated scope:** M.
 
-Status: built (2026-12-31), but not joined to the build. Task 21 does that.
+Status: done (2026-12-31), on `main`. Task 21 joins it to the build.
 The proof is `src/jobs/import/import-steps-built-ratings.test.ts`. It runs the import against a fake Core: the made-up ids of the risk groups and the insurer map to the target ids after Publish. The proof found one fault. The scheme id of a built bundle is text, so the import refused the rating. `rating-import.ts` now makes it a number.
 The set has the names `BuildingsSICalc` and `ContentsSICalc`, and the loadings of section 6.7.
 
@@ -498,7 +504,7 @@ The set has the names `BuildingsSICalc` and `ContentsSICalc`, and the loadings o
 **Files likely touched:** `src/domain/build/ratings/build-rating.ts` (new), tests.
 **Estimated scope:** M.
 
-Status: built (2026-12-31). It also builds the loadings on a property and on the policy, which were a part of Task 22.
+Status: done (2026-12-31), on `main`. It also builds the loadings on a property and on the policy, which were a part of Task 22.
 It refuses a fixed premium. `settings.ts` has the default of each question.
 The switches are built too (2026-12-31): loadings that add, IPT on the fee, and the covers of each loading. The spec has them in "The switches".
 The policy minimum runs only when there is a premium, so a case that only refers does not cost 250.00.
@@ -518,7 +524,7 @@ The policy minimum runs only when there is a premium, so a case that only refers
 **Files likely touched:** `src/domain/build/ratings/price.ts`, `src/domain/build/ratings/expected-price.ts` (new), tests.
 **Estimated scope:** M.
 
-Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its source, and nobody tested one on dev.
+Status: done (2026-12-31), on `main`. `engine-facts.ts` has each engine fact with its source, and nobody tested one on dev.
 `test/rating-key.ts` has the hand prices of T1, T2, T4, and T8. They are a draft, and nobody approved them.
 Each other answer to questions 7, 8, and 9 has a hand price too, and the built rating gives it. `price-state.ts` gives the words for a case with no price.
 After a review (2026-12-31), the checks refuse two items for one target, and a cover with no rate. They also refuse a rate with another unit, and a band that is one step short.
@@ -539,7 +545,7 @@ Limits: an answer such as "30%" matches no band, and a decimal in a Number quest
 **Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/` (`units.ts`, `reply.ts`, `read-item.ts`, `read.ts`), `src/worker/routes/act.ts`, `src/ui/build/rating-calls.ts`, `src/ui/build/rating-run.ts`, `eval/e4/ratings-run.ts`, tests.
 **Estimated scope:** L.
 
-Status: the code is built (2026-12-31). The first model run (`high`) built 4 rows only. The cause was code: it gave no answers to the Yes and No questions of a built set. After the fix, the same replies give 27 rows, and each unit has an item or a reason. Four hand prices agree. The prompt changed after that run, so the first criterion needs a new run.
+Status: done (2026-12-31), on `main`. The first model run (`high`) built 4 rows only. The cause was code: it gave no answers to the Yes and No questions of a built set. After the fix, the same replies give 27 rows, and each unit has an item or a reason. Four hand prices agree. The prompt changed after that run, so the first criterion needs a new run.
 
 The read now also compares each cell with the words of its row. It checks the direction of a loading, the referral, the covers, the answers, and the bands. A review put 1,256 wrong entries in a good reply. 172 of them changed a price with no sign before, and 22 do now.
 
@@ -566,7 +572,7 @@ Three model runs gave the same rates and the four prices of the draft key (2026-
 **Files likely touched:** `src/domain/build/ratings/edits.ts` (new), a job module, tests.
 **Estimated scope:** M.
 
-Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` have the functions, and `src/jobs/build/useRatingEdits.ts` has the state.
+Status: done (2026-12-31), on `main`. `src/domain/build/ratings/edits.ts` and `review.ts` have the functions, and `src/jobs/build/useRatingEdits.ts` has the state.
 
 #### Task 20b: The editor of the rating items
 
@@ -586,9 +592,11 @@ Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` 
 **Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
 **Estimated scope:** L.
 
-Status: the editor is built (2026-12-31), and the build of a specification shows it (`SpecRatings.tsx`). It takes the name of the rule through `ruleOf`. `pnpm designs Rating RatingEdit RatesInBuild` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
+Status: done (2026-12-31), on `main`. The build of a specification shows the editor (`SpecRatings.tsx`). It takes the name of the rule through `ruleOf`. `pnpm designs Rating RatingEdit RatesInBuild` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
 
 #### Task 20c: Rows, factors, and new items
+
+Status: not started as a task. The person can change a value, a band, and the amount of a price. The person cannot add an item.
 
 **Description:** Let the person add and delete a row, a factor, and an item. Let the person change the answers of a made-up case.
 
@@ -604,6 +612,8 @@ Status: the editor is built (2026-12-31), and the build of a specification shows
 
 #### Task 20d: The editor of the built tables
 
+Status: not started.
+
 **Description:** Show the built tables with the conditions and the actions of SchemeServe, and edit them in place.
 
 **Acceptance criteria:**
@@ -617,6 +627,8 @@ Status: the editor is built (2026-12-31), and the build of a specification shows
 **Estimated scope:** L.
 
 #### Task 21: Hand over and post
+
+Status: built in part, on `main`. Open: the choice between two insurers, and a real post on dev.
 
 **Description:** Put the ratings in the built bundle as Part A records. The person chooses the insurer in the import proposal. The import sets it as the default insurer of each group, and then uses the post of Part A.
 
@@ -669,6 +681,8 @@ The rating has all its loadings already, so the six cases need no other build. W
 
 #### Task 22: Loadings and discounts
 
+Status: built, on `main`. The check by Nic on dev (D1 to D6) is open.
+
 **Description:** Build the loadings of 6.7. A factor of a property gives a loading on that property. A factor of the policy, such as claims, gives a loading on the risk group. A discount is a loading with a negative number.
 
 **Acceptance criteria:**
@@ -684,6 +698,8 @@ The rating has all its loadings already, so the six cases need no other build. W
 **Estimated scope:** M.
 
 #### Task 23: The rating part of E4
+
+Status: in progress. The scorer exists (`eval/e4/ratings-run.ts`). No scored runs are in `docs/model-results.md`.
 
 **Description:** Write the key of section 6. It has each cell with its state. It also has the cases for T1, T2, T4, and T8, each with a price that a person calculated. Add the score. An expert approves the key and the marks before the first scored run.
 
@@ -703,6 +719,8 @@ The rating has all its loadings already, so the six cases need no other build. W
 ### Phase 8: Optional covers
 
 #### Task 24: Optional covers and liability
+
+Status: in progress. Open: loss of rent with its own minimum, and a rating for an add-on group.
 
 **Description:** Build the fixed amounts of 6.4, 6.5, and legal expenses. Build the 10% of loss of rent with its minimum, and the 15% of accidental damage. A cover that is an add-on gets its own rating with its own risk group.
 
@@ -964,6 +982,8 @@ Not done: loss of rent, because it has its own minimum. An add-on with its own r
 
 #### Task 24b: A price for a cover that has none in the specification
 
+Status: in progress. The person can type one price for a cover. The guess waits for a decision of Nic.
+
 **Description:** When the specification gives no price for a cover, the referral of Task 26b stays the default. The person can type a price for the cover. Assist also proposes an amount, as a guess from the size of the scheme (Nic, 2026-12-31). Do not build this task before Nic answers the open question.
 
 **Acceptance criteria:**
@@ -978,6 +998,8 @@ Not done: loss of rent, because it has its own minimum. An add-on with its own r
 **Estimated scope:** M.
 
 #### Task 25: The minimum for each property
+
+Status: not started.
 
 **Description:** SchemeServe has no action for a minimum of 75 for each property. Add one charge for each property that holds the difference up to the minimum, from a fixed formula. Try it on dev before the review offers it.
 
@@ -996,6 +1018,8 @@ Not done: loss of rent, because it has its own minimum. An add-on with its own r
 ### Phase 9: Adjustment and renewal
 
 #### Task 26: The Adjustment and Renewal files
+
+Status: done (2026-12-31), on `main`.
 
 **Description:** Build the two ratings from the same rating items, with their own policy fee and, for renewal, the 5% loading of question 10. They go in the bundle, and the import gives them as rating files.
 
@@ -1016,6 +1040,8 @@ Assist does not offer the uplift on the expiring premium. The package of the eng
 Nic checks on dev: an adjustment that adds contents in the middle of the term, and an adjustment after a renewal.
 
 #### Task 26b: The referral of a cover with no price
+
+Status: done (2026-12-31), on `main`.
 
 **Description:** A client can choose a cover that has no price in the rating. SchemeServe then gives a price that leaves the cover out, with no message. Assist makes a referral rule for each such cover.
 
@@ -1038,6 +1064,8 @@ Not built: a new price for a cover that has no rate item, because the editor can
 
 #### Task 26c: The referral of a cell that refers
 
+Status: done (2026-12-31), on `main`.
+
 **Description:** A cell of a rate table can say Refer. When no rule refers its case, SchemeServe gives a premium of zero, or a price that leaves out the property. Nic's decision of Task 26b applies here too: Assist makes the rule by default, and the person can take it out.
 
 **Acceptance criteria:**
@@ -1059,6 +1087,8 @@ Status (2026-12-31): the domain part works in the tests. `referCells` in `src/do
 A table with no key column cannot tie two conditions to one property. The rule then tests only the cell, and the notes say that it refers more cases.
 
 #### Task 27: The docs of Part B
+
+Status: in progress. `engine-facts.ts` has the facts of the engine. The docs are not complete.
 
 **Acceptance criteria:**
 - [ ] The spec, `docs/index.md`, `docs/rewrite-brief.md`, and `docs/model-results.md` match the build.

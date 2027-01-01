@@ -568,7 +568,7 @@ Status: done. Branch `feat/slice-7-create-routes`, merged to `main` on 2026-11-2
 
 #### Task 10: Steps for insurers, the scheme, lookups, and endorsements
 
-Status: built, merged to `main` on 2026-11-30. Branch `feat/slice-7-import-steps-1`. Every acceptance criterion has a test. Nic changed two criteria on 2026-11-30 (the parts of a held lookup, and where the empty-lookup mark goes), as the criteria below say. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. The person's Confirm runs the steps for insurers, the scheme, lookups, and endorsements (`src/ui/bundle/import-steps.ts`, `useImportRun.ts`). The question set, Publish, and the rules write nothing and say that they come in a later task. `src/domain/bundle/import-map.ts` holds the import map: the mapping key, id kind, source id, name, target id, and `created` or `matched` of each item, under `assist.import-map.<env>.<bundleId>` in browser storage, and as a download. `src/domain/bundle/write-check.ts` checks each write body (rule 4), and names the source item of each refused value. Facts from Core at `e4dafc793`:
+Status: done, merged to `main` on 2026-11-30. Branch `feat/slice-7-import-steps-1`. Every acceptance criterion has a test. Nic changed two criteria on 2026-11-30 (the parts of a held lookup, and where the empty-lookup mark goes), as the criteria below say. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. The person's Confirm runs the steps for insurers, the scheme, lookups, and endorsements (`src/ui/bundle/import-steps.ts`, `useImportRun.ts`). The question set, Publish, and the rules write nothing and say that they come in a later task. `src/domain/bundle/import-map.ts` holds the import map: the mapping key, id kind, source id, name, target id, and `created` or `matched` of each item, under `assist.import-map.<env>.<bundleId>` in browser storage, and as a download. `src/domain/bundle/write-check.ts` checks each write body (rule 4), and names the source item of each refused value. Facts from Core at `e4dafc793`:
 
 - **No route adds rows to a lookup.** `PUT /datalookups/{id}` reads the lookup, copies the input over it, and builds the whole table again from the input rows (`DataLookupsApi/Controllers/DataLookupsController.cs:288-319`, `BLL/DataLookupService.cs:163-182`, `DAL/DataLookupData.cs:62-74`, `DAL/DataLookupDb.cs:396-441`). So it replaces the rows. This answers contract question 24 in part. So the lookup step joins the parts of a held lookup in the browser and sends them in one `POST /datalookups/` (Nic, 2026-11-30). Above 250,000 rows, Core's read after the create gives 400 (`DataLookupService.cs:109-111`, `:145-149`), so Assist finds the lookup by name, against the ids that it read before the create.
 - **The row count is one paged read.** With any page options, Core counts every row of the table (`SELECT COUNT(*)`) and gives it as `rowCount` (`DataLookupsApi/DAL/DataLookupDb.cs:164-176`). So `GET /datalookups/{id}?Skip=0&Size=1` gives the row count of a lookup of any size, with no 400. No other count route was found.
@@ -630,7 +630,7 @@ Notes for Nic (no code change):
 
 Added by Nic on 2026-11-30, after Task 10. Task 10 creates the scheme with its name, primary category, insurers, and `colourRef: ""` only, because the bundle holds no other scheme field.
 
-Status: export half done, merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. Import half done on branch `feat/slice-7-scheme-settings-import`, commits `502f124` (RED), `be0af6b`, then the review fixes `8089bd7` (RED) and `717499a`, merged to `main` on 2026-11-30. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic.
+Status: done. The export half is merged to `main` on 2026-11-30. Branch `feat/slice-7-scheme-settings-export`, commits `7d84b46` (RED), `17292e9`, `e455b68` (RED), `f4257fc`. Import half done on branch `feat/slice-7-scheme-settings-import`, commits `502f124` (RED), `be0af6b`, then the review fixes `8089bd7` (RED) and `717499a`, merged to `main` on 2026-11-30. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic.
 
 **Description:** `BundleScheme` gets the base fields and the settings of the scheme from `GET /schemes/{id}`, filtered to what `POST /schemes/` takes. `schemeRecord` in `src/domain/bundle/scheme-record.ts` builds it. `isSchemeField` and `isSchemeSetting` are the one test of what a bundle may hold; `checkBundle` and `buildManifest` use them. Each source id stays in its own field. The bundle holds scheme configuration only. Each field or setting that names a person or an account, or whose meaning is not known, is left out; the manifest lists it with a code, and `summary.md` gives the fixed text of that code. The import half: the scheme create sends the fields and settings, less every source id, and reads them back.
 
@@ -673,7 +673,7 @@ Nic's answers of 2026-11-30: import sends `isSharedScheme` as false and the sche
 
 #### Task 11: Steps for the question set and the rules
 
-Status: built and reviewed, branch `feat/slice-7-import-set-rules`, merged to `main` on 2026-11-30. Commits `4812eec` (RED), `aaf5ffc`, `916fa23` (RED), `c3b5cd6`, `cca3865` (RED), `e7b2861`, `fdabe4a`, then Nic's answers and the review fixes `2372640` (RED) and `d032cf5`, then the re-review fixes `ba513ae` (RED) and `404dcdb`. The re-review approved the task after these fixes. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. Facts from Core at `e4dafc793` (QSA is `SchemeServe.QuestionSetsApi`, RA is `SchemeServe.RulesApi`):
+Status: done and reviewed, branch `feat/slice-7-import-set-rules`, merged to `main` on 2026-11-30. Commits `4812eec` (RED), `aaf5ffc`, `916fa23` (RED), `c3b5cd6`, `cca3865` (RED), `e7b2861`, `fdabe4a`, then Nic's answers and the review fixes `2372640` (RED) and `d032cf5`, then the re-review fixes `ba513ae` (RED) and `404dcdb`. The re-review approved the task after these fixes. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. Facts from Core at `e4dafc793` (QSA is `SchemeServe.QuestionSetsApi`, RA is `SchemeServe.RulesApi`):
 
 - **The save creates no risk group.** `POST /questionsets/scheme/{id}/` (`QSA/Controllers/QuestionSetsController.cs:164-184`) writes the set file and reads it again (`QSA/DAL/QuestionSetsData.cs:123-131`). Only Publish creates a risk group record, with its new id, and the `RISKGROUP_ID_<id>_` question names (`:467-500`, called from Publish at `:87` and `:109`). Publish also deletes each other record but Main (`:520-531`). The read gives a risk group the id of the record with the same name, else 0 (`QSA/BLL/QuestionSetSerializerService.cs:146-178`). The writes of RiskGroupsApi are ServiceAuthorise (`RiskGroupsApi/Controllers/RiskGroupsController.cs:157-177`), so Assist cannot create a risk group directly. This corrects the plan's "the save creates risk groups" (Open question 1, Task 8).
 - **A new scheme has a saved default set and no published set.** The scheme create calls the save of the default set, not Publish (`SchemesApi/BLL/SchemesService.cs:41-51`). So the import saves over it.
@@ -743,7 +743,7 @@ Fixes after the re-review of 2026-11-30:
 
 #### Task 12: A later batch
 
-Status: built and reviewed, branch `feat/slice-7-later-batch`, merged to `main` on 2026-12-01 (`b58f59e7`). Nic's manual check on dev is open.
+Status: done and reviewed, branch `feat/slice-7-later-batch`, merged to `main` on 2026-12-01 (`b58f59e7`). Nic's manual check on dev is open.
 
 Nic's decisions of 2026-12-01:
 
@@ -820,7 +820,7 @@ Status: done. Branch `feat/slice-7-template-export`, merged to `main` on 2026-11
 
 #### Task 14: Template import
 
-Status: built and reviewed, branch `feat/slice-7-template-import`, merged to `main` on 2026-11-30. Commits `cef683f` (RED), `be5953a`, `5b6d7f5` (RED), `e3d1086`, then the review fixes `c937e6d` (RED) and `d3a26f8`. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. The two criteria about template ids in the saved set and the rules moved to Task 11, which runs after this task and maps those ids. Facts from Core at `e4dafc793` (DTA is `SchemeServe.DocumentTemplatesApi`):
+Status: done and reviewed, branch `feat/slice-7-template-import`, merged to `main` on 2026-11-30. Commits `cef683f` (RED), `be5953a`, `5b6d7f5` (RED), `e3d1086`, then the review fixes `c937e6d` (RED) and `d3a26f8`. Nic's manual check on dev: done on 2026-12-01 with the full import of labs scheme 2313, signed off by Nic. The two criteria about template ids in the saved set and the rules moved to Task 11, which runs after this task and maps those ids. Facts from Core at `e4dafc793` (DTA is `SchemeServe.DocumentTemplatesApi`):
 
 - **The create.** `POST /documenttemplates/` is `DocumentTemplateController.Post` on the root route (`DTA/Controllers/DocumentTemplateController.cs:13`, `:24-40`). The body is `DocumentTemplateInput` (`DTA/Models/DocumentTemplate.cs:60-102`). `Name` is required, up to 200 characters (`:65`). Core checks the access of the user to the scheme and the insurer, inserts the row, and reads it again (`DTA/BLL/DocumentTemplateService.cs:40-55`). The answer is 200 with the record. A null result gives 400 "Something went wrong".
 - **The type sets the file extension.** `FileType` has PDF, DOC, DOCX, and QSD only (`DocumentTemplate.cs:44-50`). The create stores the extension `pdf`, `doc`, `docx`, or `qsd` from the type (`DTA/BLL/DocumentTemplateTranslationService.cs:93-100`). A change of the type is refused after the create (`DocumentTemplateService.cs:86-93`).
@@ -955,7 +955,7 @@ Status: done. Branch `feat/slice-7-lookup-create-text`, merged to `main` on 2026
 
 **Estimated scope:** Small
 
-#### Task 18: Lookups created in the master account of the user
+#### Task 18: DROPPED, Lookups created in the master account of the user
 
 Status: archived (Nic, 2026-12-02). Nic does not think that the lookup account caused the problem of the 8258 import. No work was done. The text below stays as the record.
 

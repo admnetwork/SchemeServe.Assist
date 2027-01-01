@@ -468,7 +468,7 @@ A name with no match, or with more than one match, goes in `unmoved` with the re
 
 #### Task 18: Add pages to an existing scheme
 
-Status: built on branch `feat/slice-10-t18-add-pages`, commits 9f825994 (failing tests) and 3a382123 (feature). Review fixes: d21ee3a6 (failing tests) and 949edcc9 (fix). Not merged. Nic must check these by hand:
+Status: done, on `main`. Branch `feat/slice-10-t18-add-pages`, commits 9f825994 (failing tests) and 3a382123 (feature). Review fixes: d21ee3a6 (failing tests) and 949edcc9 (fix). Nic must still check these by hand:
 
 - Import the bundle of his scheme into the existing dev scheme, with the dummy lookups. The proposal must show one step "Add 2 pages to the question set of scheme N", then Publish. Turn Publish on.
 - After the run, the 2 missing pages must be on the target, and the other pages must not change.
