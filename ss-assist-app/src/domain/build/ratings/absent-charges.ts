@@ -1,11 +1,14 @@
 import type { QuestionSet } from "../../question-set/types";
+import { parseControlType } from "../../question-set/control-types";
+import { isDateType } from "../spec-answer-types";
 import type { NoPriceView } from "../rules/no-price-rules";
 import type { OpenDecision } from "./check-items";
 import { coverNames } from "./cover-parts";
 import type { NotBuilt, RatingSpec } from "./items";
-import { ratedQuestions } from "./questions";
 import type { GivenItem, GivenMatch } from "./reply";
-import type { UnpricedCover } from "./unpriced";
+import type { PreparedGroup } from "./prepare-set";
+import { ratedQuestions, wordsOfName } from "./questions";
+import type { ChargePeriod, UnpricedCover } from "./unpriced";
 
 // A charge of the specification that changes a price and that is not in the rating (slice 12 Part B Task 24): a loading, a smallest premium,
 // or a second rate of a cover. Its covers have a price without it, so the import waits for the person. A cover with no price refers, and it needs no question.
@@ -25,13 +28,53 @@ const oneLine = (text: string) => text.split("\n").map((line) => line.replace(/^
 
 const isAny = ({ answers, from, to }: GivenMatch) => answers === null && from === null && to === null;
 
+// One smallest premium for one cover, with no condition. SchemeServe gives the premium of a cover for the policy, and not for each property.
+function smallestOf({ target, cover, cells, appliesTo }: GivenItem): NotBuilt["shownBy"] {
+  const [cell, ...others] = cells;
+  const amount = Number(cell?.value ?? NaN);
+  if (target !== "cover" || cover === null || appliesTo !== "new-business" || cell === undefined || others.length > 0 || cell.result !== "number" || !cell.when.every(isAny) || !(amount > 0)) return undefined;
+  return { chosenBy: [], minimum: { cover, amount: String(amount) } };
+}
+
+const NUMBERS: Readonly<Record<string, string>> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", twelve: "12" };
+const PERIOD = new RegExp(`\\b(?:less|fewer) than (?:the )?(\\d{1,2}|${Object.keys(NUMBERS).join("|")}) (?:full |complete )?(years?|months?)\\b`, "gi");
+const NOT_PERIOD = /\b(?:not|never|more than|at least|over|between|no less|no fewer)\b/i;
+// Words that each date question of a firm can have.
+const PLAIN = new Set(["date", "dates", "firm", "firms", "business", "policy", "cover", "start", "starts", "started", "year", "years", "month", "months", "less", "fewer", "than", "whether", "been", "does", "have", "with", "from", "when", "what", "which", "that", "this", "your", "client", "last", "first"]);
+const stemsOf = (text: string) => new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((word) => !PLAIN.has(word)).map((word) => word.replace(/(?:ing|ed|es|s)$/, "")));
+
+// A charge for a time from a date, such as "trading for less than three years". The rating of Assist cannot use a date, and a rule can. The
+// date question is the one that the model names, or the only one that shares the most words with the text. A doubt gives no rule.
+function periodOf({ factors, cells }: GivenItem, set: QuestionSet): ChargePeriod | undefined {
+  const [factor, ...others] = factors;
+  const priced = cells.filter(({ result }) => result === "number");
+  if (factor === undefined || others.length > 0 || priced.length !== 1 || cells.some(({ result }) => result !== "number" && result !== "no-change")) return undefined;
+  const found = [...factor.fact.matchAll(PERIOD)];
+  if (found.length !== 1 || NOT_PERIOD.test(factor.fact)) return undefined;
+  const dates = set.questionPages.flatMap(({ questions }) => questions).flatMap(({ formName, controlType, text }) => {
+    const type = parseControlType(controlType);
+    return formName !== null && isDateType(type) && type !== "InceptionDate" ? [{ name: formName, words: stemsOf(`${wordsOfName(formName)} ${text ?? ""}`) }] : [];
+  });
+  const fact = stemsOf(factor.fact);
+  const scores = dates.map(({ name, words }) => ({ name, score: [...fact].filter((word) => words.has(word)).length }));
+  const best = Math.max(0, ...scores.map(({ score }) => score));
+  const near = scores.filter(({ score }) => score > 0 && score === best);
+  const name = factor.question === null ? (near.length === 1 ? near[0]!.name : undefined) : dates.find((one) => one.name === factor.question)?.name;
+  if (name === undefined) return undefined;
+  const [, count, unit] = found[0]!;
+  return { question: name, measure: /^year/i.test(unit!) ? "years-since" : "months-since", count: NUMBERS[count!.toLowerCase()] ?? count!, measuredAt: /\btoday\b|\bday of the quote\b/i.test(factor.fact) ? "today" : "start" };
+}
+
 // What shows that a case has the charge: the answers of its rows with a number or a referral, or its amount question. bases: the questions that
 // choose a priced cover or give its amount. They say nothing about the charge. Undefined: no question of the build shows it.
 export function shownBy(given: GivenItem, set: QuestionSet, bases: ReadonlySet<string>): NotBuilt["shownBy"] {
   const questions = ratedQuestions(set);
   const cells = given.cells.filter(({ result }) => result === "number");
   const refers = given.cells.filter(({ result }) => result === "refer");
-  if (cells.length === 0 || given.basis === "minimum") return undefined;
+  if (given.basis === "minimum") return smallestOf(given);
+  if (cells.length === 0) return undefined;
+  const period = periodOf(given, set);
+  if (period !== undefined) return { chosenBy: [], period };
   const factors = given.factors.flatMap(({ question }, index) => {
     const asked = question === null || bases.has(question) ? undefined : questions.get(question);
     return asked === undefined ? [] : [{ asked, index, own: cells.flatMap(({ when }) => when[index] ?? []) }];
@@ -73,16 +116,30 @@ export function chargeNames(spec: RatingSpec, known: readonly string[]): Map<Not
 }
 
 // The charges that refer the case that has them (Nic, 2026-12-31). The person can price a case without the charge, as for a cover with no price.
-export function chargesThatRefer(names: ReadonlyMap<NotBuilt, string>): UnpricedCover[] {
+// groups: the risk groups of the covers in the prepared set. A smallest premium needs the group of its cover.
+export function chargesThatRefer(names: ReadonlyMap<NotBuilt, string>, covers: RatingSpec["covers"] = [], groups: readonly Pick<PreparedGroup, "cover" | "id">[] = []): UnpricedCover[] {
   const found = new Map<string, UnpricedCover>();
   for (const [{ shownBy: shown }, name] of names) {
     if (shown === undefined) continue;
     const { unseen: _unseen, ...own } = shown;
-    found.set(name, { name, ...own });
+    const { minimum } = own;
+    if (minimum === undefined) {
+      found.set(name, { name, ...own });
+      continue;
+    }
+    // A cover with parts has its premium in them.
+    const inCover = covers.filter((one) => nameKey(one.partOf ?? one.name) === nameKey(minimum.cover)).map((one) => one.name);
+    const its = groups.filter(({ cover }) => inCover.includes(cover)).map(({ cover, id }) => ({ cover, id }));
+    if (its.length > 0 && its.length === inCover.length) found.set(name, { name, ...own, minimum: { ...minimum, groups: its } });
   }
   return [...found.values()];
 }
 
+const REFERS_MINIMUM = {
+  refers: "A case with a lower premium for this cover refers to an underwriter.",
+  without: "You chose to give a lower premium with no referral.",
+  "no-rule": "No rule refers a case with a lower premium.",
+} as const;
 const REFERS = {
   refers: "A case with it refers to an underwriter.",
   without: "You chose to price a case with it, with no referral.",
@@ -102,9 +159,10 @@ export function absentCharges(spec: RatingSpec, names: ReadonlyMap<NotBuilt, str
     const text = `Assist cannot put it in the rating. ${reason}${/[.?!"]$/.test(reason) ? "" : "."}${quote} The price of ${coverNames(own)} does not have it.`;
     const state = shown === undefined ? undefined : views.find(({ cover }) => cover === label)?.state;
     const also = shown?.unseen === undefined ? "" : unseenText(shown.unseen);
-    const refers = REFERS[state === undefined ? "none" : state === "without" || state === "no-rule" ? state : "refers"] + (state === "without" || state === "no-rule" ? "" : also);
+    const words = shown?.minimum === undefined ? REFERS : { ...REFERS, ...REFERS_MINIMUM };
+    const refers = words[state === undefined ? "none" : state === "without" || state === "no-rule" ? state : "refers"] + (state === "without" || state === "no-rule" ? "" : also);
     // The person made the choice of "without", so it opens no question again. The other changes do.
-    const agreed = state === undefined ? text : `${text} ${state === "no-rule" ? REFERS["no-rule"] : `${REFERS.refers}${also}`}`;
-    return [{ item: `absent ${label}`, label, reason: one.isMinimum ? text : `${text} ${refers}`, agreeTo: agreed, does: "Use the price without it", blocks: true }];
+    const agreed = state === undefined ? text : `${text} ${state === "no-rule" ? words["no-rule"] : `${words.refers}${also}`}`;
+    return [{ item: `absent ${label}`, label, reason: one.isMinimum && state === undefined ? text : `${text} ${refers}`, agreeTo: agreed, does: "Use the price without it", blocks: true }];
   });
 }

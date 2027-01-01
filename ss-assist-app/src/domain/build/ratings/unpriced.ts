@@ -1,6 +1,8 @@
 import type { QuestionSet } from "../../question-set/types";
 import { noPriceRules, noPriceText, refersEachCase, NO_PRICE_RULE_TEXT, type NoPriceCover, type NoPriceInput, type NoPriceView } from "../rules/no-price-rules";
-import type { CheckedResult } from "../rules/result";
+import type { PreparedGroup } from "./prepare-set";
+import { netFormula } from "../rules/record";
+import { checkResult, type CheckedResult } from "../rules/result";
 import type { OpenDecision } from "./check-items";
 import type { PriceCase } from "./case";
 import type { ChargeText, Cover, QuestionName } from "./items";
@@ -11,7 +13,11 @@ import { ratedQuestions } from "./questions";
 
 // texts: the words of the specification for a price that each case must have (no-base-price.ts).
 // amount: the money question of the cover. Its case refers only when the amount is not 0.
-export type UnpricedCover = NoPriceCover & { amount?: QuestionName; texts?: ChargeText[] };
+// minimum: the smallest premium of a cover. Its case is one with a lower premium. groups: the risk groups of the cover in the prepared set. A cover with parts has one for each part.
+// period: a charge for a time from a date, such as a firm that started less than three years before the start of the policy.
+export type SmallestPremium = { cover: string; amount: string; groups?: readonly Pick<PreparedGroup, "cover" | "id">[] };
+export type ChargePeriod = { question: QuestionName; measure: "years-since" | "months-since"; count: string; measuredAt: "start" | "today" };
+export type UnpricedCover = NoPriceCover & { amount?: QuestionName; texts?: ChargeText[]; minimum?: SmallestPremium; period?: ChargePeriod };
 
 // The one money question of the cover. When another cover has it too, 0 does not say that the client does not want this cover.
 export function amountOf(name: string, covers: readonly { name: string; sumInsured?: string | null }[], set: QuestionSet): Pick<UnpricedCover, "amount"> {
@@ -30,11 +36,31 @@ function amountTests(amount: QuestionName, set: QuestionSet): CheckedResult["rul
   return [[{ ...subject, operator: "Greater_Than", testValue: "0" }], [{ ...subject, operator: "Equal_To", testValue: "" }]];
 }
 
-function amountView({ name, amount }: UnpricedCover & { amount: QuestionName }, input: Omit<NoPriceInput, "covers">): NoPriceView {
+const poundsOf = (amount: string) => `£${Number(amount).toLocaleString("en-GB", { minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2 })}`;
+export const minimumText = ({ cover, amount }: SmallestPremium) => `The premium of ${cover} is below its smallest premium of ${poundsOf(amount)}.`;
+
+// On an adjustment, the premium is the difference for the days that remain, so only a new policy and a renewal have the test. A case without the cover has a premium of 0.
+function minimumView(name: string, minimum: SmallestPremium & Required<Pick<SmallestPremium, "groups">>, input: Omit<NoPriceInput, "covers">): NoPriceView {
+  const subject = { measure: "premium" as const, question: netFormula(minimum.groups.map(({ id }) => id)), column: null };
+  const reason = `${minimumText(minimum)} An underwriter must set it.`;
+  const view = testedView(name, [[{ ...subject, operator: "Greater_Than", testValue: "0" }, { ...subject, operator: "Less_Than", testValue: minimum.amount }]], input, reason);
+  if (view.state !== "refers") return { ...view, isMinimum: true };
+  const { result } = view.source;
+  return { ...view, isMinimum: true, source: { ...view.source, recordType: "First Premium" }, more: [{ result: { ...result, reason: `Renewal: ${reason}` }, reference: null, recordType: "Renewal" }] };
+}
+
+function periodView(name: string, { question, measure, count, measuredAt }: ChargePeriod, input: Omit<NoPriceInput, "covers">): NoPriceView {
+  const checked = checkResult({ unitId: `no-price:${name}`, kind: "refer", anyOf: [[{ question, measure, test: "less-than", answers: [count], measuredAt }]], reason: noPriceText(name), authorityLevel: null, endorsement: null, untested: null, untestedKinds: [] }, { set: input.set, endorsements: [] });
+  return checked.ok ? testedView(name, checked.result.rules, input) : { cover: name, chosenBy: [], state: "no-rule", reason: checked.faults.map(({ text }) => text).join(" ") };
+}
+
+const amountView = ({ name, amount }: UnpricedCover & { amount: QuestionName }, input: Omit<NoPriceInput, "covers">): NoPriceView => testedView(name, amountTests(amount, input.set), input);
+
+function testedView(name: string, tests: CheckedResult["rules"], input: Omit<NoPriceInput, "covers">, reason = noPriceText(name)): NoPriceView {
   const [view] = noPriceRules({ ...input, covers: [{ name, chosenBy: [], always: true }] });
   const { always: _always, ...own } = view!;
   const { rules = {} } = input;
-  const result: CheckedResult = { unitId: `no-price:${name}`, kind: "refer", reason: noPriceText(name), authorityLevel: own.state === "refers" ? own.level : null, endorsement: null, untested: null, untestedKinds: [], rules: amountTests(amount, input.set) };
+  const result: CheckedResult = { unitId: `no-price:${name}`, kind: "refer", reason, authorityLevel: own.state === "refers" ? own.level : null, endorsement: null, untested: null, untestedKinds: [], rules: tests };
   const already = rules.withoutRules ? undefined : refersEachCase(rules.accepted ?? [], result);
   if (already !== undefined) return { cover: name, chosenBy: [], state: "refers-already", references: already };
   if (own.state !== "without" && !rules.withoutRules && refersEachCase(rules.leftOut ?? [], result) !== undefined) return { cover: name, chosenBy: [], state: "no-rule", reason: NO_PRICE_RULE_TEXT.leftOut };
@@ -42,13 +68,31 @@ function amountView({ name, amount }: UnpricedCover & { amount: QuestionName }, 
 }
 
 export const unpricedViews = (covers: readonly UnpricedCover[], input: Omit<NoPriceInput, "covers">): NoPriceView[] =>
-  covers.flatMap(({ amount, texts: _texts, ...cover }) => {
+  covers.flatMap(({ amount, texts: _texts, minimum, period, ...cover }) => {
+    if (minimum !== undefined) return minimum.groups === undefined ? [] : [minimumView(cover.name, { ...minimum, groups: minimum.groups }, input)];
+    if (period !== undefined) return [periodView(cover.name, period, input)];
     if (cover.chosenBy.length > 0) return noPriceRules({ ...input, covers: [cover] });
     return amount === undefined ? noPriceRules({ ...input, covers: [{ ...cover, always: true }] }) : [amountView({ ...cover, amount }, input)];
   });
 
-// True when the case has the cover, by the same tests as its rule. One property is enough.
-export function hasCover({ chosenBy, amount }: UnpricedCover, { answers, properties }: PriceCase): boolean {
+const DAY = /^\d{4}-\d{2}-\d{2}/;
+// An example has no start date, so the period counts to today.
+function isInPeriod({ question, measure, count }: ChargePeriod, { answers }: PriceCase): boolean {
+  const day = DAY.exec(answers[question] ?? "")?.[0];
+  if (day === undefined) return false;
+  const limit = new Date();
+  limit.setUTCMonth(limit.getUTCMonth() - Number(count) * (measure === "years-since" ? 12 : 1));
+  return day > limit.toISOString().slice(0, 10);
+}
+
+// True when the case has the cover, by the same tests as its rule. One property is enough. premiums: the premium of each cover of the case.
+export function hasCover({ chosenBy, amount, minimum, period }: UnpricedCover, priced: PriceCase, premiums: Readonly<Record<string, string>> = {}): boolean {
+  const { answers, properties } = priced;
+  if (minimum !== undefined) {
+    const pence = (minimum.groups ?? []).reduce((sum, { cover }) => sum + Math.round(Number(premiums[cover] ?? 0) * 100), 0);
+    return pence > 0 && pence < Math.round(Number(minimum.amount) * 100);
+  }
+  if (period !== undefined) return isInPeriod(period, priced);
   const given = (question: QuestionName) => [answers, ...properties].flatMap((own) => (Object.hasOwn(own, question) ? [own[question] ?? ""] : []));
   if (chosenBy.length > 0) return chosenBy.some(({ question, answer }) => given(question).includes(answer));
   return amount === undefined || given(amount).some((text) => text.trim() === "" || Number(text) > 0);

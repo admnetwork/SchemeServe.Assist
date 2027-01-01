@@ -26,8 +26,9 @@ export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSo
 // - without: the person gives a price without the cover.
 // - needs-level: the person must give an authority level, because Assist does not make one up.
 // - no-rule: no rule can refer the case. reason says why.
-export type NoPriceView = { cover: string; chosenBy: NoPriceCover["chosenBy"]; always?: true } & (
-  | { state: "refers"; level: number; source: RuleSource }
+// isMinimum: the smallest premium of a cover. more: its rules for the other types of quote.
+export type NoPriceView = { cover: string; chosenBy: NoPriceCover["chosenBy"]; always?: true; isMinimum?: true } & (
+  | { state: "refers"; level: number; source: RuleSource; more?: RuleSource[] }
   | { state: "refers-already"; references: string[] }
   | { state: "without" }
   | { state: "needs-level" }
@@ -119,7 +120,7 @@ export function noPriceRules({ covers, set, rules = {}, pricedWithout, level: gi
 }
 
 // The rules for the covers. ratingReferrals (ratings/hand-over-ratings.ts) gives them together with the rules for the cells.
-export const noPriceReferrals = (views: readonly NoPriceView[]): RuleSource[] => views.flatMap((view) => (view.state === "refers" ? [view.source] : []));
+export const noPriceReferrals = (views: readonly NoPriceView[]): RuleSource[] => views.flatMap((view) => (view.state === "refers" ? [view.source, ...(view.more ?? [])] : []));
 
 // What the review of the rules gives. Only a level that the person chose counts, and not a level of the specification.
 export function specReferrals({ items, accepted }: Pick<Review, "items" | "accepted">, withoutRules = false): SpecReferrals {

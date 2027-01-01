@@ -35,6 +35,10 @@ function typeOf(kind: TypeKind, name: string): number {
   return found.id;
 }
 
+// The net premium of a risk group (QuestionSetsApi/DAL/QuestionSetsData.cs makes the name at Publish).
+export const netFormula = (riskGroupIds: readonly number[]) => riskGroupIds.map((id) => `[Net_${id}_Result]`).join("+");
+const NET_NAMES = /\[Net_([0-9]+)_Result\]/g;
+
 type Parameters = readonly (readonly [name: string, value: string])[];
 
 // The date test of an age or a period: a longer period is an earlier date. An age counts full years, so "over 70" is a birthday of 71 years.
@@ -57,6 +61,7 @@ function conditionOf(test: RuleTest, set: QuestionSet) {
   const { operator, testValue } = dateTest(test);
   const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === question);
   const [name, parameters] = ((): [string, Parameters] => {
+    if (measure === "premium") return ["Formula", [["FormulaOne", question]]];
     if (measure === "row-count") return ["Table Row Count", [["QuestionName", question]]];
     if (column === null) return ["Get Answer", [["QuestionName", question]]];
     if (isOnRow(test)) return [parseControlType(table?.controlType ?? null) === "MultiPage" ? "Get Multipage Child (by name)" : "Get Table Column (by name)", [["QuestionName", question], ["ColumnName", column]]];
@@ -91,6 +96,8 @@ function ruleMaker(earlier: readonly BundleRecord[] = []) {
   const withIds = (parameters: Parameters) => parameters.map(([name, value]) => ({ parameterValueId: ++parameterId, name, value }));
   return ({ insurerId, recordType = "All", status = "Quotation", conditions, actions }: RuleParts): BuiltRule => {
     ruleId += 1;
+    // A test of the premium of a cover names its risk group by id, and the import maps the id.
+    const groupIds = new Set(conditions.flatMap(({ parameters }) => parameters.flatMap(([, value]) => [...value.matchAll(NET_NAMES)].map(([, id]) => Number(id)))));
     const read = ruleRecord({
       ruleId,
       // withSchemeId gives the scheme. The import finds no scheme with the id 0, so it cannot write a rule without one.
@@ -103,7 +110,7 @@ function ruleMaker(earlier: readonly BundleRecord[] = []) {
       caseRecordStatus: status,
       conditions: conditions.map((condition) => ({ ...condition, conditionId: ++childId, parameters: withIds(condition.parameters) })),
       actions: actions.map((action) => ({ ...action, actionId: ++childId, parameters: withIds(action.parameters) })),
-    });
+    }, groupIds);
     if (!read.ok) throw new Error(`Assist made a rule that it cannot read: ${read.reason}.`);
     return { rule: read.rule, record: read.record };
   };

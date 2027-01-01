@@ -147,6 +147,8 @@ export function usesText(item: RatingItem | undefined, cells: readonly number[])
 }
 
 export const noPriceLine = (view: NoPriceView): string => {
+  if (view.isMinimum && view.state === "refers") return `A new policy or a renewal with a lower premium for this cover refers to an underwriter with the authority level ${view.level}.`;
+  if (view.isMinimum && view.state === "without") return "A case can get a lower premium for this cover, and no rule refers it.";
   switch (view.state) {
     case "refers":
       return `${view.always ? "Each case of this scheme" : "A case with this cover or charge"} refers to an underwriter with the authority level ${view.level}.`;

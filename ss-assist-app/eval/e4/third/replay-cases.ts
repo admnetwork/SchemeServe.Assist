@@ -54,7 +54,7 @@ function readOf(spec: string, replies: readonly SavedReply[], set: QuestionSet) 
 
 // The rules of the specification that the run posted. The review of the ratings gets them too, because the person accepts the rules first. A rule
 // that the rating made has the reason of the rating, and it is not one of them.
-const OF_RATING = /has no price in the rating|has no premium, because|gives no (?:rate|loading|premium)|the rating refers this case/;
+const OF_RATING = /has no price in the rating|is below its smallest premium|has no premium, because|gives no (?:rate|loading|premium)|the rating refers this case/;
 type PostedRule = { conditions: { conditionTypeId: number; operator: RuleTest["operator"]; testValue: string; parameters: { name: string; value: string }[] }[]; actions: { actionTypeId: number; parameters: { name: string; value: string }[] }[] };
 export function acceptedOf(posts: ReplayInput["posts"]): RuleSource[] {
   const nameOf = (kind: string, id: number) => DEV_TYPE_TABLE.find((type) => type.kind === kind && type.id === id)?.name ?? "";
